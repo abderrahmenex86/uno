@@ -143,3 +143,56 @@ export type EngineEvent =
   | { type: 'playerRemoved'; playerId: string }
   | { type: 'roundAborted' }
   | { type: 'roundEnded'; result: RoundResult };
+
+export interface PlayerGameView {
+  phase: GameState['phase'];
+  round: number;
+  dealerId: string;
+  currentPlayerId: string;
+  direction: 1 | -1;
+  activeColor: Color | null;
+  topCard: Card | null;
+  drawPileCount: number;
+  discardCount: number;
+  players: { id: string; name: string; cardCount: number; score: number }[];
+  you: {
+    id: string;
+    hand: Card[];
+    playableCardIds: string[];
+    stackableCardIds: string[];
+    canDraw: boolean;
+    canPass: boolean;
+    canArmUno: boolean;
+    canCallUnoNow: boolean;
+    canCatchUno: boolean;
+    canAcceptPenalty: boolean;
+    canChallenge: boolean;
+    drawnCardId: string | null;
+  };
+  pending:
+    | null
+    | { kind: 'chooseColor'; playerId: string }
+    | {
+        kind: 'penalty';
+        responderId: string;
+        count: number;
+        topKind: 'draw2' | 'wild4';
+        challengeable: boolean;
+        youAreResponder: boolean;
+      };
+  unoWindow: { playerId: string } | null;
+  jumpInOpen: boolean;
+  roundResult: RoundResult | null;
+}
+
+export type PublicEvent =
+  | Exclude<EngineEvent, { type: 'cardsDrawn' } | { type: 'challengeResolved' }>
+  | { type: 'cardsDrawn'; playerId: string; count: number; cards?: Card[] }
+  | {
+      type: 'challengeResolved';
+      challengerId: string;
+      sourceId: string;
+      guilty: boolean;
+      drawn: number;
+      revealedHand?: Card[];
+    };

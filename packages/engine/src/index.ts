@@ -10,6 +10,8 @@ export type {
   MatchMode,
   Pending,
   Player,
+  PlayerGameView,
+  PublicEvent,
   ReduceResult,
   RoundResult,
   RulesConfig,
@@ -26,3 +28,4 @@ export { nextRandom, shuffle } from './rng';
 export { removePlayer } from './remove';
 export type { CreateMatchInput, DealRoundInput } from './setup';
 export { createMatch, dealRound, startNextRound } from './setup';
+export { toPlayerView, toPublicEvents } from './view';
