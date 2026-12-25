@@ -63,6 +63,18 @@ export function cardMatches(state: GameState, card: Card, hand: readonly Card[])
   return top.kind === card.kind;
 }
 
+export function isCardPlayableForHand(
+  state: GameState,
+  playerId: string,
+  card: Card,
+): boolean {
+  const player = state.players.find((p) => p.id === playerId);
+  if (player === undefined) {
+    return false;
+  }
+  return cardMatches(state, card, player.hand);
+}
+
 export function isJumpInEligibleCard(card: Card, config: RulesConfig): boolean {
   if (card.kind === 'skip' || card.kind === 'reverse') {
     return true;
@@ -126,7 +138,7 @@ export function playableCardIds(state: GameState, playerId: string): string[] {
       if (state.turn.hasDrawn && card.id !== state.turn.drawnCardId) {
         return false;
       }
-      return cardMatches(state, card, player.hand);
+      return isCardPlayableForHand(state, playerId, card);
     })
     .map((card) => card.id);
 }

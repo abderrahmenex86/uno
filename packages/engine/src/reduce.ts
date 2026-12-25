@@ -1,5 +1,5 @@
 import {
-  cardMatches,
+  isCardPlayableForHand,
   isJumpInEligibleCard,
   isJumpInLegal,
   stackableKinds,
@@ -329,7 +329,7 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
       if (state.turn.hasDrawn && state.turn.drawnCardId !== playedCard.id) {
         return fail('illegal_action', 'Only the drawn card may be played this turn');
       }
-      if (!cardMatches(state, playedCard, player.hand)) {
+      if (!isCardPlayableForHand(state, actorId, playedCard)) {
         return fail('illegal_action', 'Card does not match the active pile');
       }
       const requiresColor = playedCard.kind === 'wild' || playedCard.kind === 'wild4';
@@ -498,20 +498,29 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
 
       beginAction(draft);
 
-      const { piles, cards } = takeCards(
-        {
-          drawPile: draft.drawPile,
-          discardPile: draft.discardPile,
-          rngState: draft.rngState,
-        },
-        1,
-      );
-      draft.drawPile = piles.drawPile;
-      draft.discardPile = piles.discardPile;
-      draft.rngState = piles.rngState;
+      const cards: Card[] = [];
+      for (;;) {
+        const { piles, cards: drawn } = takeCards(
+          {
+            drawPile: draft.drawPile,
+            discardPile: draft.discardPile,
+            rngState: draft.rngState,
+          },
+          1,
+        );
+        draft.drawPile = piles.drawPile;
+        draft.discardPile = piles.discardPile;
+        draft.rngState = piles.rngState;
+
+        const drawnCard = drawn[0];
+        if (drawnCard === undefined) break;
+        player.hand.push(drawnCard);
+        cards.push(drawnCard);
+        if (!draft.config.drawUntilPlayable) break;
+        if (isCardPlayableForHand(draft, actorId, drawnCard)) break;
+      }
 
       if (cards.length > 0) {
-        player.hand.push(...cards);
         events.push({
           type: 'cardsDrawn',
           playerId: actorId,
@@ -519,8 +528,11 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
         });
       }
 
-      const drawnCard = cards[0];
-      if (drawnCard !== undefined && cardMatches(draft, drawnCard, player.hand)) {
+      const drawnCard = cards[cards.length - 1];
+      if (
+        drawnCard !== undefined &&
+        isCardPlayableForHand(draft, actorId, drawnCard)
+      ) {
         draft.turn = { hasDrawn: true, drawnCardId: drawnCard.id };
       } else {
         draft.currentPlayerId = playerAfter(draft.players, actorId, draft.direction);
