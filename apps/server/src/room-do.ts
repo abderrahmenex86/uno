@@ -252,13 +252,29 @@ export class RoomDO extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  private logHandlerError(event: string, error: unknown): void {
+    console.error('RoomDO handler failed', {
+      event,
+      error: error instanceof Error ? error.name : typeof error,
+    });
+  }
+
   override async webSocketMessage(
     ws: WebSocket,
     message: string | ArrayBuffer,
   ): Promise<void> {
-    await this.enqueue(async () => {
-      await this.handleRawMessage(ws, message);
-    });
+    try {
+      await this.enqueue(async () => {
+        await this.handleRawMessage(ws, message);
+      });
+    } catch (error) {
+      this.logHandlerError('webSocketMessage', error);
+      try {
+        ws.close(1011, 'error');
+      } catch {
+        // The socket is already closed.
+      }
+    }
   }
 
   private async handleRawMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
@@ -461,11 +477,18 @@ export class RoomDO extends DurableObject<Env> {
 
       case 'leaveRoom': {
         const seatId = seat.id;
+        const remainingSeats = room.seats.filter((candidate) => candidate.id !== seatId);
+        if (remainingSeats.length === 0) {
+          room.seats = remainingSeats;
+          await this.deleteRoom();
+          this.closeWith(ws, 'left', CLOSE_CODES.left);
+          return;
+        }
         const oldIndex = room.seats.findIndex((candidate) => candidate.id === seatId);
         const wasHost = room.hostId === seatId;
-        room.seats = room.seats.filter((candidate) => candidate.id !== seatId);
+        room.seats = remainingSeats;
         const events = this.applyEngineRemoval(room, seatId);
-        if (wasHost && room.seats.length > 0) {
+        if (wasHost) {
           const start = oldIndex % room.seats.length;
           const fallback = room.seats[start];
           if (!fallback) throw new Error('Host transfer target missing');
@@ -478,11 +501,6 @@ export class RoomDO extends DurableObject<Env> {
             }
           }
           room.hostId = nextHost.id;
-        }
-        if (room.seats.length === 0) {
-          await this.deleteRoom();
-          this.closeWith(ws, 'left', CLOSE_CODES.left);
-          return;
         }
         room.seq += 1;
         await this.persist(room, now);
@@ -617,6 +635,17 @@ export class RoomDO extends DurableObject<Env> {
             presenceChanged,
             'wrong_phase',
             'The next round can only be started after a round ends',
+          );
+          return;
+        }
+        if (room.seats.length < MIN_PLAYERS) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'not_enough_players',
+            'At least two players are required to start the next round',
           );
           return;
         }
@@ -838,6 +867,8 @@ export class RoomDO extends DurableObject<Env> {
       await this.enqueue(async () => {
         await this.handleSocketClose(ws);
       });
+    } catch (error) {
+      this.logHandlerError('webSocketClose', error);
     } finally {
       try {
         if (code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code)) {
@@ -869,11 +900,19 @@ export class RoomDO extends DurableObject<Env> {
     this.broadcastState(room, now, []);
   }
 
-  override webSocketError(ws: WebSocket): void {
+  override async webSocketError(ws: WebSocket): Promise<void> {
     try {
-      ws.close(1011, 'error');
-    } catch {
-      // The socket is already closed.
+      await this.enqueue(async () => {
+        await this.handleSocketClose(ws);
+      });
+    } catch (error) {
+      this.logHandlerError('webSocketError', error);
+    } finally {
+      try {
+        ws.close(1011, 'error');
+      } catch {
+        // The socket is already closed.
+      }
     }
   }
 

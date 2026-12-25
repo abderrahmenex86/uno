@@ -13,6 +13,7 @@ import {
   driveToNonPlaying,
   getRoom,
   invitePlayers,
+  patchRoom,
   startGame,
   waitForClientSeq,
   waitForSnapshot,
@@ -270,8 +271,8 @@ describe('Mid-game leave and remove', () => {
     expect(stateA.events.some((event) => event.type === 'roundAborted')).toBe(true);
   });
 
-  it('removes an offline player in roundOver and lets the next round start', async () => {
-    const code = '9ABCDE';
+  it('rejects starting the next round when only one player remains in roundOver', async () => {
+    const code = 'MNPQRS';
     const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
     if (!a || !b) throw new Error('missing clients');
     a.send({ t: 'updateSettings', patch: { matchMode: 'to500' } });
@@ -280,46 +281,145 @@ describe('Mid-game leave and remove', () => {
 
     const roundOver = await driveToNonPlaying(code, clientsByPlayerId([a, b]));
     expect(roundOver.phase).toBe('roundOver');
-    if (!roundOver.engine) throw new Error('missing engine');
-    const bWasDealer = roundOver.engine.dealerId === b.playerId;
-
     const offline = await closeAndAwaitOffline(code, b, a);
     expect(offline.phase).toBe('roundOver');
 
     a.send({ t: 'removePlayer', playerId: b.playerId });
+    const solo = await waitForSnapshot(
+      code,
+      (room) =>
+        room.seats.length === 1 &&
+        room.seats[0]?.id === a.playerId &&
+        !room.seats.some((seat) => seat.id === b.playerId),
+    );
+    expect(solo.seq).toBe(offline.seq + 1);
+    expect(solo.phase).toBe('roundOver');
+    const engineBefore = JSON.stringify(solo.engine);
+
+    a.send({ t: 'startNextRound' });
+    expect((await nextError(a)).code).toBe('not_enough_players');
+
+    const after = await getRoom(code);
+    expect(after?.phase).toBe('roundOver');
+    expect(after?.seq).toBe(solo.seq);
+    expect(JSON.stringify(after?.engine)).toBe(engineBefore);
+  });
+
+  it('deletes the room when the last seated player leaves a solo roundOver room', async () => {
+    const code = 'CDFGJK';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+    a.send({ t: 'updateSettings', patch: { matchMode: 'to500' } });
+    await waitForSnapshot(code, (room) => room.settings.matchMode === 'to500');
+    await startGame(code, a);
+
+    const roundOver = await driveToNonPlaying(code, clientsByPlayerId([a, b]));
+    expect(roundOver.phase).toBe('roundOver');
+    const offline = await closeAndAwaitOffline(code, b, a);
+    expect(offline.phase).toBe('roundOver');
+
+    a.send({ t: 'removePlayer', playerId: b.playerId });
+    await waitForSnapshot(
+      code,
+      (room) =>
+        room.seats.length === 1 &&
+        room.seats[0]?.id === a.playerId &&
+        !room.seats.some((seat) => seat.id === b.playerId),
+    );
+
+    a.send({ t: 'leaveRoom' });
+    expect(expectClosed(await a.next((m) => m.t === 'closed'))).toEqual({
+      t: 'closed',
+      reason: 'left',
+    });
+    expect((await a.closed).code).toBe(CLOSE_CODES.left);
+    expect(await getRoom(code)).toBeUndefined();
+  });
+
+  it('deletes the room without touching the engine when the last player leaves a solo playing room', async () => {
+    const code = 'QRSVWX';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+    await startGame(code, a);
+
+    await patchRoom(code, (room) => {
+      const engine = room.engine;
+      if (!engine) throw new Error('missing engine');
+      room.seats = room.seats.filter((seat) => seat.id === a.playerId);
+      room.phase = 'playing';
+      room.hostId = a.playerId;
+      engine.phase = 'playing';
+      engine.currentPlayerId = a.playerId;
+      engine.dealerId = a.playerId;
+      engine.players = engine.players.filter((player) => player.id === a.playerId);
+      engine.pending = null;
+      engine.turn = { hasDrawn: false, drawnCardId: null };
+    });
+
+    a.send({ t: 'leaveRoom' });
+    expect(expectClosed(await a.next((m) => m.t === 'closed'))).toEqual({
+      t: 'closed',
+      reason: 'left',
+    });
+    expect((await a.closed).code).toBe(CLOSE_CODES.left);
+    expect(await getRoom(code)).toBeUndefined();
+  });
+
+  it('removes an offline player in roundOver and lets the next round start with two seats', async () => {
+    const code = 'KMNPTV';
+    const [a, b, c] = await invitePlayers(code, ['Aya', 'Bilal', 'Chloé']);
+    if (!a || !b || !c) throw new Error('missing clients');
+    a.send({ t: 'updateSettings', patch: { matchMode: 'to500' } });
+    await waitForSnapshot(code, (room) => room.settings.matchMode === 'to500');
+    await startGame(code, a);
+
+    const roundOver = await driveToNonPlaying(code, clientsByPlayerId([a, b, c]));
+    expect(roundOver.phase).toBe('roundOver');
+    if (!roundOver.engine) throw new Error('missing engine');
+    await patchRoom(code, (room) => {
+      if (!room.engine) throw new Error('missing engine');
+      room.engine.dealerId = b.playerId;
+    });
+
+    const offline = await closeAndAwaitOffline(code, b, a, c);
+    expect(offline.phase).toBe('roundOver');
+    expect(offline.engine?.dealerId).toBe(b.playerId);
+
+    a.send({ t: 'removePlayer', playerId: b.playerId });
     const after = await waitForSnapshot(
       code,
-      (room) => room.seats.length === 1 && !room.seats.some((seat) => seat.id === b.playerId),
+      (room) => room.seats.length === 2 && !room.seats.some((seat) => seat.id === b.playerId),
     );
     expect(after.seq).toBe(offline.seq + 1);
     expect(after.phase).toBe('roundOver');
     expect(after.engine).not.toBeNull();
-    expect((after.engine?.players ?? []).map((player) => player.id)).toEqual([a.playerId]);
-    if (bWasDealer) {
-      expect(after.engine?.dealerId).toBe(a.playerId);
-    }
+    const remainingIds = [a.playerId, c.playerId];
+    expect((after.engine?.players ?? []).map((player) => player.id)).toEqual(remainingIds);
+    expect(after.engine?.dealerId).toBe(a.playerId);
     const result = after.engine?.roundResult;
     expect(result).not.toBeNull();
     if (!result) throw new Error('missing roundResult');
-    expect(Object.keys(result.scores)).toEqual([a.playerId]);
-    expect(Object.keys(result.hands)).toEqual([a.playerId]);
+    expect(Object.keys(result.scores).sort()).toEqual([...remainingIds].sort());
+    expect(Object.keys(result.hands).sort()).toEqual([...remainingIds].sort());
 
-    const stateA = expectState(await waitForClientSeq(a, after.seq));
-    expect(stateA.seq).toBe(after.seq);
-    expect(stateA.view.phase).toBe('roundOver');
-    expect(stateA.view.players.map((player) => player.id)).toEqual([a.playerId]);
-    expect(
-      stateA.events.some(
-        (event) => event.type === 'playerRemoved' && event.playerId === b.playerId,
-      ),
-    ).toBe(true);
-    const game = stateA.view.game;
-    expect(game).not.toBeNull();
-    if (!game) throw new Error('missing game view');
-    expect(game.roundResult).not.toBeNull();
-    if (!game.roundResult) throw new Error('missing roundResult view');
-    expect(Object.keys(game.roundResult.scores)).toEqual([a.playerId]);
-    expect(Object.keys(game.roundResult.hands)).toEqual([a.playerId]);
+    for (const client of [a, c]) {
+      const state = expectState(await waitForClientSeq(client, after.seq));
+      expect(state.seq).toBe(after.seq);
+      expect(state.view.phase).toBe('roundOver');
+      expect(state.view.players.map((player) => player.id)).toEqual(remainingIds);
+      expect(
+        state.events.some(
+          (event) => event.type === 'playerRemoved' && event.playerId === b.playerId,
+        ),
+      ).toBe(true);
+      const game = state.view.game;
+      expect(game).not.toBeNull();
+      if (!game) throw new Error('missing game view');
+      expect(game.roundResult).not.toBeNull();
+      if (!game.roundResult) throw new Error('missing roundResult view');
+      expect(Object.keys(game.roundResult.scores).sort()).toEqual([...remainingIds].sort());
+      expect(Object.keys(game.roundResult.hands).sort()).toEqual([...remainingIds].sort());
+    }
 
     const previousRound = after.engine?.round ?? 0;
     a.send({ t: 'startNextRound' });
@@ -328,6 +428,11 @@ describe('Mid-game leave and remove', () => {
       (room) => room.phase === 'playing' && room.seq > after.seq,
     );
     expect(next.engine?.round).toBe(previousRound + 1);
+    expect(next.engine?.dealerId).toBe(c.playerId);
+    expect((next.engine?.players ?? []).map((player) => player.id)).toEqual(remainingIds);
+    for (const player of next.engine?.players ?? []) {
+      expect(player.hand.length).toBe(7);
+    }
     const nextState = expectState(await waitForClientSeq(a, next.seq));
     expect(nextState.seq).toBe(next.seq);
     expect(nextState.view.phase).toBe('playing');
