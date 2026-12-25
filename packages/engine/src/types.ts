@@ -110,4 +110,20 @@ export type EngineEvent =
   | { type: 'cardsDrawn'; playerId: string; cards: Card[] }
   | { type: 'turnChanged'; currentPlayerId: string }
   | { type: 'colorChosen'; playerId: string; color: Color }
+  | {
+      type: 'penaltyCreated';
+      responderId: string;
+      count: number;
+      topKind: 'draw2' | 'wild4';
+      challengeable: boolean;
+    }
+  | { type: 'penaltyAccepted'; playerId: string; count: number }
+  | {
+      type: 'challengeResolved';
+      challengerId: string;
+      sourceId: string;
+      guilty: boolean;
+      drawn: number;
+      revealedHand: Card[];
+    }
   | { type: 'roundEnded'; result: RoundResult };

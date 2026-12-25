@@ -112,14 +112,9 @@ describe('reduce validation', () => {
     expect(state).toEqual(snapshot);
   });
 
-  it('rejects actions reserved for later tasks', () => {
+  it('rejects UNO actions reserved for later tasks', () => {
     const state = base();
-    const actions: Action[] = [
-      { type: 'callUno' },
-      { type: 'catchUno' },
-      { type: 'acceptPenalty' },
-      { type: 'challengeWild4' },
-    ];
+    const actions: Action[] = [{ type: 'callUno' }, { type: 'catchUno' }];
 
     for (const action of actions) {
       const result = reduce(state, 'p1', action);
@@ -148,31 +143,6 @@ describe('playCard', () => {
 
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe('illegal_action');
-  });
-
-  it('rejects action cards and wild draw four until later tasks', () => {
-    const blueSkip = card('blue', 'skip');
-    const blueReverse = card('blue', 'reverse');
-    const blueDraw2 = card('blue', 'draw2');
-    const wild4 = card(null, 'wild4');
-    const state = makeTable({
-      hands: { p1: [blueSkip, blueReverse, blueDraw2, wild4], p2: [yellow1] },
-      top: card('blue', 'number', 5),
-    });
-
-    for (const c of [blueSkip, blueReverse, blueDraw2]) {
-      const result = reduce(state, 'p1', { type: 'playCard', cardId: c.id });
-      expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.error.code).toBe('illegal_action');
-    }
-
-    const wild4Result = reduce(state, 'p1', {
-      type: 'playCard',
-      cardId: wild4.id,
-      chosenColor: 'green',
-    });
-    expect(wild4Result.ok).toBe(false);
-    if (!wild4Result.ok) expect(wild4Result.error.code).toBe('illegal_action');
   });
 
   it('plays a matching number card and advances the turn', () => {

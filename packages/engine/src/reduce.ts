@@ -4,6 +4,7 @@ import { takeCards } from './piles';
 import { finishRound } from './round';
 import type {
   Action,
+  Card,
   Color,
   EngineError,
   EngineEvent,
@@ -25,6 +26,26 @@ function fail(code: ErrorCode, message: string): ReduceResult {
 
 function resetTurn(): { hasDrawn: boolean; drawnCardId: string | null } {
   return { hasDrawn: false, drawnCardId: null };
+}
+
+function drawFor(draft: GameState, playerId: string, count: number): Card[] {
+  const player = draft.players.find((p) => p.id === playerId);
+  if (player === undefined) {
+    throw new Error(`Unknown player: ${playerId}`);
+  }
+  const { piles, cards } = takeCards(
+    {
+      drawPile: draft.drawPile,
+      discardPile: draft.discardPile,
+      rngState: draft.rngState,
+    },
+    count,
+  );
+  draft.drawPile = piles.drawPile;
+  draft.discardPile = piles.discardPile;
+  draft.rngState = piles.rngState;
+  player.hand.push(...cards);
+  return cards.map((card) => ({ ...card }));
 }
 
 export function reduce(state: GameState, actorId: string, action: Action): ReduceResult {
@@ -74,23 +95,27 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
       }
       const playedCard = player.hand[cardIndex];
 
-      if (playedCard.kind !== 'number' && playedCard.kind !== 'wild') {
-        return fail('illegal_action', `Card kind not supported yet: ${playedCard.kind}`);
-      }
       if (state.turn.hasDrawn && state.turn.drawnCardId !== playedCard.id) {
         return fail('illegal_action', 'Only the drawn card may be played this turn');
       }
-      if (!cardMatches(state, playedCard)) {
+      if (!cardMatches(state, playedCard, player.hand)) {
         return fail('illegal_action', 'Card does not match the active pile');
       }
-      if (playedCard.kind === 'wild' && !isColor(action.chosenColor)) {
-        return fail('color_required', 'Wild requires a valid chosenColor');
+      const requiresColor = playedCard.kind === 'wild' || playedCard.kind === 'wild4';
+      if (requiresColor && !isColor(action.chosenColor)) {
+        return fail(
+          'color_required',
+          playedCard.kind === 'wild4'
+            ? 'Wild Draw Four requires a valid chosenColor'
+            : 'Wild requires a valid chosenColor',
+        );
       }
 
+      const previousActiveColor = state.activeColor;
       const [removed] = player.hand.splice(cardIndex, 1);
       draft.discardPile.push(removed);
 
-      if (removed.kind === 'wild') {
+      if (removed.kind === 'wild' || removed.kind === 'wild4') {
         draft.activeColor = action.chosenColor as Color;
         events.push({
           type: 'cardPlayed',
@@ -104,12 +129,86 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
       }
 
       if (player.hand.length === 0) {
-        finishRound(draft, actorId, 0);
+        const bonusDrawCount =
+          removed.kind === 'draw2' ? 2 : removed.kind === 'wild4' ? 4 : 0;
+        finishRound(draft, actorId, bonusDrawCount);
         events.push({ type: 'roundEnded', result: structuredClone(draft.roundResult!) });
-      } else {
-        draft.currentPlayerId = playerAfter(draft.players, actorId, draft.direction);
-        draft.turn = resetTurn();
-        events.push({ type: 'turnChanged', currentPlayerId: draft.currentPlayerId });
+        return { ok: true, state: draft, events };
+      }
+
+      switch (removed.kind) {
+        case 'number':
+        case 'wild': {
+          draft.currentPlayerId = playerAfter(draft.players, actorId, draft.direction);
+          draft.turn = resetTurn();
+          events.push({ type: 'turnChanged', currentPlayerId: draft.currentPlayerId });
+          break;
+        }
+
+        case 'skip': {
+          const skippedId = playerAfter(draft.players, actorId, draft.direction);
+          draft.currentPlayerId = playerAfter(draft.players, skippedId, draft.direction);
+          draft.turn = resetTurn();
+          events.push({ type: 'turnChanged', currentPlayerId: draft.currentPlayerId });
+          break;
+        }
+
+        case 'reverse': {
+          const newDirection: 1 | -1 = draft.direction === 1 ? -1 : 1;
+          draft.direction = newDirection;
+          draft.currentPlayerId =
+            draft.players.length === 2
+              ? actorId
+              : playerAfter(draft.players, actorId, newDirection);
+          draft.turn = resetTurn();
+          events.push({ type: 'turnChanged', currentPlayerId: draft.currentPlayerId });
+          break;
+        }
+
+        case 'draw2': {
+          const nextId = playerAfter(draft.players, actorId, draft.direction);
+          const drawn = drawFor(draft, nextId, 2);
+          if (drawn.length > 0) {
+            events.push({ type: 'cardsDrawn', playerId: nextId, cards: drawn });
+          }
+          draft.currentPlayerId = playerAfter(draft.players, nextId, draft.direction);
+          draft.turn = resetTurn();
+          events.push({ type: 'turnChanged', currentPlayerId: draft.currentPlayerId });
+          break;
+        }
+
+        case 'wild4': {
+          const nextId = playerAfter(draft.players, actorId, draft.direction);
+          if (draft.config.challengeWild4) {
+            const guilty = player.hand.some((card) => card.color === previousActiveColor);
+            draft.pending = {
+              kind: 'penalty',
+              responderId: nextId,
+              count: 4,
+              topKind: 'wild4',
+              challenge: { sourceId: actorId, guilty },
+            };
+            draft.currentPlayerId = nextId;
+            draft.turn = resetTurn();
+            events.push({
+              type: 'penaltyCreated',
+              responderId: nextId,
+              count: 4,
+              topKind: 'wild4',
+              challengeable: true,
+            });
+            events.push({ type: 'turnChanged', currentPlayerId: nextId });
+          } else {
+            const drawn = drawFor(draft, nextId, 4);
+            if (drawn.length > 0) {
+              events.push({ type: 'cardsDrawn', playerId: nextId, cards: drawn });
+            }
+            draft.currentPlayerId = playerAfter(draft.players, nextId, draft.direction);
+            draft.turn = resetTurn();
+            events.push({ type: 'turnChanged', currentPlayerId: draft.currentPlayerId });
+          }
+          break;
+        }
       }
       return { ok: true, state: draft, events };
     }
@@ -152,7 +251,7 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
       }
 
       const drawnCard = cards[0];
-      if (drawnCard !== undefined && cardMatches(draft, drawnCard)) {
+      if (drawnCard !== undefined && cardMatches(draft, drawnCard, player.hand)) {
         draft.turn = { hasDrawn: true, drawnCardId: drawnCard.id };
       } else {
         draft.currentPlayerId = playerAfter(draft.players, actorId, draft.direction);
@@ -179,10 +278,82 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
       return { ok: true, state: draft, events };
     }
 
+    case 'acceptPenalty': {
+      const pending = state.pending;
+      if (pending === null || pending.kind !== 'penalty') {
+        return fail('not_pending', 'No penalty is pending');
+      }
+      if (pending.responderId !== actorId) {
+        return fail('not_your_turn', `Player ${pending.responderId} must respond to the penalty`);
+      }
+
+      const drawn = drawFor(draft, actorId, pending.count);
+      draft.pending = null;
+      draft.currentPlayerId = playerAfter(draft.players, actorId, draft.direction);
+      draft.turn = resetTurn();
+      if (drawn.length > 0) {
+        events.push({ type: 'cardsDrawn', playerId: actorId, cards: drawn });
+      }
+      events.push({ type: 'penaltyAccepted', playerId: actorId, count: pending.count });
+      events.push({ type: 'turnChanged', currentPlayerId: draft.currentPlayerId });
+      return { ok: true, state: draft, events };
+    }
+
+    case 'challengeWild4': {
+      const pending = state.pending;
+      if (pending === null || pending.kind !== 'penalty' || pending.challenge === undefined) {
+        return fail('not_pending', 'No challengeable Wild Draw Four penalty is pending');
+      }
+      if (pending.responderId !== actorId) {
+        return fail('not_your_turn', `Player ${pending.responderId} must respond to the penalty`);
+      }
+
+      const { sourceId, guilty } = pending.challenge;
+      const source = draft.players.find((p) => p.id === sourceId);
+      if (source === undefined) {
+        return fail('unknown_player', `Unknown player: ${sourceId}`);
+      }
+      const revealed = source.hand.map((card) => ({ ...card }));
+      draft.pending = null;
+
+      if (guilty) {
+        const drawn = drawFor(draft, sourceId, 4);
+        if (drawn.length > 0) {
+          events.push({ type: 'cardsDrawn', playerId: sourceId, cards: drawn });
+        }
+        events.push({
+          type: 'challengeResolved',
+          challengerId: actorId,
+          sourceId,
+          guilty: true,
+          drawn: 4,
+          revealedHand: revealed,
+        });
+        draft.currentPlayerId = actorId;
+        draft.turn = resetTurn();
+        events.push({ type: 'turnChanged', currentPlayerId: actorId });
+      } else {
+        const drawn = drawFor(draft, actorId, 6);
+        if (drawn.length > 0) {
+          events.push({ type: 'cardsDrawn', playerId: actorId, cards: drawn });
+        }
+        events.push({
+          type: 'challengeResolved',
+          challengerId: actorId,
+          sourceId,
+          guilty: false,
+          drawn: 6,
+          revealedHand: revealed,
+        });
+        draft.currentPlayerId = playerAfter(draft.players, actorId, draft.direction);
+        draft.turn = resetTurn();
+        events.push({ type: 'turnChanged', currentPlayerId: draft.currentPlayerId });
+      }
+      return { ok: true, state: draft, events };
+    }
+
     case 'callUno':
     case 'catchUno':
-    case 'acceptPenalty':
-    case 'challengeWild4':
       return fail('illegal_action', `Action not supported yet: ${action.type}`);
   }
 }

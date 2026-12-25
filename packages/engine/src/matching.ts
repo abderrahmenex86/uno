@@ -1,8 +1,19 @@
 import type { Card, GameState } from './types';
 
-export function cardMatches(state: GameState, card: Card): boolean {
-  if (card.kind === 'wild' || card.kind === 'wild4') {
+export function cardMatches(state: GameState, card: Card, hand: readonly Card[]): boolean {
+  if (card.kind === 'wild') {
     return true;
+  }
+  if (card.kind === 'wild4') {
+    if (state.config.challengeWild4) {
+      return true;
+    }
+    return !hand.some(
+      (held) =>
+        held.kind !== 'wild' &&
+        held.kind !== 'wild4' &&
+        held.color === state.activeColor,
+    );
   }
   if (state.activeColor !== null && card.color === state.activeColor) {
     return true;
@@ -30,7 +41,7 @@ export function playableCardIds(state: GameState, playerId: string): string[] {
       if (state.turn.hasDrawn && card.id !== state.turn.drawnCardId) {
         return false;
       }
-      return cardMatches(state, card);
+      return cardMatches(state, card, player.hand);
     })
     .map((card) => card.id);
 }
