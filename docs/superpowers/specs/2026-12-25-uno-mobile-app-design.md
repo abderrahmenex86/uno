@@ -419,10 +419,11 @@ Every package is TypeScript strict; `pnpm -r typecheck` and `pnpm -r test` at ro
 - **Exports:**
   - `createMatch({ players: {id, name}[], config, seed, dealerId? }) → GameState` (starts round 1)
   - `startNextRound(state, seed) → GameState` (from `roundOver`, preserving scores; rotates dealer)
-  - `reduce(state, action) → { ok: true; state; events } | { ok: false; error: { code, message } }` for actions: `playCard {cardId, chosenColor?, swapTargetId?}`, `drawCard`, `passTurn`, `callUno`, `catchUno`, `acceptPenalty`, `challengeWild4`, `chooseColor {color}`.
+  - `reduce(state, actorId, action) → { ok: true; state; events } | { ok: false; error: { code, message } }` for actions: `playCard {cardId, chosenColor?, swapTargetId?}`, `drawCard`, `passTurn`, `callUno`, `catchUno`, `acceptPenalty`, `challengeWild4`, `chooseColor {color}`.
   - `removePlayer(state, playerId) → { state, events }`
   - `autoPlayActions(state) → Action[]` (deterministic policy above; server loops until turn/decision changes)
-  - `toPlayerView(state, viewerId): PlayerGameView` — builds the sanitized per-recipient view (hidden-info boundary), including computed hints: `playableCardIds`, `stackableCardIds`, `canDraw`, `canPass`, `canCallUno` (arm/late), `canCatchUno`, `canAcceptPenalty`, `canChallenge`, `pendingResponderId`, `unoWindow`, `jumpInOpen`. Hints are advisory UI data; `reduce` re-validates everything.
+  - `toPlayerView(state, viewerId): PlayerGameView` — builds the sanitized per-recipient view (hidden-info boundary), including computed hints: `playableCardIds`, `stackableCardIds`, `canDraw`, `canPass`, `canArmUno`, `canCallUnoNow`, `canCatchUno`, `canAcceptPenalty`, `canChallenge`, `drawnCardId`, `pending`, `unoWindow`, `jumpInOpen`. Hints are advisory UI data; `reduce` re-validates everything.
+  - `toPublicEvents(viewerId, events): PublicEvent[]` — sanitizes engine events per recipient for the wire.
   - `cardPoints(card)`, `playableCardIds(state, playerId)`.
 - **State shape (logical fields):**
 
@@ -474,14 +475,14 @@ GameState = {
 
 **RoomDO (`room-do.ts`)**
 
-- Extends `DurableObject<Env>`. **In-memory state is a cache only**; the source of truth is a single snapshot in DO storage (`room` key) plus WebSocket attachments for connection identity (≤ 16 KB, `{ playerId: string | null }`). On construction (including after hibernation/eviction), load the snapshot inside `blockConcurrencyWhile`.
+- Extends `DurableObject<Env>`. The source of truth is a single snapshot in DO storage (`room` key) plus WebSocket attachments for connection identity (≤ 16 KB, `{ playerId, connId }`). Every message, close, and alarm handler reloads the snapshot from DO storage; there is no in-memory state cache and no `blockConcurrencyWhile` state load. Messages, closes, and alarms are serialized through one in-process promise queue.
 - **Storage model:** snapshot of server room state:
   - `code`, `phase` (`lobby | playing | roundOver | matchOver`), `hostId`, `createdAt`, `lastActivityAt`, `expiresAt`
   - `seats`: `{ id (playerId), tokenHash, name, joinedAt, score? }[]` (score mirrored from engine or read from engine state)
   - `engine: GameState | null` (null in lobby)
   - `seq`: monotonically increasing view version (increment on every accepted mutation/broadcast)
   - `players`: `{ id, online, offlineSince: number | null, lastSeenAt }` presence metadata
-- **Persistence rule:** compute the next snapshot purely (engine reduce + server bookkeeping) → `await ctx.storage.put('room', next)` → assign in-memory cache → update alarms → broadcast personalized views. Never mutate cached state before the write succeeds.
+- **Persistence rule:** compute the next snapshot purely (engine reduce + server bookkeeping) → `await ctx.storage.put('room', next)` → update alarms → broadcast personalized views. Never broadcast before the write succeeds.
 - **WebSocket lifecycle (Hibernation API):**
   - `fetch`: create `WebSocketPair`, `ctx.acceptWebSocket(server)` for the server end, `server.serializeAttachment({ playerId: null })`, return 101 with the client end. Optionally set `setWebSocketAutoResponse` for a raw protocol-level ping/pong but all presence uses app-level heartbeats.
   - `webSocketMessage(ws, raw)`: parse + zod-validate; rate-limit/guard (ignore oversized frames; invalid JSON → `error`). Unbound socket (`playerId: null`) may only send `join`. Bound sockets route to handlers. Any valid message from a player updates `lastSeenAt` and restores `online=true` if it had been marked offline (broadcast presence change).
@@ -493,18 +494,18 @@ GameState = {
   - `autoPlayAt = offlineSince + 15_000` for the current actor if offline and ≥ 1 other player online
   - `hostTransferAt = hostOfflineSince + 30_000` while host offline and another online
   - `expiresAt` (room expiry; refreshed on activity to `now + 24h`)
-  `alarm()` processes due items in order (heartbeat expiry, host transfer, auto-play, expiry), persists, broadcasts, then sets the next alarm. If nothing is scheduled, `deleteAlarm()`.
+  `alarm()` processes due items in order (heartbeat expiry, host transfer, auto-play, expiry), persists, broadcasts, then sets the next alarm. The alarm is always scheduled to the next deadline (`expiresAt` at latest); `deleteAlarm()` runs only when the room is deleted.
 - **Presence & heartbeats:** clients send `hb` every 20 s while foreground. WS close marks offline immediately; missing heartbeats mark offline after 45 s (catches backgrounded/suspended sockets). Any message restores online. Auto-play runs at `offlineSince + 15 s` only when at least one *other* player is online (game pauses if everyone is offline).
 - **Auto-play execution:** at each auto-play step, call `autoPlayActions(state)`; loop `reduce` until either the actionable player changes to someone online or the round/phase ends (cap ~50 actions per alarm; if still needed, reschedule an immediate alarm). Broadcast after the batch (or after each engine action? Play animations matter: emit events for the batch in order; client can queue animations, or broadcast per step — simplest: compute final state of the auto-play batch but include ordered events; document that batch events replay animations).
-- **Privacy:** every broadcast is personalized via `toPlayerView(engine, playerId, sanitizedEvents)` — hands only for self, `playableCardIds` only for self, challenge reveal only to the challenger; opponent hands appear only in `roundResult.hands` after round end. Never send token hashes, other tokens, or the draw pile order.
+- **Privacy:** every broadcast is personalized via `toPlayerView(engine, playerId)` and `toPublicEvents(playerId, events)` — hands only for self, `playableCardIds` only for self, challenge reveal only to the challenger; opponent hands appear only in `roundResult.hands` after round end. Never send token hashes, other tokens, or the draw pile order.
 - **Commands (message routing):**
   - Socket-level: `join { name?, token?, create? }`, `hb`, `sync` (reply with current `state`).
-  - Lobby: `updateSettings { patch }` (host only, lobby only, validates values), `startGame` (host, 2–4 players → `createMatch` with fresh seed, phase `playing`), `removePlayer { playerId }` (host), `leaveRoom` (self; lobby/results), `closeRoom` (host; closes sockets 4000 and `deleteAll()`).
+  - Lobby: `updateSettings { patch }` (host only, lobby only, validates values), `startGame` (host, 2–4 players → `createMatch` with fresh seed, phase `playing`), `removePlayer { playerId }` (host), `leaveRoom` (self; any phase), `closeRoom` (host; closes sockets 4000 and `deleteAll()`).
   - In-game engine actions: `action { action }` — mapped to `reduce` (or `removePlayer` for leaving mid-round). On validation error reply `error { code: 'illegal_action', message }` without changing state.
-  - Results: `startNextRound` (any player, phase `roundOver`; fresh seed), `rematch` (any player, phase `matchOver`; resets match with current seated players, fresh seed), `backToLobby` (host, phase `roundOver`/`matchOver`; engine → null, keeps seats/settings; scores cleared or kept for display? cleared — new match settings apply), `leaveRoom` during active round → engine `removePlayer` + seat removed; if `aborted` phase → lobby with remaining seats.
+  - Results: `startNextRound` (any player, phase `roundOver`; requires at least 2 seated players else `not_enough_players`; fresh seed), `rematch` (any player, phase `matchOver`; resets match with current seated players, fresh seed), `backToLobby` (host, phase `roundOver`/`matchOver`; engine → null, keeps seats/settings; scores cleared or kept for display? cleared — new match settings apply), `leaveRoom` during active round → engine `removePlayer` + seat removed; if `aborted` phase → lobby with remaining seats.
 - **Room creation/tokens:** `join` with `create: true` and unbound socket: if no snapshot exists → create room, first player is host, issue token (random 32 bytes base64url, store SHA-256 hash), return `joined { token, view }`; if snapshot exists → `error room_exists`. Join without create: requires existing room; with `token` → lookup by hash (reclaim seat even mid-game; invalid → `bad_token`); without token → allowed only in lobby with < 4 seats; else `game_in_progress` / `room_full`. Normalize names (trim, strip control chars, collapse spaces, 1–16 chars, reject empty) → `invalid_name`. Player IDs are server-generated UUIDs.
 - **Codes:** case-insensitive normalized uppercase; DO id = `getByName("room:" + code)`.
-- **Logging:** structured JSON logs for room lifecycle and errors without tokens or message bodies (room code may be hashed or truncated); no PII beyond display names already in message context (avoid logging names).
+- **Logging:** minimal structured error logging for handler failures and auto-play failures, without tokens, names, or message bodies.
 - **Timing constants:** heartbeat interval 20 s (client), heartbeat stale 45 s, auto-play delay 15 s, host transfer delay 30 s, room expiry 24 h after last activity, socket keepalive/backoff on client 0.5 s → 8 s with jitter.
 
 ### 7.5 Wire protocol (summary)
@@ -526,7 +527,7 @@ All frames are JSON objects with a `t` discriminator; every schema is strict (un
 - **Socket close codes:** `replaced` 4001, `removed` 4002, `left` 1000, `host_closed` 4000, `expired` 4000.
 - **RoomPhase:** `'lobby' | 'playing' | 'roundOver' | 'matchOver'` (`aborted` from the engine is mapped back to `'lobby'` with `engine = null`).
 - **RoomView** (per recipient): `{ code, phase, hostId, settings: RulesConfig, players: RoomPlayerInfo[], you: { id, name, isHost }, game: PlayerGameView | null, autoPlayInMs: number | null }`; `RoomPlayerInfo` = `{ id, name, isHost, online, cardCount, score }`. `game` is null in lobby; `autoPlayInMs` is the remaining ms until the server auto-plays for the current offline actor when at least one other player is online and `phase === 'playing'`, else null.
-- **Engine views:** `view.game` is the engine's `PlayerGameView` built by `toPlayerView(engine, viewerId)`; `state.events` is built by `toPublicEvents(viewerId, events)`. Those are the only paths from engine state/events to the wire (privacy rules above are binding: never send other hands, draw pile order, tokens/hashes, or challenge `guilty`/`sourceId`).
+- **Engine views:** `view.game` is the engine's `PlayerGameView` built by `toPlayerView(engine, viewerId)`; `state.events` is built by `toPublicEvents(viewerId, events)`. Those are the only paths from engine state/events to the wire (privacy rules above are binding: never send other hands, draw pile order, or tokens/hashes; pending challenge views hide `guilty`/`sourceId`; resolved `challengeResolved` events include `challengerId`, `sourceId`, `guilty`, `drawn` for all recipients, and `revealedHand` only for the challenger).
 - **Reconnect flow:** open WS → `join { token }` → server rebinds socket, closes any previous socket for that seat (`closed { reason: 'replaced' }` + close 4001), replies `joined` (no `token`) and `state` with full view → client replaces local state. If WS stays open through backgrounding, on foreground client sends `hb` (+ `sync` if it missed messages — it can always `sync`; state is small).
 
 ### 7.6 `apps/mobile` — Expo app
