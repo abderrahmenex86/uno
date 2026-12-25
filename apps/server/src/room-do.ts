@@ -3,14 +3,25 @@ import {
   CLOSE_CODES,
   MAX_FRAME_BYTES,
   MAX_PLAYERS,
+  MIN_PLAYERS,
   normalizeDisplayName,
   parseClientMessage,
   type ClientMessage,
   type ClosedReason,
   type ErrorCode,
+  type RoomPhase,
   type ServerMessage,
 } from '@uno/protocol';
-import { makeConfig, type PublicEvent, type RulesConfig } from '@uno/engine';
+import {
+  createMatch,
+  makeConfig,
+  reduce,
+  startNextRound,
+  toPublicEvents,
+  type EngineEvent,
+  type GameState,
+  type RulesConfig,
+} from '@uno/engine';
 import {
   createLobbyRoom,
   generateToken,
@@ -24,6 +35,27 @@ import {
 import { buildRoomView } from './views';
 
 type JoinMessage = Extract<ClientMessage, { t: 'join' }>;
+
+export function phaseFromEngine(phase: GameState['phase']): RoomPhase {
+  switch (phase) {
+    case 'playing':
+      return 'playing';
+    case 'roundOver':
+      return 'roundOver';
+    case 'matchOver':
+      return 'matchOver';
+    case 'aborted':
+      return 'lobby';
+  }
+}
+
+function freshSeed(): number {
+  return crypto.getRandomValues(new Uint32Array(1))[0];
+}
+
+function matchPlayers(room: RoomSnapshot): { id: string; name: string }[] {
+  return room.seats.map((seat) => ({ id: seat.id, name: seat.name }));
+}
 
 export class RoomDO extends DurableObject<Env> {
   private queue: Promise<void> = Promise.resolve();
@@ -85,7 +117,7 @@ export class RoomDO extends DurableObject<Env> {
   private broadcastState(
     room: RoomSnapshot,
     now: number,
-    events: PublicEvent[],
+    engineEvents: EngineEvent[] = [],
     exclude?: WebSocket,
   ): void {
     for (const ws of this.ctx.getWebSockets()) {
@@ -98,7 +130,7 @@ export class RoomDO extends DurableObject<Env> {
         t: 'state',
         seq: room.seq,
         view: buildRoomView(room, attachment.playerId, now),
-        events,
+        events: toPublicEvents(attachment.playerId, engineEvents),
       });
     }
   }
@@ -439,19 +471,167 @@ export class RoomDO extends DurableObject<Env> {
         return;
       }
 
-      case 'startGame':
-      case 'action':
-      case 'startNextRound':
-      case 'rematch':
+      case 'startGame': {
+        if (room.hostId !== seat.id) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'not_host',
+            'Only the host can start the game',
+          );
+          return;
+        }
+        if (room.phase !== 'lobby') {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'wrong_phase',
+            'The game can only be started in the lobby',
+          );
+          return;
+        }
+        if (room.seats.length < MIN_PLAYERS) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'not_enough_players',
+            'At least two players are required to start',
+          );
+          return;
+        }
+        room.engine = createMatch({
+          players: matchPlayers(room),
+          config: room.settings,
+          seed: freshSeed(),
+        });
+        room.phase = 'playing';
+        room.seq += 1;
+        await this.persist(room, now);
+        this.broadcastState(room, now, []);
+        return;
+      }
+
+      case 'action': {
+        if (!room.engine || room.phase !== 'playing') {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'wrong_phase',
+            'Actions are only allowed while playing',
+          );
+          return;
+        }
+        const result = reduce(room.engine, seat.id, msg.action);
+        if (!result.ok) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'illegal_action',
+            result.error.message,
+          );
+          return;
+        }
+        room.engine = result.state.phase === 'aborted' ? null : result.state;
+        room.phase = phaseFromEngine(result.state.phase);
+        room.seq += 1;
+        await this.persist(room, now);
+        this.broadcastState(room, now, result.events);
+        return;
+      }
+
+      case 'startNextRound': {
+        if (room.phase !== 'roundOver' || !room.engine) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'wrong_phase',
+            'The next round can only be started after a round ends',
+          );
+          return;
+        }
+        room.engine = startNextRound(room.engine, freshSeed());
+        room.phase = 'playing';
+        room.seq += 1;
+        await this.persist(room, now);
+        this.broadcastState(room, now, []);
+        return;
+      }
+
+      case 'rematch': {
+        if (room.phase !== 'matchOver' || !room.engine) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'wrong_phase',
+            'A rematch can only be started after the match ends',
+          );
+          return;
+        }
+        if (room.seats.length < MIN_PLAYERS) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'not_enough_players',
+            'At least two players are required for a rematch',
+          );
+          return;
+        }
+        room.engine = createMatch({
+          players: matchPlayers(room),
+          config: room.settings,
+          seed: freshSeed(),
+        });
+        room.phase = 'playing';
+        room.seq += 1;
+        await this.persist(room, now);
+        this.broadcastState(room, now, []);
+        return;
+      }
+
       case 'backToLobby': {
-        await this.rejectBoundCommand(
-          ws,
-          room,
-          now,
-          presenceChanged,
-          'illegal_action',
-          'Unsupported message type',
-        );
+        if (room.hostId !== seat.id) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'not_host',
+            'Only the host can return to the lobby',
+          );
+          return;
+        }
+        if (room.phase !== 'roundOver' && room.phase !== 'matchOver') {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'wrong_phase',
+            'The room can only return to the lobby after a round or match ends',
+          );
+          return;
+        }
+        room.engine = null;
+        room.phase = 'lobby';
+        room.seq += 1;
+        await this.persist(room, now);
+        this.broadcastState(room, now, []);
         return;
       }
     }

@@ -1,3 +1,4 @@
+import { expect } from 'vitest';
 import { env } from 'cloudflare:workers';
 import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import type {
@@ -6,8 +7,9 @@ import type {
   RoomView,
   ServerMessage,
   ErrorMessage,
+  StateMessage,
 } from '@uno/protocol';
-import { OFFICIAL_RULES } from '@uno/engine';
+import { autoPlayActions, OFFICIAL_RULES, type Action, type GameState } from '@uno/engine';
 import { ROOM_KEY, roomObjectName, type RoomSnapshot } from '../src/room-state';
 
 type RoomStub = ReturnType<Env['ROOM']['getByName']>;
@@ -148,13 +150,13 @@ export async function connect(code: string): Promise<TestClient> {
     } else {
       return;
     }
-    rawFrames.push(text);
     let parsed: ServerMessage;
     try {
       parsed = JSON.parse(text) as ServerMessage;
     } catch {
       return;
     }
+    rawFrames.push(text);
     messages.push(parsed);
     for (let i = 0; i < waiters.length; i += 1) {
       const waiter = waiters[i];
@@ -247,4 +249,179 @@ function applyJoined(client: TestClient, message: JoinedMessage): void {
 
 export function isErrorMessage(message: ServerMessage): message is ErrorMessage {
   return message.t === 'error';
+}
+
+type SeqMessage = Extract<ServerMessage, { t: 'state' | 'joined' }>;
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function waitForSnapshot(
+  code: string,
+  pred: (room: RoomSnapshot) => boolean,
+  timeoutMs = 2000,
+): Promise<RoomSnapshot> {
+  const deadline = Date.now() + timeoutMs;
+  let last: RoomSnapshot | undefined;
+  for (;;) {
+    last = await getRoom(code);
+    if (last && pred(last)) return last;
+    if (Date.now() > deadline) {
+      throw new Error(
+        `Timed out after ${timeoutMs}ms waiting for room ${code}. Last snapshot: ${JSON.stringify(last)}`,
+      );
+    }
+    await delay(5);
+  }
+}
+
+export async function waitForClientSeq(
+  client: TestClient,
+  seq: number,
+  timeoutMs = 2000,
+): Promise<SeqMessage> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const found = client.messages.find(
+      (message): message is SeqMessage =>
+        (message.t === 'state' || message.t === 'joined') && message.seq >= seq,
+    );
+    if (found) return found;
+    if (Date.now() > deadline) {
+      throw new Error(
+        `Timed out after ${timeoutMs}ms waiting for client seq >= ${seq}. Messages: ${JSON.stringify(client.messages)}`,
+      );
+    }
+    await delay(5);
+  }
+}
+
+export function frameForSeq(client: TestClient, seq: number): string {
+  const index = client.messages.findIndex(
+    (message) =>
+      (message.t === 'state' || message.t === 'joined') && message.seq === seq,
+  );
+  if (index < 0) {
+    throw new Error(`No state/joined message with seq ${seq} for client ${client.playerId}`);
+  }
+  const frame = client.rawFrames[index];
+  if (frame === undefined) {
+    throw new Error(`No raw frame aligned with seq ${seq} for client ${client.playerId}`);
+  }
+  return frame;
+}
+
+async function driveOneAction(
+  code: string,
+  client: TestClient,
+  action: Action,
+): Promise<RoomSnapshot> {
+  const beforeRoom = await getRoom(code);
+  if (!beforeRoom) throw new Error(`room ${code} not found`);
+  const before = beforeRoom.seq;
+  client.send({ t: 'action', action });
+  return await waitForSnapshot(code, (room) => room.seq > before);
+}
+
+export async function driveToNonPlaying(
+  code: string,
+  clientsByPlayerId: Map<string, TestClient>,
+): Promise<RoomSnapshot> {
+  let actionCount = 0;
+  for (;;) {
+    const snapshot = await getRoom(code);
+    if (!snapshot) throw new Error(`room ${code} not found`);
+    if (snapshot.phase !== 'playing') return snapshot;
+    if (!snapshot.engine) {
+      throw new Error(`room ${code} is playing without an engine`);
+    }
+    const actions = autoPlayActions(snapshot.engine);
+    if (actions.length === 0) {
+      throw new Error(`autoPlayActions returned no actions for room ${code}`);
+    }
+    const client = clientsByPlayerId.get(snapshot.engine.currentPlayerId);
+    if (!client) {
+      throw new Error(`No client for current player ${snapshot.engine.currentPlayerId}`);
+    }
+    for (const action of actions) {
+      actionCount += 1;
+      if (actionCount > 2000) {
+        throw new Error(`Exceeded 2000 actions driving room ${code}`);
+      }
+      await driveOneAction(code, client, action);
+    }
+  }
+}
+
+function assertStatePrivacy(
+  viewerId: string,
+  client: TestClient,
+  seq: number,
+  engine: GameState,
+): void {
+  const frame = frameForSeq(client, seq);
+  for (const player of engine.players) {
+    if (player.id === viewerId) continue;
+    for (const card of player.hand) {
+      expect(frame).not.toContain(`"${card.id}"`);
+    }
+  }
+  const viewer = engine.players.find((player) => player.id === viewerId);
+  expect(viewer).toBeDefined();
+  if (viewer && viewer.hand.length > 0) {
+    expect(viewer.hand.some((card) => frame.includes(`"${card.id}"`))).toBe(true);
+  }
+  const message = client.messages.find(
+    (candidate): candidate is StateMessage =>
+      candidate.t === 'state' && candidate.seq === seq,
+  );
+  expect(message).toBeDefined();
+  if (!message) return;
+  for (const event of message.events) {
+    if (event.type === 'cardsDrawn') {
+      expect('cards' in event).toBe(event.playerId === viewerId);
+    }
+    if (event.type === 'challengeResolved') {
+      expect('revealedHand' in event).toBe(event.challengerId === viewerId);
+    }
+  }
+}
+
+export async function driveRoundWithPrivacyChecks(
+  code: string,
+  clientsByPlayerId: Map<string, TestClient>,
+): Promise<RoomSnapshot> {
+  let actionCount = 0;
+  for (;;) {
+    const snapshot = await getRoom(code);
+    if (!snapshot) throw new Error(`room ${code} not found`);
+    if (snapshot.phase !== 'playing') return snapshot;
+    if (!snapshot.engine) {
+      throw new Error(`room ${code} is playing without an engine`);
+    }
+    const actions = autoPlayActions(snapshot.engine);
+    if (actions.length === 0) {
+      throw new Error(`autoPlayActions returned no actions for room ${code}`);
+    }
+    const client = clientsByPlayerId.get(snapshot.engine.currentPlayerId);
+    if (!client) {
+      throw new Error(`No client for current player ${snapshot.engine.currentPlayerId}`);
+    }
+    for (const action of actions) {
+      actionCount += 1;
+      if (actionCount > 2000) {
+        throw new Error(`Exceeded 2000 actions driving room ${code}`);
+      }
+      const after = await driveOneAction(code, client, action);
+      for (const candidate of clientsByPlayerId.values()) {
+        await waitForClientSeq(candidate, after.seq);
+      }
+      if (after.phase === 'playing' && after.engine) {
+        for (const [viewerId, viewerClient] of clientsByPlayerId) {
+          assertStatePrivacy(viewerId, viewerClient, after.seq, after.engine);
+        }
+      }
+    }
+  }
 }
