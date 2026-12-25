@@ -75,8 +75,39 @@ export interface GameState {
   roundResult: RoundResult | null;
 }
 
-export interface EngineEvent {
-  type: 'roundStarted';
-  round: number;
-  dealerId: string;
+export type Action =
+  | { type: 'playCard'; cardId: string; chosenColor?: Color; swapTargetId?: string }
+  | { type: 'drawCard' }
+  | { type: 'passTurn' }
+  | { type: 'callUno' }
+  | { type: 'catchUno' }
+  | { type: 'acceptPenalty' }
+  | { type: 'challengeWild4' }
+  | { type: 'chooseColor'; color: Color };
+
+export type ErrorCode =
+  | 'wrong_phase'
+  | 'unknown_player'
+  | 'not_your_turn'
+  | 'illegal_action'
+  | 'color_required'
+  | 'swap_target_required'
+  | 'invalid_swap_target'
+  | 'not_pending';
+
+export interface EngineError {
+  code: ErrorCode;
+  message: string;
 }
+
+export type ReduceResult =
+  | { ok: true; state: GameState; events: EngineEvent[] }
+  | { ok: false; error: EngineError };
+
+export type EngineEvent =
+  | { type: 'roundStarted'; round: number; dealerId: string }
+  | { type: 'cardPlayed'; playerId: string; card: Card; chosenColor?: Color; jumpIn?: boolean }
+  | { type: 'cardsDrawn'; playerId: string; cards: Card[] }
+  | { type: 'turnChanged'; currentPlayerId: string }
+  | { type: 'colorChosen'; playerId: string; color: Color }
+  | { type: 'roundEnded'; result: RoundResult };

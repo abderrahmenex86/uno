@@ -184,3 +184,22 @@ export function createMatch(input: CreateMatchInput): GameState {
 
   return state;
 }
+
+export function startNextRound(state: GameState, seed: number): GameState {
+  if (state.phase !== 'roundOver') {
+    throw new Error(`Cannot start next round from phase: ${state.phase}`);
+  }
+
+  const dealerId = playerAfter(state.players, state.dealerId, 1);
+  const { items, rngState } = shuffle(createDeck(), seed);
+  const { state: next } = dealRound({
+    players: state.players,
+    config: state.config,
+    round: state.round + 1,
+    dealerId,
+    deck: items,
+    rngState,
+  });
+
+  return next;
+}

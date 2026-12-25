@@ -1,21 +1,27 @@
 export type {
+  Action,
   Card,
   CardKind,
   Color,
+  EngineError,
   EngineEvent,
+  ErrorCode,
   GameState,
   MatchMode,
   Pending,
   Player,
+  ReduceResult,
   RoundResult,
   RulesConfig,
   TurnState,
 } from './types';
 export { makeConfig, OFFICIAL_RULES } from './config';
 export { cardPoints, createDeck } from './deck';
+export { playableCardIds } from './matching';
 export type { Piles } from './piles';
 export { takeCards } from './piles';
 export { playerAfter } from './players';
+export { reduce } from './reduce';
 export { nextRandom, shuffle } from './rng';
 export type { CreateMatchInput, DealRoundInput } from './setup';
-export { createMatch, dealRound } from './setup';
+export { createMatch, dealRound, startNextRound } from './setup';
