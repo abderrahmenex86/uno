@@ -271,25 +271,32 @@ describe('RoomDO create and join', () => {
     expect(after?.seats[0]?.activeConnId).not.toBeNull();
     expect(after?.seats[0]?.activeConnId).not.toBe(oldConnId);
 
-    replacement.send({ t: 'hb' });
+    replacement.send({ t: 'startGame' });
     const error = await nextError(replacement);
     expect(error.code).toBe('illegal_action');
     expect(error.message).toBe('Unsupported message type');
   });
 
-  it('rejects duplicate join and unsupported bound messages without mutation', async () => {
+  it('rejects duplicate join and unsupported bound messages without mutating room state', async () => {
     const code = 'BCDEFG';
     const aya = await createRoom(code, 'Aya');
     const before = await getRoom(code);
 
     aya.send({ t: 'join', name: 'Other' });
     expect((await nextError(aya)).code).toBe('already_joined');
-    aya.send({ t: 'hb' });
+    aya.send({ t: 'startGame' });
     const error = await nextError(aya);
     expect(error.code).toBe('illegal_action');
     expect(error.message).toBe('Unsupported message type');
 
-    expect(await getRoom(code)).toEqual(before);
+    const after = await getRoom(code);
+    expect(after?.seq).toBe(before?.seq);
+    expect(after?.phase).toBe(before?.phase);
+    expect(after?.hostId).toBe(before?.hostId);
+    expect(after?.settings).toEqual(before?.settings);
+    expect(after?.seats.map((seat) => seat.id)).toEqual(
+      before?.seats.map((seat) => seat.id),
+    );
   });
 
   it('prevents two concurrent creates on the same code', async () => {

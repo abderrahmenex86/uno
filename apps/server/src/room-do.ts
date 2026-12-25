@@ -10,7 +10,7 @@ import {
   type ErrorCode,
   type ServerMessage,
 } from '@uno/protocol';
-import type { PublicEvent } from '@uno/engine';
+import { makeConfig, type PublicEvent, type RulesConfig } from '@uno/engine';
 import {
   createLobbyRoom,
   generateToken,
@@ -72,6 +72,11 @@ export class RoomDO extends DurableObject<Env> {
     await this.ctx.storage.setAlarm(room.expiresAt);
   }
 
+  private async deleteRoom(): Promise<void> {
+    await this.ctx.storage.deleteAll();
+    await this.ctx.storage.deleteAlarm();
+  }
+
   private readAttachment(ws: WebSocket): SocketAttachment | null {
     const attachment = ws.deserializeAttachment() as SocketAttachment | null | undefined;
     return attachment ?? null;
@@ -81,7 +86,7 @@ export class RoomDO extends DurableObject<Env> {
     room: RoomSnapshot,
     now: number,
     events: PublicEvent[],
-    exclude: WebSocket,
+    exclude?: WebSocket,
   ): void {
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === exclude) continue;
@@ -96,6 +101,24 @@ export class RoomDO extends DurableObject<Env> {
         events,
       });
     }
+  }
+
+  private async rejectBoundCommand(
+    ws: WebSocket,
+    room: RoomSnapshot,
+    now: number,
+    presenceChanged: boolean,
+    code: ErrorCode,
+    message: string,
+  ): Promise<void> {
+    if (presenceChanged) {
+      room.seq += 1;
+    }
+    await this.persist(room, now);
+    if (presenceChanged) {
+      this.broadcastState(room, now, [], ws);
+    }
+    this.sendError(ws, code, message);
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -148,14 +171,290 @@ export class RoomDO extends DurableObject<Env> {
 
   private async handleBoundMessage(
     ws: WebSocket,
-    _attachment: SocketAttachment,
+    attachment: SocketAttachment,
     msg: ClientMessage,
   ): Promise<void> {
     if (msg.t === 'join') {
       this.sendError(ws, 'already_joined', 'Already joined');
       return;
     }
-    this.sendError(ws, 'illegal_action', 'Unsupported message type');
+
+    const now = Date.now();
+    const room = await this.loadRoom();
+    if (!room) {
+      this.closeWith(ws, 'expired', CLOSE_CODES.expired);
+      return;
+    }
+    if (room.expiresAt <= now) {
+      await this.deleteRoom();
+      for (const other of this.ctx.getWebSockets()) {
+        if (other === ws) continue;
+        const otherAttachment = this.readAttachment(other);
+        if (otherAttachment && otherAttachment.playerId !== null) {
+          this.closeWith(other, 'expired', CLOSE_CODES.expired);
+        }
+      }
+      this.closeWith(ws, 'expired', CLOSE_CODES.expired);
+      return;
+    }
+
+    const seat = room.seats.find((candidate) => candidate.id === attachment.playerId);
+    if (!seat) {
+      this.closeWith(ws, 'removed', CLOSE_CODES.removed);
+      return;
+    }
+    if (seat.activeConnId !== attachment.connId) {
+      this.closeWith(ws, 'replaced', CLOSE_CODES.replaced);
+      return;
+    }
+
+    seat.lastSeenAt = now;
+    touchRoom(room, now);
+    let presenceChanged = false;
+    if (!seat.online) {
+      seat.online = true;
+      seat.offlineSince = null;
+      presenceChanged = true;
+    }
+
+    switch (msg.t) {
+      case 'hb': {
+        if (presenceChanged) {
+          room.seq += 1;
+          await this.persist(room, now);
+          this.broadcastState(room, now, []);
+        } else {
+          await this.persist(room, now);
+        }
+        return;
+      }
+
+      case 'sync': {
+        if (presenceChanged) {
+          room.seq += 1;
+          await this.persist(room, now);
+          this.broadcastState(room, now, []);
+        } else {
+          await this.persist(room, now);
+          this.send(ws, {
+            t: 'state',
+            seq: room.seq,
+            view: buildRoomView(room, seat.id, now),
+            events: [],
+          });
+        }
+        return;
+      }
+
+      case 'updateSettings': {
+        if (room.hostId !== seat.id) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'not_host',
+            'Only the host can change settings',
+          );
+          return;
+        }
+        if (room.phase !== 'lobby') {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'wrong_phase',
+            'Settings can only be changed in the lobby',
+          );
+          return;
+        }
+        const nextSettings = makeConfig({ ...room.settings, ...msg.patch });
+        const settingsChanged = (Object.keys(msg.patch) as (keyof RulesConfig)[]).some(
+          (key) => nextSettings[key] !== room.settings[key],
+        );
+        if (settingsChanged) {
+          room.settings = nextSettings;
+        }
+        if (settingsChanged || presenceChanged) {
+          room.seq += 1;
+          await this.persist(room, now);
+          this.broadcastState(room, now, []);
+        } else {
+          await this.persist(room, now);
+        }
+        return;
+      }
+
+      case 'removePlayer': {
+        if (room.hostId !== seat.id) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'not_host',
+            'Only the host can remove players',
+          );
+          return;
+        }
+        const target = room.seats.find((candidate) => candidate.id === msg.playerId);
+        if (!target) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'unknown_player',
+            'Player not found',
+          );
+          return;
+        }
+        if (target.id === room.hostId) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'illegal_action',
+            'The host cannot remove themselves',
+          );
+          return;
+        }
+        if (room.phase !== 'lobby') {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'wrong_phase',
+            'Players can only be removed in the lobby',
+          );
+          return;
+        }
+        const targetId = target.id;
+        const targetConnId = target.activeConnId;
+        room.seats = room.seats.filter((candidate) => candidate.id !== targetId);
+        const closeTarget = (): void => {
+          if (targetConnId === null) return;
+          for (const other of this.ctx.getWebSockets()) {
+            const otherAttachment = this.readAttachment(other);
+            if (
+              otherAttachment?.playerId === targetId &&
+              otherAttachment.connId === targetConnId
+            ) {
+              this.closeWith(other, 'removed', CLOSE_CODES.removed);
+            }
+          }
+        };
+        if (room.seats.length === 0) {
+          await this.deleteRoom();
+          closeTarget();
+          return;
+        }
+        room.seq += 1;
+        await this.persist(room, now);
+        closeTarget();
+        this.broadcastState(room, now, []);
+        return;
+      }
+
+      case 'leaveRoom': {
+        if (room.phase !== 'lobby') {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'wrong_phase',
+            'Leaving mid-game is not supported',
+          );
+          return;
+        }
+        const oldIndex = room.seats.findIndex((candidate) => candidate.id === seat.id);
+        const wasHost = room.hostId === seat.id;
+        room.seats = room.seats.filter((candidate) => candidate.id !== seat.id);
+        if (wasHost && room.seats.length > 0) {
+          const start = oldIndex % room.seats.length;
+          const fallback = room.seats[start];
+          if (!fallback) throw new Error('Host transfer target missing');
+          let nextHost = fallback;
+          for (let i = 0; i < room.seats.length; i += 1) {
+            const candidate = room.seats[(start + i) % room.seats.length];
+            if (candidate?.online) {
+              nextHost = candidate;
+              break;
+            }
+          }
+          room.hostId = nextHost.id;
+        }
+        if (room.seats.length === 0) {
+          await this.deleteRoom();
+          this.closeWith(ws, 'left', CLOSE_CODES.left);
+          return;
+        }
+        room.seq += 1;
+        await this.persist(room, now);
+        this.closeWith(ws, 'left', CLOSE_CODES.left);
+        this.broadcastState(room, now, []);
+        return;
+      }
+
+      case 'closeRoom': {
+        if (room.hostId !== seat.id) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'not_host',
+            'Only the host can close the room',
+          );
+          return;
+        }
+        const sockets = this.ctx.getWebSockets();
+        const boundSockets: WebSocket[] = [];
+        for (const other of sockets) {
+          const otherAttachment = this.readAttachment(other);
+          if (
+            !otherAttachment ||
+            otherAttachment.playerId === null ||
+            otherAttachment.connId === null
+          ) {
+            continue;
+          }
+          const otherSeat = room.seats.find(
+            (candidate) => candidate.id === otherAttachment.playerId,
+          );
+          if (!otherSeat || otherSeat.activeConnId !== otherAttachment.connId) continue;
+          boundSockets.push(other);
+        }
+        await this.deleteRoom();
+        for (const other of boundSockets) {
+          this.closeWith(other, 'host_closed', CLOSE_CODES.hostClosed);
+        }
+        if (!boundSockets.includes(ws)) {
+          this.closeWith(ws, 'host_closed', CLOSE_CODES.hostClosed);
+        }
+        return;
+      }
+
+      case 'startGame':
+      case 'action':
+      case 'startNextRound':
+      case 'rematch':
+      case 'backToLobby': {
+        await this.rejectBoundCommand(
+          ws,
+          room,
+          now,
+          presenceChanged,
+          'illegal_action',
+          'Unsupported message type',
+        );
+        return;
+      }
+    }
   }
 
   private async handleJoin(ws: WebSocket, msg: JoinMessage): Promise<void> {
@@ -291,21 +590,45 @@ export class RoomDO extends DurableObject<Env> {
     this.broadcastState(room, now, [], ws);
   }
 
-  override webSocketClose(
+  override async webSocketClose(
     ws: WebSocket,
     code: number,
     reason: string,
     _wasClean: boolean,
-  ): void {
+  ): Promise<void> {
     try {
-      if (code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code)) {
-        ws.close(code, reason);
-      } else {
-        ws.close();
+      await this.enqueue(async () => {
+        await this.handleSocketClose(ws);
+      });
+    } finally {
+      try {
+        if (code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code)) {
+          ws.close(code, reason);
+        } else {
+          ws.close();
+        }
+      } catch {
+        // The socket is already closed.
       }
-    } catch {
-      // The socket is already closed.
     }
+  }
+
+  private async handleSocketClose(ws: WebSocket): Promise<void> {
+    const now = Date.now();
+    const attachment = this.readAttachment(ws);
+    if (!attachment || attachment.playerId === null || attachment.connId === null) return;
+    const room = await this.loadRoom();
+    if (!room || room.expiresAt <= now) return;
+    const seat = room.seats.find((candidate) => candidate.id === attachment.playerId);
+    if (!seat || seat.activeConnId !== attachment.connId) return;
+    seat.activeConnId = null;
+    if (seat.online) {
+      seat.online = false;
+      seat.offlineSince = now;
+    }
+    room.seq += 1;
+    await this.persist(room, now);
+    this.broadcastState(room, now, []);
   }
 
   override webSocketError(ws: WebSocket): void {
