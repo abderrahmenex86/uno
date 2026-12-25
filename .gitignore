@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Superpowers brainstorming companion (local mockups, not product code)
+.superpowers/
+
+# Build & tooling output
+dist/
+build/
+.expo/
+.wrangler/
+.turbo/
+coverage/
+*.tsbuildinfo
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Expo / Android
+apps/mobile/android/
+apps/mobile/ios/
+*.apk
+*.aab
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
