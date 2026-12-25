@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "uno-server",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-25",
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "RoomDO" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomDO"] }],
+  "observability": { "enabled": true, "traces": { "enabled": true } }
+}
