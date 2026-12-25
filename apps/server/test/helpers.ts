@@ -1,5 +1,5 @@
 import { expect } from 'vitest';
-import { env } from 'cloudflare:workers';
+import { env, exports } from 'cloudflare:workers';
 import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import type {
   ClientMessage,
@@ -97,7 +97,20 @@ export async function connect(code: string): Promise<TestClient> {
   if (res.status !== 101 || !res.webSocket) {
     throw new Error(`expected 101 websocket upgrade, got ${res.status}`);
   }
-  const ws = res.webSocket;
+  return wrapSocket(res.webSocket);
+}
+
+export async function connectWorker(code: string): Promise<TestClient> {
+  const res = await exports.default.fetch(`https://uno.test/api/rooms/${code}/ws`, {
+    headers: { Upgrade: 'websocket' },
+  });
+  if (res.status !== 101 || !res.webSocket) {
+    throw new Error(`expected 101 websocket upgrade, got ${res.status}`);
+  }
+  return wrapSocket(res.webSocket);
+}
+
+function wrapSocket(ws: WebSocket): TestClient {
   ws.accept();
 
   const rawFrames: string[] = [];
@@ -247,7 +260,7 @@ export async function joinRoom(code: string, name: string): Promise<TestClient> 
   return client;
 }
 
-function applyJoined(client: TestClient, message: JoinedMessage): void {
+export function applyJoined(client: TestClient, message: JoinedMessage): void {
   client.playerId = message.view.you.id;
   client.token = message.token;
   client.view = message.view;
