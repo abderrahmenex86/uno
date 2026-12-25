@@ -140,4 +140,6 @@ export type EngineEvent =
   | { type: 'unoWindowOpened'; playerId: string }
   | { type: 'unoCalled'; playerId: string }
   | { type: 'unoCaught'; targetId: string; catcherId: string; count: 2 }
+  | { type: 'playerRemoved'; playerId: string }
+  | { type: 'roundAborted' }
   | { type: 'roundEnded'; result: RoundResult };

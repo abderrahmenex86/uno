@@ -23,5 +23,6 @@ export { takeCards } from './piles';
 export { playerAfter } from './players';
 export { reduce } from './reduce';
 export { nextRandom, shuffle } from './rng';
+export { removePlayer } from './remove';
 export type { CreateMatchInput, DealRoundInput } from './setup';
 export { createMatch, dealRound, startNextRound } from './setup';
