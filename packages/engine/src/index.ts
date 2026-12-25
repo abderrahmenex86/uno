@@ -17,7 +17,7 @@ export type {
 } from './types';
 export { makeConfig, OFFICIAL_RULES } from './config';
 export { cardPoints, createDeck } from './deck';
-export { playableCardIds } from './matching';
+export { playableCardIds, stackableCardIds } from './matching';
 export type { Piles } from './piles';
 export { takeCards } from './piles';
 export { playerAfter } from './players';

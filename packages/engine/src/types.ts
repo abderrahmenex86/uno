@@ -107,6 +107,14 @@ export type ReduceResult =
 export type EngineEvent =
   | { type: 'roundStarted'; round: number; dealerId: string }
   | { type: 'cardPlayed'; playerId: string; card: Card; chosenColor?: Color; jumpIn?: boolean }
+  | {
+      type: 'cardStacked';
+      playerId: string;
+      card: Card;
+      count: number;
+      topKind: 'draw2' | 'wild4';
+      chosenColor?: Color;
+    }
   | { type: 'cardsDrawn'; playerId: string; cards: Card[] }
   | { type: 'turnChanged'; currentPlayerId: string }
   | { type: 'colorChosen'; playerId: string; color: Color }
