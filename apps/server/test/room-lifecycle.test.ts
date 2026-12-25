@@ -449,7 +449,7 @@ describe('Lobby lifecycle commands', () => {
     expect(b.messages.filter((m) => m.t === 'state')).toHaveLength(0);
   });
 
-  it('rejects lobby-only commands outside the lobby with wrong_phase', async () => {
+  it('rejects settings updates outside the lobby and online mid-game removals', async () => {
     const code = 'PQRS78';
     const [a, b] = await invite(code, ['Aya', 'Bilal']);
     if (!a || !b) throw new Error('missing clients');
@@ -461,9 +461,7 @@ describe('Lobby lifecycle commands', () => {
     a.send({ t: 'updateSettings', patch: { stackDraw2: true } });
     expect((await nextError(a)).code).toBe('wrong_phase');
     a.send({ t: 'removePlayer', playerId: b.playerId });
-    expect((await nextError(a)).code).toBe('wrong_phase');
-    a.send({ t: 'leaveRoom' });
-    expect((await nextError(a)).code).toBe('wrong_phase');
+    expect((await nextError(a)).code).toBe('player_online');
 
     const snapshot = await getRoom(code);
     expect(snapshot?.seq).toBe(2);

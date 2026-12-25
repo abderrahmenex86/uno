@@ -324,6 +324,56 @@ async function driveOneAction(
   return await waitForSnapshot(code, (room) => room.seq > before);
 }
 
+export function clientsByPlayerId(
+  clients: readonly TestClient[],
+): Map<string, TestClient> {
+  return new Map(clients.map((client) => [client.playerId, client]));
+}
+
+export async function invitePlayers(
+  code: string,
+  names: readonly string[],
+): Promise<TestClient[]> {
+  const first = names[0];
+  if (first === undefined) throw new Error('invitePlayers needs at least one name');
+  const clients: TestClient[] = [await createRoom(code, first)];
+  for (let i = 1; i < names.length; i += 1) {
+    const name = names[i];
+    if (name === undefined) throw new Error('invitePlayers missing name');
+    clients.push(await joinRoom(code, name));
+  }
+  return clients;
+}
+
+export async function startGame(code: string, host: TestClient): Promise<RoomSnapshot> {
+  const before = await getRoom(code);
+  if (!before) throw new Error(`room ${code} not found`);
+  host.send({ t: 'startGame' });
+  return await waitForSnapshot(
+    code,
+    (room) => room.seq > before.seq && room.phase === 'playing',
+  );
+}
+
+export async function closeAndAwaitOffline(
+  code: string,
+  client: TestClient,
+  ...waiters: TestClient[]
+): Promise<RoomSnapshot> {
+  const before = await getRoom(code);
+  if (!before) throw new Error(`room ${code} not found`);
+  client.close(1000);
+  const after = await waitForSnapshot(code, (room) => {
+    const seat = room.seats.find((candidate) => candidate.id === client.playerId);
+    return room.seq > before.seq && seat !== undefined && !seat.online;
+  });
+  for (const waiter of waiters) {
+    await waitForClientSeq(waiter, after.seq);
+  }
+  await client.closed;
+  return after;
+}
+
 export async function driveToNonPlaying(
   code: string,
   clientsByPlayerId: Map<string, TestClient>,

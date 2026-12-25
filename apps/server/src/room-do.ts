@@ -16,6 +16,7 @@ import {
   createMatch,
   makeConfig,
   reduce,
+  removePlayer as removeEnginePlayer,
   startNextRound,
   toPublicEvents,
   type EngineEvent,
@@ -133,6 +134,42 @@ export class RoomDO extends DurableObject<Env> {
         events: toPublicEvents(attachment.playerId, engineEvents),
       });
     }
+  }
+
+  private closeBoundSocket(
+    playerId: string,
+    connId: string | null,
+    reason: ClosedReason,
+    code: number,
+  ): void {
+    if (connId === null) return;
+    for (const other of this.ctx.getWebSockets()) {
+      const otherAttachment = this.readAttachment(other);
+      if (
+        otherAttachment?.playerId === playerId &&
+        otherAttachment.connId === connId
+      ) {
+        this.closeWith(other, reason, code);
+      }
+    }
+  }
+
+  private applyEngineRemoval(room: RoomSnapshot, playerId: string): EngineEvent[] {
+    if (room.phase === 'lobby' || room.engine === null) return [];
+    const previousPhase = room.phase;
+    const { state, events } = removeEnginePlayer(room.engine, playerId);
+    if (previousPhase === 'playing') {
+      if (state.phase === 'aborted') {
+        room.engine = null;
+        room.phase = 'lobby';
+      } else {
+        room.engine = state;
+        room.phase = phaseFromEngine(state.phase);
+      }
+    } else {
+      room.engine = state;
+    }
+    return events;
   }
 
   private async rejectBoundCommand(
@@ -353,59 +390,39 @@ export class RoomDO extends DurableObject<Env> {
           );
           return;
         }
-        if (room.phase !== 'lobby') {
+        if (room.phase !== 'lobby' && target.online) {
           await this.rejectBoundCommand(
             ws,
             room,
             now,
             presenceChanged,
-            'wrong_phase',
-            'Players can only be removed in the lobby',
+            'player_online',
+            'Players can only be removed while offline mid-game',
           );
           return;
         }
         const targetId = target.id;
         const targetConnId = target.activeConnId;
+        const events = this.applyEngineRemoval(room, targetId);
         room.seats = room.seats.filter((candidate) => candidate.id !== targetId);
-        const closeTarget = (): void => {
-          if (targetConnId === null) return;
-          for (const other of this.ctx.getWebSockets()) {
-            const otherAttachment = this.readAttachment(other);
-            if (
-              otherAttachment?.playerId === targetId &&
-              otherAttachment.connId === targetConnId
-            ) {
-              this.closeWith(other, 'removed', CLOSE_CODES.removed);
-            }
-          }
-        };
         if (room.seats.length === 0) {
           await this.deleteRoom();
-          closeTarget();
+          this.closeBoundSocket(targetId, targetConnId, 'removed', CLOSE_CODES.removed);
           return;
         }
         room.seq += 1;
         await this.persist(room, now);
-        closeTarget();
-        this.broadcastState(room, now, []);
+        this.closeBoundSocket(targetId, targetConnId, 'removed', CLOSE_CODES.removed);
+        this.broadcastState(room, now, events);
         return;
       }
 
       case 'leaveRoom': {
-        if (room.phase !== 'lobby') {
-          await this.rejectBoundCommand(
-            ws,
-            room,
-            now,
-            presenceChanged,
-            'wrong_phase',
-            'Leaving mid-game is not supported',
-          );
-          return;
-        }
-        const oldIndex = room.seats.findIndex((candidate) => candidate.id === seat.id);
-        const wasHost = room.hostId === seat.id;
-        room.seats = room.seats.filter((candidate) => candidate.id !== seat.id);
+        const seatId = seat.id;
+        const oldIndex = room.seats.findIndex((candidate) => candidate.id === seatId);
+        const wasHost = room.hostId === seatId;
+        room.seats = room.seats.filter((candidate) => candidate.id !== seatId);
+        const events = this.applyEngineRemoval(room, seatId);
         if (wasHost && room.seats.length > 0) {
           const start = oldIndex % room.seats.length;
           const fallback = room.seats[start];
@@ -428,7 +445,7 @@ export class RoomDO extends DurableObject<Env> {
         room.seq += 1;
         await this.persist(room, now);
         this.closeWith(ws, 'left', CLOSE_CODES.left);
-        this.broadcastState(room, now, []);
+        this.broadcastState(room, now, events);
         return;
       }
 
