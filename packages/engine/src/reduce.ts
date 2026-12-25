@@ -1,10 +1,16 @@
-import { cardMatches, stackableKinds } from './matching';
+import {
+  cardMatches,
+  isJumpInEligibleCard,
+  isJumpInLegal,
+  stackableKinds,
+} from './matching';
 import { playerAfter } from './players';
 import { takeCards } from './piles';
 import { finishRound } from './round';
 import type {
   Action,
   Card,
+  CardKind,
   Color,
   EngineError,
   EngineEvent,
@@ -32,6 +38,84 @@ function resetTurn(): { hasDrawn: boolean; drawnCardId: string | null } {
 function beginAction(draft: GameState): void {
   draft.unoWindow = null;
   draft.armedUno = false;
+  draft.jumpInOpen = false;
+}
+
+function advanceAfterSimpleCard(
+  draft: GameState,
+  actorId: string,
+  kind: CardKind,
+  events: EngineEvent[],
+): void {
+  switch (kind) {
+    case 'number':
+    case 'wild': {
+      draft.currentPlayerId = playerAfter(draft.players, actorId, draft.direction);
+      break;
+    }
+
+    case 'skip': {
+      const skippedId = playerAfter(draft.players, actorId, draft.direction);
+      draft.currentPlayerId = playerAfter(draft.players, skippedId, draft.direction);
+      break;
+    }
+
+    case 'reverse': {
+      const newDirection: 1 | -1 = draft.direction === 1 ? -1 : 1;
+      draft.direction = newDirection;
+      draft.currentPlayerId =
+        draft.players.length === 2
+          ? actorId
+          : playerAfter(draft.players, actorId, newDirection);
+      break;
+    }
+
+    default:
+      throw new Error(`Unexpected simple card kind: ${kind}`);
+  }
+  draft.turn = resetTurn();
+  events.push({ type: 'turnChanged', currentPlayerId: draft.currentPlayerId });
+}
+
+function resolveJumpInPlay(
+  draft: GameState,
+  actorId: string,
+  cardId: string,
+  events: EngineEvent[],
+): void {
+  const player = draft.players.find((p) => p.id === actorId);
+  if (player === undefined) {
+    throw new Error(`Unknown player: ${actorId}`);
+  }
+  const cardIndex = player.hand.findIndex((card) => card.id === cardId);
+  if (cardIndex === -1) {
+    throw new Error(`Card not in hand: ${cardId}`);
+  }
+
+  beginAction(draft);
+  const [removed] = player.hand.splice(cardIndex, 1);
+  draft.discardPile.push(removed);
+  draft.activeColor = removed.color;
+  draft.turn = resetTurn();
+  draft.lastActorId = actorId;
+  events.push({
+    type: 'cardPlayed',
+    playerId: actorId,
+    card: { ...removed },
+    jumpIn: true,
+  });
+
+  if (player.hand.length === 0) {
+    draft.jumpInOpen = false;
+    finishRound(draft, actorId, 0);
+    events.push({ type: 'roundEnded', result: structuredClone(draft.roundResult!) });
+    return;
+  }
+
+  resolveUnoAfterPlay(draft, actorId, false, events);
+  advanceAfterSimpleCard(draft, actorId, removed.kind, events);
+  draft.jumpInOpen =
+    draft.config.jumpIn && isJumpInEligibleCard(removed, draft.config);
 }
 
 function resolveUnoAfterPlay(
@@ -131,15 +215,21 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
     }
 
     case 'playCard': {
-      if (state.currentPlayerId !== actorId) {
-        return fail('not_your_turn', `It is ${state.currentPlayerId}'s turn`);
-      }
-      const wasArmed = state.armedUno;
-
       const player = draft.players.find((p) => p.id === actorId);
       if (player === undefined) {
         return fail('unknown_player', `Unknown player: ${actorId}`);
       }
+
+      if (state.currentPlayerId !== actorId) {
+        const jumpCard = player.hand.find((card) => card.id === action.cardId);
+        if (jumpCard === undefined || !isJumpInLegal(state, actorId, jumpCard)) {
+          return fail('illegal_action', 'Not a legal jump-in play');
+        }
+        resolveJumpInPlay(draft, actorId, action.cardId, events);
+        return { ok: true, state: draft, events };
+      }
+
+      const wasArmed = state.armedUno;
 
       if (state.pending !== null) {
         if (state.pending.kind !== 'penalty') {
@@ -287,6 +377,7 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
       const previousActiveColor = state.activeColor;
       const [removed] = player.hand.splice(cardIndex, 1);
       draft.discardPile.push(removed);
+      draft.lastActorId = actorId;
 
       if (removed.kind === 'wild' || removed.kind === 'wild4') {
         draft.activeColor = action.chosenColor as Color;
@@ -321,7 +412,6 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
           events.push({ type: 'handsRotated', direction: draft.direction });
         }
         draft.jumpInOpen = false;
-        draft.lastActorId = actorId;
         draft.currentPlayerId = playerAfter(draft.players, actorId, draft.direction);
         draft.turn = resetTurn();
         events.push({ type: 'turnChanged', currentPlayerId: draft.currentPlayerId });
@@ -340,30 +430,10 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
 
       switch (removed.kind) {
         case 'number':
-        case 'wild': {
-          draft.currentPlayerId = playerAfter(draft.players, actorId, draft.direction);
-          draft.turn = resetTurn();
-          events.push({ type: 'turnChanged', currentPlayerId: draft.currentPlayerId });
-          break;
-        }
-
-        case 'skip': {
-          const skippedId = playerAfter(draft.players, actorId, draft.direction);
-          draft.currentPlayerId = playerAfter(draft.players, skippedId, draft.direction);
-          draft.turn = resetTurn();
-          events.push({ type: 'turnChanged', currentPlayerId: draft.currentPlayerId });
-          break;
-        }
-
+        case 'wild':
+        case 'skip':
         case 'reverse': {
-          const newDirection: 1 | -1 = draft.direction === 1 ? -1 : 1;
-          draft.direction = newDirection;
-          draft.currentPlayerId =
-            draft.players.length === 2
-              ? actorId
-              : playerAfter(draft.players, actorId, newDirection);
-          draft.turn = resetTurn();
-          events.push({ type: 'turnChanged', currentPlayerId: draft.currentPlayerId });
+          advanceAfterSimpleCard(draft, actorId, removed.kind, events);
           break;
         }
 
@@ -405,6 +475,8 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
           break;
         }
       }
+      draft.jumpInOpen =
+        draft.config.jumpIn && isJumpInEligibleCard(removed, draft.config);
       return { ok: true, state: draft, events };
     }
 
