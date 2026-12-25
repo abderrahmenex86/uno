@@ -17,6 +17,7 @@ export type {
   RulesConfig,
   TurnState,
 } from './types';
+export { autoPlayActions, mostCommonColor } from './autoplay';
 export { makeConfig, OFFICIAL_RULES } from './config';
 export { cardPoints, createDeck } from './deck';
 export { playableCardIds, stackableCardIds } from './matching';
