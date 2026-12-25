@@ -29,6 +29,28 @@ function resetTurn(): { hasDrawn: boolean; drawnCardId: string | null } {
   return { hasDrawn: false, drawnCardId: null };
 }
 
+function beginAction(draft: GameState): void {
+  draft.unoWindow = null;
+  draft.armedUno = false;
+}
+
+function resolveUnoAfterPlay(
+  draft: GameState,
+  actorId: string,
+  wasArmed: boolean,
+  events: EngineEvent[],
+): void {
+  if (!draft.config.callUno) return;
+  const player = draft.players.find((p) => p.id === actorId);
+  if (player === undefined || player.hand.length !== 1) return;
+  if (wasArmed) {
+    events.push({ type: 'unoCalled', playerId: actorId });
+  } else {
+    draft.unoWindow = { playerId: actorId };
+    events.push({ type: 'unoWindowOpened', playerId: actorId });
+  }
+}
+
 function drawFor(draft: GameState, playerId: string, count: number): Card[] {
   const player = draft.players.find((p) => p.id === playerId);
   if (player === undefined) {
@@ -101,6 +123,7 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
         return fail('color_required', 'A valid color is required');
       }
 
+      beginAction(draft);
       draft.activeColor = action.color;
       draft.pending = null;
       events.push({ type: 'colorChosen', playerId: actorId, color: action.color });
@@ -111,6 +134,7 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
       if (state.currentPlayerId !== actorId) {
         return fail('not_your_turn', `It is ${state.currentPlayerId}'s turn`);
       }
+      const wasArmed = state.armedUno;
 
       const player = draft.players.find((p) => p.id === actorId);
       if (player === undefined) {
@@ -143,7 +167,7 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
         }
 
         const pending = state.pending;
-        draft.unoWindow = null;
+        beginAction(draft);
         const [removed] = player.hand.splice(stackIndex, 1);
         draft.discardPile.push(removed);
         const addedCount = removed.kind === 'wild4' ? 4 : 2;
@@ -176,6 +200,8 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
           events.push({ type: 'roundEnded', result: structuredClone(draft.roundResult!) });
           return { ok: true, state: draft, events };
         }
+
+        resolveUnoAfterPlay(draft, actorId, wasArmed, events);
 
         const newResponderId = playerAfter(draft.players, actorId, draft.direction);
         const newResponder = draft.players.find((p) => p.id === newResponderId);
@@ -226,6 +252,8 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
         );
       }
 
+      beginAction(draft);
+
       const previousActiveColor = state.activeColor;
       const [removed] = player.hand.splice(cardIndex, 1);
       draft.discardPile.push(removed);
@@ -250,6 +278,8 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
         events.push({ type: 'roundEnded', result: structuredClone(draft.roundResult!) });
         return { ok: true, state: draft, events };
       }
+
+      resolveUnoAfterPlay(draft, actorId, wasArmed, events);
 
       switch (removed.kind) {
         case 'number':
@@ -337,6 +367,8 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
         return fail('unknown_player', `Unknown player: ${actorId}`);
       }
 
+      beginAction(draft);
+
       const { piles, cards } = takeCards(
         {
           drawPile: draft.drawPile,
@@ -380,6 +412,7 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
         return fail('illegal_action', 'Cannot pass without drawing first');
       }
 
+      beginAction(draft);
       draft.currentPlayerId = playerAfter(draft.players, actorId, draft.direction);
       draft.turn = resetTurn();
       events.push({ type: 'turnChanged', currentPlayerId: draft.currentPlayerId });
@@ -395,6 +428,7 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
         return fail('not_your_turn', `Player ${pending.responderId} must respond to the penalty`);
       }
 
+      beginAction(draft);
       applyPenaltyAccept(draft, actorId, pending.count, events);
       return { ok: true, state: draft, events };
     }
@@ -413,6 +447,7 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
       if (source === undefined) {
         return fail('unknown_player', `Unknown player: ${sourceId}`);
       }
+      beginAction(draft);
       const revealed = source.hand.map((card) => ({ ...card }));
       draft.pending = null;
 
@@ -452,8 +487,57 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
       return { ok: true, state: draft, events };
     }
 
-    case 'callUno':
-    case 'catchUno':
-      return fail('illegal_action', `Action not supported yet: ${action.type}`);
+    case 'callUno': {
+      if (!state.config.callUno) {
+        return fail('illegal_action', 'Calling UNO is disabled');
+      }
+      if (state.unoWindow?.playerId === actorId) {
+        draft.unoWindow = null;
+        events.push({ type: 'unoCalled', playerId: actorId });
+        return { ok: true, state: draft, events };
+      }
+      const actor = draft.players.find((p) => p.id === actorId);
+      if (actor === undefined) {
+        return fail('unknown_player', `Unknown player: ${actorId}`);
+      }
+      if (
+        actorId === state.currentPlayerId &&
+        state.pending === null &&
+        !state.turn.hasDrawn &&
+        actor.hand.length === 2
+      ) {
+        if (!state.armedUno) {
+          draft.armedUno = true;
+          events.push({ type: 'unoArmed', playerId: actorId });
+        }
+        return { ok: true, state: draft, events };
+      }
+      return fail('illegal_action', 'Cannot call UNO at this time');
+    }
+
+    case 'catchUno': {
+      if (!state.config.callUno) {
+        return fail('illegal_action', 'Calling UNO is disabled');
+      }
+      const window = state.unoWindow;
+      if (window === null) {
+        return fail('illegal_action', 'No UNO window is open');
+      }
+      if (window.playerId === actorId) {
+        return fail('illegal_action', 'Cannot catch your own UNO');
+      }
+      draft.unoWindow = null;
+      const drawn = drawFor(draft, window.playerId, 2);
+      if (drawn.length > 0) {
+        events.push({ type: 'cardsDrawn', playerId: window.playerId, cards: drawn });
+      }
+      events.push({
+        type: 'unoCaught',
+        targetId: window.playerId,
+        catcherId: actorId,
+        count: 2,
+      });
+      return { ok: true, state: draft, events };
+    }
   }
 }

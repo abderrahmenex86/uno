@@ -134,4 +134,8 @@ export type EngineEvent =
       drawn: number;
       revealedHand: Card[];
     }
+  | { type: 'unoArmed'; playerId: string }
+  | { type: 'unoWindowOpened'; playerId: string }
+  | { type: 'unoCalled'; playerId: string }
+  | { type: 'unoCaught'; targetId: string; catcherId: string; count: 2 }
   | { type: 'roundEnded'; result: RoundResult };
