@@ -165,7 +165,7 @@ Layout top to bottom on a dotted paper field:
    - Playable cards are **lifted ~10 dp** with full ink shadow; unplayable cards are faded (~45 % opacity, flatter shadow). Server-provided `playableCardIds` decides this — the client never guesses legality.
    - **Tap to select, tap again to play:** first tap lifts/centers the card (selected ring/halo + slight scale), second tap on the same card sends `playCard`; tapping another card moves the selection. This prevents fat-finger misplays with overlapping cards.
    - Wild / Wild Draw Four: after the second tap, a color picker sheet slides up (Red / Yellow / Green / Blue big paper buttons with color dots + names); picking a color sends the play with `chosenColor`. Dismissing cancels.
-   - 7 with 7-0 active in a 3–4 player game: after the second tap, a target sheet lists the other players ("Swap hands with Aya — 4 cards"); picking sends `playCard` with `swapTarget`. In a 2-player game the swap is forced and no sheet appears.
+   - 7 with 7-0 active in a 3–4 player game: after the second tap, a target sheet lists the other players ("Swap hands with Aya — 4 cards"); picking sends `playCard` with `swapTargetId`. In a 2-player game the swap is forced and no sheet appears.
    - Stackable cards during a penalty are lifted like playable cards; tapping twice stacks them (with color sheet for +4).
    - Drawn-card decision: the just-drawn card is lifted with a "+" marker; prompt bar says "play it or keep it", and an ink **Keep & pass** button appears next to the hand. Tapping the lifted card plays it; "Keep & pass" sends `passTurn`.
    - **UNO button:** appears as a yellow sticker beside the hand:
@@ -419,10 +419,10 @@ Every package is TypeScript strict; `pnpm -r typecheck` and `pnpm -r test` at ro
 - **Exports:**
   - `createMatch({ players: {id, name}[], config, seed, dealerId? }) → GameState` (starts round 1)
   - `startNextRound(state, seed) → GameState` (from `roundOver`, preserving scores; rotates dealer)
-  - `reduce(state, action) → { ok: true; state; events } | { ok: false; error: { code, message } }` for actions: `playCard {cardId, chosenColor?, swapTarget?}`, `drawCard`, `passTurn`, `callUno`, `catchUno`, `acceptPenalty`, `challengeWild4`, `chooseColor {color}`.
+  - `reduce(state, action) → { ok: true; state; events } | { ok: false; error: { code, message } }` for actions: `playCard {cardId, chosenColor?, swapTargetId?}`, `drawCard`, `passTurn`, `callUno`, `catchUno`, `acceptPenalty`, `challengeWild4`, `chooseColor {color}`.
   - `removePlayer(state, playerId) → { state, events }`
   - `autoPlayActions(state) → Action[]` (deterministic policy above; server loops until turn/decision changes)
-  - `toPlayerView(state, playerId, events?) → PlayerView` — builds the sanitized per-recipient view (hidden-info boundary), including computed hints: `playableCardIds`, `stackableCardIds`, `canDraw`, `canPass`, `canCallUno` (arm/late), `canCatchUno`, `canAcceptPenalty`, `canChallenge`, `pendingResponderId`, `unoWindow`, `jumpInOpen`. Hints are advisory UI data; `reduce` re-validates everything.
+  - `toPlayerView(state, viewerId): PlayerGameView` — builds the sanitized per-recipient view (hidden-info boundary), including computed hints: `playableCardIds`, `stackableCardIds`, `canDraw`, `canPass`, `canCallUno` (arm/late), `canCatchUno`, `canAcceptPenalty`, `canChallenge`, `pendingResponderId`, `unoWindow`, `jumpInOpen`. Hints are advisory UI data; `reduce` re-validates everything.
   - `cardPoints(card)`, `playableCardIds(state, playerId)`.
 - **State shape (logical fields):**
 
@@ -454,13 +454,13 @@ GameState = {
 }
 ```
 
-- **Events** returned by `reduce` are the animation/audit trail (`cardPlayed`, `cardDrawn`, `turnChanged`, `unoWindowOpened`, `unoCalled`, `unoCaught`, `penaltyCreated`, `penaltyAccepted`, `stacked`, `challengeResolved`, `handsSwapped`, `handsRotated`, `chooseColor`, `roundEnded`, `matchEnded`, `playerRemoved`, `roundAborted`, …). `toPlayerView` maps them per recipient and strips hidden card identities (e.g., drawn cards are only named to their owner; challenge reveal only to the challenger).
+- **Events** returned by `reduce` are the animation/audit trail (`cardPlayed`, `cardDrawn`, `turnChanged`, `unoWindowOpened`, `unoCalled`, `unoCaught`, `penaltyCreated`, `penaltyAccepted`, `stacked`, `challengeResolved`, `handsSwapped`, `handsRotated`, `chooseColor`, `roundEnded`, `matchEnded`, `playerRemoved`, `roundAborted`, …). `toPublicEvents` maps them per recipient and strips hidden card identities (e.g., drawn cards are only named to their owner; challenge reveal only to the challenger).
 - **RoundResult:** `{ round, winnerId, roundPoints, scores: Record<playerId, number>, hands: Record<playerId, Card[]>, matchWinnerId?: string }`; revealed hands are public only once the round has ended.
 - **Auto-play** lives here as a pure selector (`autoPlayActions`) so it is unit-testable with the same seeds as normal play.
 
 ### 7.3 `packages/protocol`
 
-- Zod schemas for every client→server and server→client JSON message, discriminated by `t`. Exports inferred TypeScript types. Used by the DO to validate every frame and by the app to parse server frames (dev-time strictness; production drops malformed frames with a log).
+- Zod schemas for every client→server JSON message, discriminated by `t`, with inferred TypeScript types; server→client messages and views are typed-only TypeScript interfaces. The DO validates every client frame with the schemas, and the app uses the shared types for server frames.
 - Engine action schemas reuse the engine's action types/schemas so invalid payloads never reach the reducer.
 - Shared constants: limits (name 1–16 chars, 2–4 players), error codes, timing constants (below).
 
