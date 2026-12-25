@@ -367,7 +367,9 @@ Once a play or forced pass ends the turn, play advances to the next active playe
 - Leaving the room during a round (or being removed by the host while offline) calls `removePlayer`:
   1. The player's hand is shuffled back into the draw pile (not counted for anyone).
   2. If they were the current actor, turn passes to the next active player in the current direction; if they were a pending responder/source, the pending is voided as in §6.8.
-  3. With 2 or more active players remaining, the round/match continues; scores of remaining players (to500) persist. With fewer than 2, the round aborts (`aborted`): no winner/points for that round; the server returns the room to `lobby` with the remaining player(s) seated.
+  3. If the removed player is the dealer (in any phase, while remaining players `n > 0`), `dealerId` is reassigned to the remaining player immediately before the removed dealer in clockwise seat order (the predecessor: post-splice index `(i - 1 + n) % n` for removed index `i`). This keeps `startNextRound`'s clockwise rotation landing on the next remaining player after the original dealer instead of skipping one; with no players left `dealerId` is left unchanged.
+  4. With 2 or more active players remaining, the round/match continues; scores of remaining players (to500) persist. With fewer than 2, the round aborts (`aborted`): no winner/points for that round; the server returns the room to `lobby` with the remaining player(s) seated.
+- In result phases (`roundOver`, `matchOver`, `aborted`), `currentPlayerId`, `roundResult.winnerId`, and `roundResult.matchWinnerId` are historical and may still name a removed player; `removePlayer` only re-anchors `dealerId` and drops the removed player's `scores`/`hands` entries. These historical fields are not repaired (and the round on record keeps its original winner).
 - Host may remove a player at any time in lobby, and only **offline** players during a round or results. Players can always remove themselves (Leave room). Removed players' tokens are invalidated; their seats disappear and seats do not auto-fill mid-game.
 
 ### 6.10 Server-side auto-play policy
