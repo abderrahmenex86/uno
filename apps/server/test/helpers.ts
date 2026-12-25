@@ -62,6 +62,12 @@ export async function patchRoom(
   });
 }
 
+export async function getAlarm(code: string): Promise<number | null> {
+  return await runInDurableObject(roomStub(code), async (_instance, state) => {
+    return await state.storage.getAlarm();
+  });
+}
+
 export async function triggerAlarm(code: string): Promise<void> {
   const stub = roomStub(code);
   const ran = await runDurableObjectAlarm(stub);

@@ -13,6 +13,7 @@ import {
   type ServerMessage,
 } from '@uno/protocol';
 import {
+  autoPlayActions,
   createMatch,
   makeConfig,
   reduce,
@@ -33,7 +34,12 @@ import {
   type SeatState,
   type SocketAttachment,
 } from './room-state';
-import { buildRoomView } from './views';
+import {
+  AUTOPLAY_DELAY_MS,
+  HEARTBEAT_STALE_MS,
+  HOST_TRANSFER_MS,
+} from './timings';
+import { autoPlayAt, buildRoomView } from './views';
 
 type JoinMessage = Extract<ClientMessage, { t: 'join' }>;
 
@@ -56,6 +62,28 @@ function freshSeed(): number {
 
 function matchPlayers(room: RoomSnapshot): { id: string; name: string }[] {
   return room.seats.map((seat) => ({ id: seat.id, name: seat.name }));
+}
+
+function hostOfflineDueAt(room: RoomSnapshot): number | null {
+  const hostSeat = room.seats.find((seat) => seat.id === room.hostId);
+  if (!hostSeat || hostSeat.online || hostSeat.offlineSince === null) return null;
+  const anotherOnline = room.seats.some(
+    (seat) => seat.id !== hostSeat.id && seat.online,
+  );
+  if (!anotherOnline) return null;
+  return hostSeat.offlineSince + HOST_TRANSFER_MS;
+}
+
+function firstOnlineAfter(room: RoomSnapshot, hostId: string): string | null {
+  const hostIndex = room.seats.findIndex((seat) => seat.id === hostId);
+  if (hostIndex < 0) return null;
+  for (let offset = 1; offset < room.seats.length; offset += 1) {
+    const candidate = room.seats[(hostIndex + offset) % room.seats.length];
+    if (candidate && candidate.id !== hostId && candidate.online) {
+      return candidate.id;
+    }
+  }
+  return null;
 }
 
 export class RoomDO extends DurableObject<Env> {
@@ -100,14 +128,36 @@ export class RoomDO extends DurableObject<Env> {
     return await this.ctx.storage.get<RoomSnapshot>(ROOM_KEY);
   }
 
-  private async persist(room: RoomSnapshot, _now: number): Promise<void> {
+  private nextDeadline(room: RoomSnapshot, _now: number): number {
+    let deadline = room.expiresAt;
+    for (const seat of room.seats) {
+      if (seat.online && seat.activeConnId !== null) {
+        const heartbeatAt = seat.lastSeenAt + HEARTBEAT_STALE_MS;
+        if (heartbeatAt < deadline) deadline = heartbeatAt;
+      }
+    }
+    const hostDue = hostOfflineDueAt(room);
+    if (hostDue !== null && hostDue < deadline) deadline = hostDue;
+    const autoPlay = autoPlayAt(room);
+    if (autoPlay !== null && autoPlay < deadline) deadline = autoPlay;
+    return deadline;
+  }
+
+  private async persist(room: RoomSnapshot, now: number): Promise<void> {
     await this.ctx.storage.put(ROOM_KEY, room);
-    await this.ctx.storage.setAlarm(room.expiresAt);
+    await this.ctx.storage.setAlarm(this.nextDeadline(room, now));
   }
 
   private async deleteRoom(): Promise<void> {
     await this.ctx.storage.deleteAll();
     await this.ctx.storage.deleteAlarm();
+  }
+
+  private async expireRoom(_room: RoomSnapshot): Promise<void> {
+    for (const ws of this.ctx.getWebSockets()) {
+      this.closeWith(ws, 'expired', CLOSE_CODES.expired);
+    }
+    await this.deleteRoom();
   }
 
   private readAttachment(ws: WebSocket): SocketAttachment | null {
@@ -255,15 +305,7 @@ export class RoomDO extends DurableObject<Env> {
       return;
     }
     if (room.expiresAt <= now) {
-      await this.deleteRoom();
-      for (const other of this.ctx.getWebSockets()) {
-        if (other === ws) continue;
-        const otherAttachment = this.readAttachment(other);
-        if (otherAttachment && otherAttachment.playerId !== null) {
-          this.closeWith(other, 'expired', CLOSE_CODES.expired);
-        }
-      }
-      this.closeWith(ws, 'expired', CLOSE_CODES.expired);
+      await this.expireRoom(room);
       return;
     }
 
@@ -658,8 +700,7 @@ export class RoomDO extends DurableObject<Env> {
     const now = Date.now();
     let room = await this.loadRoom();
     if (room && room.expiresAt <= now) {
-      await this.ctx.storage.deleteAll();
-      await this.ctx.storage.deleteAlarm();
+      await this.deleteRoom();
       room = undefined;
     }
 
@@ -836,7 +877,68 @@ export class RoomDO extends DurableObject<Env> {
     }
   }
 
+  private runAutoPlay(room: RoomSnapshot, now: number): EngineEvent[] | null {
+    const events: EngineEvent[] = [];
+    let applied = false;
+    for (let iteration = 0; iteration < 50; iteration += 1) {
+      if (room.phase !== 'playing') break;
+      const engine = room.engine;
+      if (!engine || engine.phase !== 'playing') break;
+      const actorId = engine.currentPlayerId;
+      const actorSeat = room.seats.find((seat) => seat.id === actorId);
+      if (
+        !actorSeat ||
+        actorSeat.online ||
+        actorSeat.offlineSince === null ||
+        actorSeat.offlineSince + AUTOPLAY_DELAY_MS > now
+      ) {
+        break;
+      }
+      const anotherOnline = room.seats.some(
+        (seat) => seat.id !== actorSeat.id && seat.online,
+      );
+      if (!anotherOnline) break;
+      const actions = autoPlayActions(engine);
+      if (actions.length === 0) break;
+
+      let nextEngine = engine;
+      const actionEvents: EngineEvent[] = [];
+      let failed = false;
+      for (const action of actions) {
+        const result = reduce(nextEngine, actorId, action);
+        if (!result.ok) {
+          failed = true;
+          console.error('Auto-play action failed', result.error);
+          break;
+        }
+        nextEngine = result.state;
+        actionEvents.push(...result.events);
+      }
+      if (failed) break;
+
+      room.engine = nextEngine;
+      events.push(...actionEvents);
+      applied = true;
+      if (nextEngine.phase !== 'playing') {
+        if (nextEngine.phase === 'aborted') {
+          room.engine = null;
+          room.phase = 'lobby';
+        } else {
+          room.phase = phaseFromEngine(nextEngine.phase);
+        }
+        break;
+      }
+    }
+    return applied ? events : null;
+  }
+
   override async alarm(): Promise<void> {
+    await this.enqueue(async () => {
+      await this.handleAlarm();
+    });
+  }
+
+  private async handleAlarm(): Promise<void> {
     const now = Date.now();
     const room = await this.loadRoom();
     if (!room) {
@@ -844,10 +946,44 @@ export class RoomDO extends DurableObject<Env> {
       return;
     }
     if (room.expiresAt <= now) {
-      await this.ctx.storage.deleteAll();
-      await this.ctx.storage.deleteAlarm();
+      await this.expireRoom(room);
       return;
     }
-    await this.ctx.storage.setAlarm(room.expiresAt);
+
+    let changed = false;
+
+    for (const seat of room.seats) {
+      if (
+        seat.online &&
+        seat.activeConnId !== null &&
+        seat.lastSeenAt + HEARTBEAT_STALE_MS <= now
+      ) {
+        seat.online = false;
+        seat.offlineSince = now;
+        changed = true;
+      }
+    }
+
+    const hostDue = hostOfflineDueAt(room);
+    if (hostDue !== null && hostDue <= now) {
+      const nextHost = firstOnlineAfter(room, room.hostId);
+      if (nextHost !== null) {
+        room.hostId = nextHost;
+        changed = true;
+      }
+    }
+
+    const autoEvents = this.runAutoPlay(room, now);
+    if (autoEvents !== null) {
+      changed = true;
+    }
+
+    if (changed) {
+      room.seq += 1;
+      await this.persist(room, now);
+      this.broadcastState(room, now, autoEvents ?? []);
+    } else {
+      await this.ctx.storage.setAlarm(this.nextDeadline(room, now));
+    }
   }
 }

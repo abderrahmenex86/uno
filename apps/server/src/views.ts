@@ -1,9 +1,24 @@
 import { toPlayerView } from '@uno/engine';
 import type { RoomView } from '@uno/protocol';
 import type { RoomSnapshot } from './room-state';
+import { AUTOPLAY_DELAY_MS } from './timings';
 
-export function computeAutoPlayInMs(_room: RoomSnapshot, _now: number): number | null {
-  return null;
+export function autoPlayAt(room: RoomSnapshot): number | null {
+  if (room.phase !== 'playing') return null;
+  const engine = room.engine;
+  if (!engine || engine.phase !== 'playing') return null;
+  const actorSeat = room.seats.find((seat) => seat.id === engine.currentPlayerId);
+  if (!actorSeat || actorSeat.online || actorSeat.offlineSince === null) return null;
+  const anotherOnline = room.seats.some(
+    (seat) => seat.id !== actorSeat.id && seat.online,
+  );
+  if (!anotherOnline) return null;
+  return actorSeat.offlineSince + AUTOPLAY_DELAY_MS;
+}
+
+export function computeAutoPlayInMs(room: RoomSnapshot, now: number): number | null {
+  const at = autoPlayAt(room);
+  return at === null ? null : Math.max(0, at - now);
 }
 
 export function buildRoomView(room: RoomSnapshot, viewerId: string, now: number): RoomView {
