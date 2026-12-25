@@ -117,6 +117,8 @@ export type EngineEvent =
     }
   | { type: 'cardsDrawn'; playerId: string; cards: Card[] }
   | { type: 'turnChanged'; currentPlayerId: string }
+  | { type: 'handsSwapped'; actorId: string; targetId: string }
+  | { type: 'handsRotated'; direction: 1 | -1 }
   | { type: 'colorChosen'; playerId: string; color: Color }
   | {
       type: 'penaltyCreated';

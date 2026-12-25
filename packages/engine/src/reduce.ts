@@ -252,6 +252,36 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
         );
       }
 
+      const isSevenZero =
+        state.config.sevenZero &&
+        playedCard.kind === 'number' &&
+        (playedCard.value === 0 || playedCard.value === 7);
+      let swapTargetId: string | null = null;
+      if (isSevenZero && playedCard.value === 7) {
+        if (state.players.length === 2) {
+          const opponent = state.players.find((p) => p.id !== actorId);
+          if (opponent === undefined) {
+            throw new Error(`No swap target for player: ${actorId}`);
+          }
+          swapTargetId = opponent.id;
+        } else {
+          if (action.swapTargetId === undefined) {
+            return fail(
+              'swap_target_required',
+              'Playing a 7 with 7-0 requires swapTargetId',
+            );
+          }
+          const target = state.players.find((p) => p.id === action.swapTargetId);
+          if (action.swapTargetId === actorId || target === undefined) {
+            return fail(
+              'invalid_swap_target',
+              `Invalid swap target: ${action.swapTargetId}`,
+            );
+          }
+          swapTargetId = target.id;
+        }
+      }
+
       beginAction(draft);
 
       const previousActiveColor = state.activeColor;
@@ -269,6 +299,33 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
       } else {
         draft.activeColor = removed.color;
         events.push({ type: 'cardPlayed', playerId: actorId, card: { ...removed } });
+      }
+
+      if (isSevenZero) {
+        if (playedCard.value === 7) {
+          const target = draft.players.find((p) => p.id === swapTargetId);
+          if (target === undefined) {
+            throw new Error(`Unknown swap target: ${String(swapTargetId)}`);
+          }
+          const actorHand = player.hand;
+          player.hand = target.hand;
+          target.hand = actorHand;
+          events.push({ type: 'handsSwapped', actorId, targetId: target.id });
+        } else {
+          const hands = draft.players.map((p) => p.hand);
+          const playerCount = draft.players.length;
+          for (let i = 0; i < playerCount; i += 1) {
+            const sourceIndex = (i - draft.direction + playerCount) % playerCount;
+            draft.players[i].hand = hands[sourceIndex];
+          }
+          events.push({ type: 'handsRotated', direction: draft.direction });
+        }
+        draft.jumpInOpen = false;
+        draft.lastActorId = actorId;
+        draft.currentPlayerId = playerAfter(draft.players, actorId, draft.direction);
+        draft.turn = resetTurn();
+        events.push({ type: 'turnChanged', currentPlayerId: draft.currentPlayerId });
+        return { ok: true, state: draft, events };
       }
 
       if (player.hand.length === 0) {
