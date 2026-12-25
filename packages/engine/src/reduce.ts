@@ -2,6 +2,7 @@ import {
   isCardPlayableForHand,
   isJumpInEligibleCard,
   isJumpInLegal,
+  isStackableKind,
   stackableKinds,
 } from './matching';
 import { playerAfter } from './players';
@@ -161,10 +162,7 @@ function hasStackableCard(
   config: GameState['config'],
 ): boolean {
   const kinds = stackableKinds(topKind, config);
-  return hand.some(
-    (card) =>
-      (card.kind === 'draw2' || card.kind === 'wild4') && kinds.includes(card.kind),
-  );
+  return hand.some((card) => isStackableKind(card.kind, kinds));
 }
 
 function applyPenaltyAccept(
@@ -185,6 +183,15 @@ function applyPenaltyAccept(
 }
 
 export function reduce(state: GameState, actorId: string, action: Action): ReduceResult {
+  const rawAction: unknown = action;
+  if (
+    typeof rawAction !== 'object' ||
+    rawAction === null ||
+    typeof (rawAction as { type?: unknown }).type !== 'string'
+  ) {
+    return fail('illegal_action', 'Unknown action type');
+  }
+
   const draft = structuredClone(state);
   const events: EngineEvent[] = [];
 
@@ -246,10 +253,7 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
           return fail('illegal_action', `Card not in hand: ${action.cardId}`);
         }
         const stackCard = player.hand[stackIndex];
-        if (
-          (stackCard.kind !== 'draw2' && stackCard.kind !== 'wild4') ||
-          !stackableKinds(state.pending.topKind, state.config).includes(stackCard.kind)
-        ) {
+        if (!isStackableKind(stackCard.kind, stackableKinds(state.pending.topKind, state.config))) {
           return fail('illegal_action', 'Card cannot be stacked on the pending penalty');
         }
         if (stackCard.kind === 'wild4' && !isColor(action.chosenColor)) {
@@ -260,6 +264,7 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
         beginAction(draft);
         const [removed] = player.hand.splice(stackIndex, 1);
         draft.discardPile.push(removed);
+        draft.lastActorId = actorId;
         const addedCount = removed.kind === 'wild4' ? 4 : 2;
         const topKind: 'draw2' | 'wild4' = removed.kind === 'wild4' ? 'wild4' : 'draw2';
         const count = pending.count + addedCount;
@@ -634,6 +639,7 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
       }
       if (state.unoWindow?.playerId === actorId) {
         draft.unoWindow = null;
+        draft.jumpInOpen = false;
         events.push({ type: 'unoCalled', playerId: actorId });
         return { ok: true, state: draft, events };
       }
@@ -647,6 +653,7 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
         !state.turn.hasDrawn &&
         actor.hand.length === 2
       ) {
+        draft.jumpInOpen = false;
         if (!state.armedUno) {
           draft.armedUno = true;
           events.push({ type: 'unoArmed', playerId: actorId });
@@ -668,6 +675,7 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
         return fail('illegal_action', 'Cannot catch your own UNO');
       }
       draft.unoWindow = null;
+      draft.jumpInOpen = false;
       const drawn = drawFor(draft, window.playerId, 2);
       if (drawn.length > 0) {
         events.push({ type: 'cardsDrawn', playerId: window.playerId, cards: drawn });
@@ -680,5 +688,8 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
       });
       return { ok: true, state: draft, events };
     }
+
+    default:
+      return fail('illegal_action', 'Unknown action type');
   }
 }

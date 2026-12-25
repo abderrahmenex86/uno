@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { createMatch, makeConfig, reduce, removePlayer } from '../src/index';
+import {
+  autoPlayActions,
+  createMatch,
+  makeConfig,
+  reduce,
+  removePlayer,
+  startNextRound,
+  toPlayerView,
+} from '../src/index';
 import { card, makeTable } from './helpers';
 
 describe('removePlayer', () => {
@@ -280,6 +288,122 @@ describe('removePlayer', () => {
     expect(again.state).toEqual(before);
     expect(again.state).not.toBe(result.state);
     expect(result.state).toEqual(before);
+  });
+
+  it('reassigns dealerId to the seated predecessor when the dealer is removed in play', () => {
+    const state = createMatch({
+      players: [
+        { id: 'p1', name: 'P1' },
+        { id: 'p2', name: 'P2' },
+        { id: 'p3', name: 'P3' },
+        { id: 'p4', name: 'P4' },
+      ],
+      config: makeConfig({ matchMode: 'to500' }),
+      seed: 7,
+    });
+    const snapshot = structuredClone(state);
+    expect(state.dealerId).toBe('p1');
+
+    const removed = removePlayer(state, state.dealerId);
+    const next = removed.state;
+    expect(state).toEqual(snapshot);
+    expect(next.phase).toBe('playing');
+    expect(next.players.map((player) => player.id)).toEqual(['p2', 'p3', 'p4']);
+    expect(next.dealerId).toBe('p4');
+    expect(next.players.some((player) => player.id === next.dealerId)).toBe(true);
+    expect(toPlayerView(next, 'p2').dealerId).toBe('p4');
+
+    let current = next;
+    let guard = 0;
+    while (current.phase === 'playing') {
+      guard += 1;
+      expect(guard).toBeLessThan(5000);
+      const actorId = current.currentPlayerId;
+      const actions = autoPlayActions(current);
+      expect(actions.length).toBeGreaterThan(0);
+      for (const action of actions) {
+        const step = reduce(current, actorId, action);
+        expect(step.ok).toBe(true);
+        if (!step.ok) return;
+        current = step.state;
+      }
+    }
+    expect(current.phase).toBe('roundOver');
+
+    const started = startNextRound(current, 99);
+    expect(started.phase).toBe('playing');
+    expect(started.dealerId).toBe('p2');
+  });
+
+  it('reassigns dealerId to the seated predecessor when the dealer is removed at round over', () => {
+    const red7 = card('red', 'number', 7);
+    const state = makeTable({
+      hands: {
+        p1: [red7],
+        p2: [card('blue', 'number', 9)],
+        p3: [card('green', 'number', 2)],
+        p4: [card('yellow', 'number', 5)],
+      },
+      top: card('blue', 'number', 7),
+      config: { matchMode: 'to500' },
+      dealerId: 'p2',
+    });
+
+    const ended = reduce(state, 'p1', { type: 'playCard', cardId: red7.id });
+    expect(ended.ok).toBe(true);
+    if (!ended.ok) return;
+    expect(ended.state.phase).toBe('roundOver');
+    const snapshot = structuredClone(ended.state);
+
+    const removed = removePlayer(ended.state, 'p2');
+    const next = removed.state;
+    expect(ended.state).toEqual(snapshot);
+    expect(next.phase).toBe('roundOver');
+    expect(next.players.map((player) => player.id)).toEqual(['p1', 'p3', 'p4']);
+    expect(next.dealerId).toBe('p1');
+    expect(toPlayerView(next, 'p1').dealerId).toBe('p1');
+
+    const started = startNextRound(next, 99);
+    expect(started.phase).toBe('playing');
+    expect(started.dealerId).toBe('p3');
+  });
+
+  it('keeps dealerId when a non-dealer is removed', () => {
+    const state = makeTable({
+      hands: {
+        p1: [card('red', 'number', 1)],
+        p2: [card('blue', 'number', 2)],
+        p3: [card('green', 'number', 3)],
+      },
+      top: card('blue', 'number', 7),
+      dealerId: 'p2',
+    });
+    const snapshot = structuredClone(state);
+
+    const result = removePlayer(state, 'p3');
+
+    expect(result.state.dealerId).toBe('p2');
+    expect(result.state.players.map((player) => player.id)).toEqual(['p1', 'p2']);
+    expect(state).toEqual(snapshot);
+  });
+
+  it('reassigns dealerId to the remaining player when dealer removal aborts a two-player game', () => {
+    const state = makeTable({
+      hands: {
+        p1: [card('red', 'number', 1)],
+        p2: [card('blue', 'number', 2)],
+      },
+      top: card('blue', 'number', 7),
+      dealerId: 'p1',
+    });
+    const snapshot = structuredClone(state);
+
+    const result = removePlayer(state, 'p1');
+
+    expect(result.state.phase).toBe('aborted');
+    expect(result.state.players.map((player) => player.id)).toEqual(['p2']);
+    expect(result.state.dealerId).toBe('p2');
+    expect(state).toEqual(snapshot);
   });
 
   it('removes a player from the results without changing the winner or phase', () => {

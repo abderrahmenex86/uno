@@ -131,6 +131,48 @@ describe('round scoring', () => {
     if (!after.ok) expect(after.error.code).toBe('wrong_phase');
   });
 
+  it('resets transient turn and pending state when a post-draw play ends the round', () => {
+    const red7 = card('red', 'number', 7);
+    const state = makeTable({
+      hands: { p1: [red7], p2: [card('green', 'number', 3)] },
+      top: card('red', 'number', 5),
+      turn: { hasDrawn: true, drawnCardId: red7.id },
+    });
+
+    const result = reduce(state, 'p1', { type: 'playCard', cardId: red7.id });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const next = result.state;
+    expect(next.phase).toBe('matchOver');
+    expect(next.turn).toEqual({ hasDrawn: false, drawnCardId: null });
+    expect(next.pending).toBeNull();
+    expect(next.unoWindow).toBeNull();
+    expect(next.armedUno).toBe(false);
+    expect(next.jumpInOpen).toBe(false);
+  });
+
+  it('clears transient pending and UNO state when finishing a round directly', () => {
+    const state = makeTable({
+      hands: { p1: [], p2: [card('blue', 'number', 9)] },
+      top: card('red', 'number', 5),
+      pending: { kind: 'penalty', responderId: 'p2', count: 2, topKind: 'draw2' },
+      unoWindow: { playerId: 'p1' },
+      armedUno: true,
+      jumpInOpen: true,
+      turn: { hasDrawn: true, drawnCardId: 'x' },
+    });
+    const draft = structuredClone(state);
+
+    finishRound(draft, 'p1', 0);
+
+    expect(draft.phase).toBe('matchOver');
+    expect(draft.turn).toEqual({ hasDrawn: false, drawnCardId: null });
+    expect(draft.pending).toBeNull();
+    expect(draft.unoWindow).toBeNull();
+    expect(draft.armedUno).toBe(false);
+    expect(draft.jumpInOpen).toBe(false);
+  });
+
   it('gives a bonus draw to the next player before tallying', () => {
     const blue9 = card('blue', 'number', 9);
     const green5 = card('green', 'number', 5);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reduce, toPlayerView, toPublicEvents } from '../src/index';
+import { playableCardIds, reduce, toPlayerView, toPublicEvents } from '../src/index';
 import type { EngineEvent } from '../src/index';
 import { card, makeTable } from './helpers';
 
@@ -93,6 +93,42 @@ describe('toPlayerView privacy', () => {
     expect(view.activeColor).toBeNull();
     expect(view.you.canDraw).toBe(false);
     expect(view.you.canPass).toBe(false);
+  });
+
+  it('returns no playable hints during a pending chooseColor until a color is chosen', () => {
+    const wild = card(null, 'wild');
+    const red2 = card('red', 'number', 2);
+    const state = makeTable({
+      hands: { p1: [wild, red2], p2: [card('blue', 'number', 1)] },
+      top: card(null, 'wild'),
+      activeColor: null,
+      pending: { kind: 'chooseColor', playerId: 'p1' },
+      currentPlayerId: 'p1',
+    });
+    const snapshot = structuredClone(state);
+
+    expect(playableCardIds(state, 'p1')).toEqual([]);
+    const view = toPlayerView(state, 'p1');
+    expect(view.you.playableCardIds).toEqual([]);
+    expect(view.you.stackableCardIds).toEqual([]);
+    expect(view.pending).toEqual({ kind: 'chooseColor', playerId: 'p1' });
+
+    const rejected = reduce(state, 'p1', {
+      type: 'playCard',
+      cardId: wild.id,
+      chosenColor: 'red',
+    });
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) expect(rejected.error.code).toBe('illegal_action');
+    expect(state).toEqual(snapshot);
+
+    const chosen = reduce(state, 'p1', { type: 'chooseColor', color: 'red' });
+    expect(chosen.ok).toBe(true);
+    if (!chosen.ok) return;
+    expect(playableCardIds(chosen.state, 'p1')).toEqual([wild.id, red2.id]);
+    const after = toPlayerView(chosen.state, 'p1');
+    expect(after.you.playableCardIds).toEqual([wild.id, red2.id]);
+    expect(after.you.stackableCardIds).toEqual([]);
   });
 
   it('builds an empty view for an unknown viewer without throwing', () => {

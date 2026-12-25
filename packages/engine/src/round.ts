@@ -68,4 +68,9 @@ export function finishRound(draft: GameState, winnerId: string, bonusDrawCount: 
   }
 
   draft.roundResult = result;
+  draft.turn = { hasDrawn: false, drawnCardId: null };
+  draft.pending = null;
+  draft.unoWindow = null;
+  draft.armedUno = false;
+  draft.jumpInOpen = false;
 }

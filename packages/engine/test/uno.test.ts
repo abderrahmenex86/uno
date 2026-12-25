@@ -340,6 +340,149 @@ describe('calling UNO', () => {
     if (!caught.ok) expect(caught.error.code).toBe('illegal_action');
   });
 
+  it('closes an open jump-in window on a successful late callUno', () => {
+    const p1Card = card('red', 'number', 9);
+    const p1Extra = card('green', 'number', 1);
+    const p2Card = card('yellow', 'number', 1);
+    const p3Card = card('red', 'number', 9);
+    const state = makeTable({
+      hands: {
+        p1: [p1Card, p1Extra],
+        p2: [p2Card],
+        p3: [p3Card],
+        p4: [card('blue', 'number', 2)],
+      },
+      top: card('blue', 'number', 9),
+      config: { jumpIn: true },
+    });
+    const played = reduce(state, 'p1', { type: 'playCard', cardId: p1Card.id });
+    expect(played.ok).toBe(true);
+    if (!played.ok) return;
+    const opened = played.state;
+    expect(opened.unoWindow).toEqual({ playerId: 'p1' });
+    expect(opened.jumpInOpen).toBe(true);
+    const snapshot = structuredClone(opened);
+
+    const late = reduce(opened, 'p1', { type: 'callUno' });
+    expect(late.ok).toBe(true);
+    if (!late.ok) return;
+    expect(late.state.unoWindow).toBeNull();
+    expect(late.state.jumpInOpen).toBe(false);
+    expect(late.events).toEqual([{ type: 'unoCalled', playerId: 'p1' }]);
+    expect(opened).toEqual(snapshot);
+
+    const caught = reduce(late.state, 'p2', { type: 'catchUno' });
+    expect(caught.ok).toBe(false);
+    if (!caught.ok) expect(caught.error.code).toBe('illegal_action');
+
+    const jump = reduce(late.state, 'p3', { type: 'playCard', cardId: p3Card.id });
+    expect(jump.ok).toBe(false);
+    if (!jump.ok) expect(jump.error.code).toBe('illegal_action');
+  });
+
+  it('closes an open jump-in window on a successful catchUno', () => {
+    const p1Card = card('red', 'number', 9);
+    const p1Extra = card('green', 'number', 1);
+    const p2Card = card('yellow', 'number', 1);
+    const p3Card = card('red', 'number', 9);
+    const state = makeTable({
+      hands: {
+        p1: [p1Card, p1Extra],
+        p2: [p2Card],
+        p3: [p3Card],
+        p4: [card('blue', 'number', 2)],
+      },
+      top: card('blue', 'number', 9),
+      config: { jumpIn: true },
+      drawPile: [card('yellow', 'number', 3), card('yellow', 'number', 4)],
+    });
+    const played = reduce(state, 'p1', { type: 'playCard', cardId: p1Card.id });
+    expect(played.ok).toBe(true);
+    if (!played.ok) return;
+    const opened = played.state;
+    expect(opened.unoWindow).toEqual({ playerId: 'p1' });
+    expect(opened.jumpInOpen).toBe(true);
+    const snapshot = structuredClone(opened);
+
+    const caught = reduce(opened, 'p2', { type: 'catchUno' });
+    expect(caught.ok).toBe(true);
+    if (!caught.ok) return;
+    expect(caught.state.unoWindow).toBeNull();
+    expect(caught.state.jumpInOpen).toBe(false);
+    expect(caught.state.players[0].hand).toHaveLength(3);
+    expect(opened).toEqual(snapshot);
+
+    const jump = reduce(caught.state, 'p3', { type: 'playCard', cardId: p3Card.id });
+    expect(jump.ok).toBe(false);
+    if (!jump.ok) expect(jump.error.code).toBe('illegal_action');
+  });
+
+  it('closes an open jump-in window when arming or idempotently calling UNO', () => {
+    const p1Cards = [card('red', 'number', 5), card('green', 'number', 1)];
+    const state = makeTable({
+      hands: {
+        p1: p1Cards,
+        p2: [card('yellow', 'number', 1)],
+        p3: [card('blue', 'number', 2)],
+      },
+      top: card('red', 'number', 7),
+      currentPlayerId: 'p1',
+      jumpInOpen: true,
+      config: { jumpIn: true },
+    });
+    const snapshot = structuredClone(state);
+
+    const armed = reduce(state, 'p1', { type: 'callUno' });
+    expect(armed.ok).toBe(true);
+    if (!armed.ok) return;
+    expect(armed.state.armedUno).toBe(true);
+    expect(armed.state.jumpInOpen).toBe(false);
+    expect(armed.events).toEqual([{ type: 'unoArmed', playerId: 'p1' }]);
+    expect(state).toEqual(snapshot);
+
+    const idempotent = structuredClone(armed.state);
+    idempotent.jumpInOpen = true;
+    const again = reduce(idempotent, 'p1', { type: 'callUno' });
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    expect(again.state.armedUno).toBe(true);
+    expect(again.state.jumpInOpen).toBe(false);
+    expect(again.events).toEqual([]);
+  });
+
+  it('keeps the jump-in window open when callUno or catchUno fails', () => {
+    const p1Card = card('red', 'number', 9);
+    const p1Extra = card('green', 'number', 1);
+    const state = makeTable({
+      hands: {
+        p1: [p1Card, p1Extra],
+        p2: [card('yellow', 'number', 1)],
+        p3: [card('red', 'number', 9)],
+      },
+      top: card('blue', 'number', 9),
+      config: { jumpIn: true },
+    });
+    const played = reduce(state, 'p1', { type: 'playCard', cardId: p1Card.id });
+    expect(played.ok).toBe(true);
+    if (!played.ok) return;
+    const opened = played.state;
+    expect(opened.unoWindow).toEqual({ playerId: 'p1' });
+    expect(opened.jumpInOpen).toBe(true);
+    const snapshot = structuredClone(opened);
+
+    const failedCall = reduce(opened, 'p3', { type: 'callUno' });
+    expect(failedCall.ok).toBe(false);
+    if (!failedCall.ok) expect(failedCall.error.code).toBe('illegal_action');
+    expect(opened).toEqual(snapshot);
+    expect(opened.jumpInOpen).toBe(true);
+
+    const failedCatch = reduce(opened, 'p1', { type: 'catchUno' });
+    expect(failedCatch.ok).toBe(false);
+    if (!failedCatch.ok) expect(failedCatch.error.code).toBe('illegal_action');
+    expect(opened).toEqual(snapshot);
+    expect(opened.jumpInOpen).toBe(true);
+  });
+
   it('still emits unoCaught when no cards can be drawn', () => {
     const p1Card = card('red', 'number', 7);
     const windowState = makeTable({

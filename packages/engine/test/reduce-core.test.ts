@@ -112,6 +112,27 @@ describe('reduce validation', () => {
     expect(state).toEqual(snapshot);
   });
 
+  it('rejects malformed actions without throwing or mutating state', () => {
+    const state = base();
+    const snapshot = structuredClone(state);
+    const malformed = [
+      { type: 'teleport' },
+      { type: 42 },
+      null,
+      {},
+      undefined,
+    ] as unknown as Action[];
+
+    for (const action of malformed) {
+      const result = reduce(state, 'p1', action);
+      expect(result).toEqual({
+        ok: false,
+        error: { code: 'illegal_action', message: expect.any(String) },
+      });
+      expect(state).toEqual(snapshot);
+    }
+  });
+
   it('rejects UNO actions reserved for later tasks', () => {
     const state = base();
     const actions: Action[] = [{ type: 'callUno' }, { type: 'catchUno' }];

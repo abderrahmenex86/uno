@@ -69,6 +69,7 @@ describe('penalty stacking', () => {
     expect(firstStack.state.activeColor).toBe('red');
     expect(firstStack.state.players[0].hand).toHaveLength(1);
     expect(firstStack.state.currentPlayerId).toBe('p3');
+    expect(firstStack.state.lastActorId).toBe('p2');
     expect(firstStack.state.turn).toEqual({ hasDrawn: false, drawnCardId: null });
     expect(firstStack.events).toContainEqual({
       type: 'cardStacked',
@@ -95,6 +96,7 @@ describe('penalty stacking', () => {
     expect(next.pending).toBeNull();
     expect(next.activeColor).toBe('green');
     expect(next.currentPlayerId).toBe('p1');
+    expect(next.lastActorId).toBe('p3');
     expect(next.drawPile).toEqual([]);
     expect(next.players[3].hand).toHaveLength(7);
     expect(next.players[3].hand.map((c) => c.id)).toEqual([

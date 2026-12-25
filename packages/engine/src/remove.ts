@@ -5,6 +5,18 @@ function resetTurn(): { hasDrawn: boolean; drawnCardId: string | null } {
   return { hasDrawn: false, drawnCardId: null };
 }
 
+function reassignDealerAfterRemoval(
+  draft: GameState,
+  removedId: string,
+  removedIndex: number,
+): void {
+  const remaining = draft.players.length;
+  if (draft.dealerId !== removedId || remaining === 0) {
+    return;
+  }
+  draft.dealerId = draft.players[(removedIndex - 1 + remaining) % remaining].id;
+}
+
 export function removePlayer(
   state: GameState,
   playerId: string,
@@ -19,6 +31,7 @@ export function removePlayer(
 
   if (state.phase !== 'playing') {
     draft.players.splice(index, 1);
+    reassignDealerAfterRemoval(draft, playerId, index);
     if (draft.roundResult !== null) {
       delete draft.roundResult.scores[playerId];
       delete draft.roundResult.hands[playerId];
@@ -29,6 +42,7 @@ export function removePlayer(
 
   const removed = draft.players[index];
   draft.players.splice(index, 1);
+  reassignDealerAfterRemoval(draft, playerId, index);
   const playerCount = draft.players.length;
 
   const shuffled = shuffle([...draft.drawPile, ...removed.hand], draft.rngState);

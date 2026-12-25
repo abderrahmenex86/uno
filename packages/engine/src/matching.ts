@@ -1,4 +1,4 @@
-import type { Card, GameState, RulesConfig } from './types';
+import type { Card, CardKind, GameState, RulesConfig } from './types';
 
 export function stackableKinds(
   topKind: 'draw2' | 'wild4',
@@ -15,6 +15,13 @@ export function stackableKinds(
   return kinds;
 }
 
+export function isStackableKind(
+  kind: CardKind,
+  kinds: readonly ('draw2' | 'wild4')[],
+): kind is 'draw2' | 'wild4' {
+  return (kind === 'draw2' || kind === 'wild4') && kinds.includes(kind);
+}
+
 export function stackableCardIds(state: GameState, playerId: string): string[] {
   if (state.phase !== 'playing' || state.pending === null || state.pending.kind !== 'penalty') {
     return [];
@@ -28,10 +35,7 @@ export function stackableCardIds(state: GameState, playerId: string): string[] {
   }
   const kinds = stackableKinds(state.pending.topKind, state.config);
   return player.hand
-    .filter(
-      (card) =>
-        (card.kind === 'draw2' || card.kind === 'wild4') && kinds.includes(card.kind),
-    )
+    .filter((card) => isStackableKind(card.kind, kinds))
     .map((card) => card.id);
 }
 
@@ -121,7 +125,10 @@ export function playableCardIds(state: GameState, playerId: string): string[] {
   if (state.phase !== 'playing') {
     return [];
   }
-  if (state.pending !== null && state.pending.kind === 'penalty') {
+  if (state.pending !== null) {
+    if (state.pending.kind === 'chooseColor') {
+      return [];
+    }
     return stackableCardIds(state, playerId);
   }
   const player = state.players.find((p) => p.id === playerId);

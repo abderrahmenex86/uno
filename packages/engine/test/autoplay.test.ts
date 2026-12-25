@@ -421,19 +421,21 @@ describe('autoPlayActions', () => {
   });
 
   it('is deterministic across repeated calls', () => {
+    const redReverse = card('red', 'reverse');
+    const red4a = card('red', 'number', 4);
+    const red4b = card('red', 'number', 4);
     const state = makeTable({
       hands: {
-        p1: [
-          card('red', 'reverse'),
-          card('red', 'number', 4),
-          card('red', 'number', 4),
-          card('green', 'number', 1),
-        ],
+        p1: [redReverse, red4a, red4b, card('green', 'number', 1)],
         p2: [card('yellow', 'number', 1)],
       },
       top: card('red', 'number', 5),
     });
 
-    expect(autoPlayActions(state)).toEqual(autoPlayActions(state));
+    const expected: Action[] = [{ type: 'playCard', cardId: red4a.id }];
+    const first = autoPlayActions(state);
+    expect(first).toEqual(expected);
+    expect(first.length).toBeGreaterThan(0);
+    expect(autoPlayActions(state)).toEqual(expected);
   });
 });
