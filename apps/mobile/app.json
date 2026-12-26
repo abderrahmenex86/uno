@@ -1,0 +1,31 @@
+{
+  "expo": {
+    "name": "UNO",
+    "slug": "uno",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "uno",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "com.uno.game",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#F5EFE2"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 220,
+          "resizeMode": "contain",
+          "backgroundColor": "#F5EFE2"
+        }
+      ]
+    ]
+  }
+}
