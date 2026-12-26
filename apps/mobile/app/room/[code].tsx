@@ -33,6 +33,10 @@ export default function RoomRoute() {
     }
   }, [terminal, router]);
 
+  if (terminal !== null) {
+    return null;
+  }
+
   if (view === null) {
     if (joining || status === 'connecting' || status === 'reconnecting') {
       return (

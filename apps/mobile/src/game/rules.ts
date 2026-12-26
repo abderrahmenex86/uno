@@ -70,7 +70,7 @@ export const RULE_TOGGLES: readonly RuleToggleDef[] = [
   },
 ];
 
-export const OFFICIAL_RULES: RulesConfig = {
+export const OFFICIAL_RULES: Readonly<RulesConfig> = Object.freeze({
   stackDraw2: false,
   stackDraw4: false,
   stackDraw4OnDraw2: false,
@@ -81,7 +81,7 @@ export const OFFICIAL_RULES: RulesConfig = {
   challengeWild4: true,
   callUno: true,
   matchMode: 'single',
-};
+});
 
 export const MATCH_MODE_OPTIONS = [
   { value: 'single', label: 'Single round' },

@@ -40,6 +40,13 @@ describe('config', () => {
       );
     });
 
+    it('lowercases the scheme before converting HTTPS to wss', () => {
+      expect(roomSocketUrl('HTTPS://X', 'K7M2QX')).toBe(
+        'wss://X/api/rooms/K7M2QX/ws',
+      );
+      expect(resolveServerUrl('HTTPS://X')).toBe('https://X');
+    });
+
     it('builds a wss URL from https', () => {
       expect(roomSocketUrl('https://x.workers.dev', 'K7M2QX')).toBe(
         'wss://x.workers.dev/api/rooms/K7M2QX/ws',
