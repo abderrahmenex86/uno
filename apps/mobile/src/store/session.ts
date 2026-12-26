@@ -1,0 +1,534 @@
+import type {
+  Action,
+  Card,
+  ClientMessage,
+  ClosedReason,
+  ErrorCode,
+  PublicEvent,
+  RoomView,
+  RulesConfigPatch,
+  ServerMessage,
+} from '@uno/protocol';
+import { normalizeRoomCode } from '@uno/protocol';
+import { create, type StoreApi, type UseBoundStore } from 'zustand';
+
+import { getServerUrl, roomSocketUrl } from '@/config';
+import { closedReasonCopy, joinErrorCopy } from '@/game/errors';
+import { newRoomCode } from '@/game/roomCode';
+import {
+  RoomSocket,
+  type ConnectionStatus,
+  type RoomSocketLike,
+  type RoomSocketOptions,
+} from '@/net/RoomSocket';
+import {
+  clearRecentRoom as clearPersistedRecentRoom,
+  saveRecentRoom as persistRecentRoom,
+  type SavedRoom,
+} from '@/storage/profile';
+import { useProfile } from '@/store/profile';
+
+export type SessionStatus = 'idle' | ConnectionStatus;
+
+export interface Toast {
+  id: number;
+  message: string;
+}
+
+export interface ChallengeReveal {
+  challengerId: string;
+  sourceId: string;
+  guilty: boolean;
+  drawn: 4 | 6;
+  revealedHand: Card[];
+}
+
+export interface SessionState {
+  code: string | null;
+  status: SessionStatus;
+  statusSince: number | null;
+  joining: boolean;
+  seq: number;
+  view: RoomView | null;
+  events: PublicEvent[];
+  eventKey: number;
+  toasts: Toast[];
+  notice: string | null;
+  terminal: ClosedReason | null;
+  reveal: ChallengeReveal | null;
+  createRoom(name: string): void;
+  joinRoom(code: string, name: string): void;
+  rejoinRoom(code: string, token: string, name: string): void;
+  leaveRoom(): void;
+  closeRoom(): void;
+  sync(): void;
+  updateSettings(patch: RulesConfigPatch): void;
+  startGame(): void;
+  startNextRound(): void;
+  rematch(): void;
+  backToLobby(): void;
+  removePlayer(playerId: string): void;
+  sendAction(action: Action): void;
+  setForeground(foreground: boolean): void;
+  toast(message: string): void;
+  dismissToast(id: number): void;
+  dismissReveal(): void;
+  clearNotice(): void;
+  reset(): void;
+  handleServerMessage(message: ServerMessage): void;
+  handleSocketStatus(status: ConnectionStatus): void;
+}
+
+export interface SessionDeps {
+  createSocket: (options: RoomSocketOptions) => RoomSocketLike;
+  generateCode: () => string;
+  now: () => number;
+  saveRecentRoom: (room: SavedRoom) => Promise<void> | void;
+  clearRecentRoom: () => Promise<void> | void;
+}
+
+export type SessionStore = UseBoundStore<StoreApi<SessionState>>;
+
+type JoinMode = 'create' | 'join' | 'token' | null;
+
+const MAX_CREATE_RETRIES = 5;
+
+function cleanState() {
+  return {
+    code: null as string | null,
+    status: 'idle' as SessionStatus,
+    statusSince: null as number | null,
+    joining: false,
+    seq: 0,
+    view: null as RoomView | null,
+    events: [] as PublicEvent[],
+    eventKey: 0,
+    toasts: [] as Toast[],
+    notice: null as string | null,
+    terminal: null as ClosedReason | null,
+    reveal: null as ChallengeReveal | null,
+  };
+}
+
+function isOpenOrIdle(status: SessionStatus): boolean {
+  return status === 'open' || status === 'idle';
+}
+
+function playerName(view: RoomView, playerId: string): string {
+  return (
+    view.players.find((player) => player.id === playerId)?.name ?? playerId
+  );
+}
+
+function defaultCreateSocket(options: RoomSocketOptions): RoomSocketLike {
+  return new RoomSocket(options);
+}
+
+async function defaultSaveRecentRoom(room: SavedRoom): Promise<void> {
+  useProfile.setState({ recent: room });
+  await persistRecentRoom(room);
+}
+
+async function defaultClearRecentRoom(): Promise<void> {
+  useProfile.setState({ recent: null });
+  await clearPersistedRecentRoom();
+}
+
+export function createSessionStore(
+  overrides: Partial<SessionDeps> = {},
+): SessionStore {
+  const deps: SessionDeps = {
+    createSocket: overrides.createSocket ?? defaultCreateSocket,
+    generateCode: overrides.generateCode ?? newRoomCode,
+    now: overrides.now ?? Date.now,
+    saveRecentRoom: overrides.saveRecentRoom ?? defaultSaveRecentRoom,
+    clearRecentRoom: overrides.clearRecentRoom ?? defaultClearRecentRoom,
+  };
+
+  return create<SessionState>()((set, get) => {
+    let socket: RoomSocketLike | null = null;
+    let mode: JoinMode = null;
+    let targetCode = '';
+    let joinName = '';
+    let joinToken: string | null = null;
+    let sessionToken: string | null = null;
+    let createAttempts = 0;
+    let toastCounter = 0;
+
+    function nextToast(message: string): Toast {
+      toastCounter += 1;
+      return { id: toastCounter, message };
+    }
+
+    function clearSocket(): void {
+      if (socket === null) {
+        return;
+      }
+      const previous = socket;
+      socket = null;
+      previous.dispose();
+    }
+
+    function clearJoinContext(): void {
+      mode = null;
+      targetCode = '';
+      joinName = '';
+      joinToken = null;
+      sessionToken = null;
+      createAttempts = 0;
+    }
+
+    function currentJoinMessage(): ClientMessage {
+      if (sessionToken !== null) {
+        return { t: 'join', token: sessionToken };
+      }
+      if (mode === 'create') {
+        return { t: 'join', create: true, name: joinName };
+      }
+      if (mode === 'token' && joinToken !== null) {
+        return { t: 'join', token: joinToken };
+      }
+      return { t: 'join', name: joinName };
+    }
+
+    function openSocket(code: string): void {
+      clearSocket();
+      let created: RoomSocketLike | null = null;
+      const options: RoomSocketOptions = {
+        url: roomSocketUrl(getServerUrl(), code),
+        getJoinMessage: currentJoinMessage,
+        onMessage: (message) => {
+          if (created === null || socket !== created) {
+            return;
+          }
+          get().handleServerMessage(message);
+        },
+        onStatus: (status) => {
+          if (created === null || socket !== created) {
+            return;
+          }
+          get().handleSocketStatus(status);
+        },
+        random: Math.random,
+      };
+      created = deps.createSocket(options);
+      socket = created;
+      created.connect();
+    }
+
+    function sendCommand(message: ClientMessage): void {
+      if (socket === null || get().status !== 'open') {
+        return;
+      }
+      socket.send(message);
+    }
+
+    function failJoin(code: ErrorCode): void {
+      clearSocket();
+      set({
+        joining: false,
+        status: 'closed',
+        code: null,
+        seq: 0,
+        view: null,
+        terminal: null,
+        notice: joinErrorCopy(code),
+        events: [],
+        reveal: null,
+      });
+    }
+
+    return {
+      ...cleanState(),
+
+      createRoom: (name) => {
+        clearSocket();
+        clearJoinContext();
+        mode = 'create';
+        joinName = name;
+        const code = deps.generateCode();
+        targetCode = code;
+        set({
+          ...cleanState(),
+          code,
+          joining: true,
+          status: 'connecting',
+          statusSince: deps.now(),
+        });
+        openSocket(code);
+      },
+
+      joinRoom: (rawCode, name) => {
+        const normalized = normalizeRoomCode(rawCode);
+        clearSocket();
+        clearJoinContext();
+        if (normalized === null) {
+          set({ ...cleanState(), notice: 'Room not found' });
+          return;
+        }
+        mode = 'join';
+        joinName = name;
+        targetCode = normalized;
+        set({
+          ...cleanState(),
+          code: normalized,
+          joining: true,
+          status: 'connecting',
+          statusSince: deps.now(),
+        });
+        openSocket(normalized);
+      },
+
+      rejoinRoom: (rawCode, token, name) => {
+        const normalized = normalizeRoomCode(rawCode);
+        clearSocket();
+        clearJoinContext();
+        if (normalized === null) {
+          set({ ...cleanState(), notice: 'Room not found' });
+          return;
+        }
+        mode = 'token';
+        joinToken = token;
+        joinName = name;
+        targetCode = normalized;
+        set({
+          ...cleanState(),
+          code: normalized,
+          joining: true,
+          status: 'connecting',
+          statusSince: deps.now(),
+        });
+        openSocket(normalized);
+      },
+
+      leaveRoom: () => {
+        if (socket !== null && get().status === 'open') {
+          socket.send({ t: 'leaveRoom' });
+        }
+        clearSocket();
+        clearJoinContext();
+        set({
+          terminal: 'left',
+          view: null,
+          code: null,
+          seq: 0,
+          events: [],
+          reveal: null,
+          joining: false,
+          status: 'closed',
+          notice: null,
+        });
+      },
+
+      closeRoom: () => {
+        sendCommand({ t: 'closeRoom' });
+      },
+
+      sync: () => {
+        sendCommand({ t: 'sync' });
+      },
+
+      updateSettings: (patch) => {
+        sendCommand({ t: 'updateSettings', patch });
+      },
+
+      startGame: () => {
+        sendCommand({ t: 'startGame' });
+      },
+
+      startNextRound: () => {
+        sendCommand({ t: 'startNextRound' });
+      },
+
+      rematch: () => {
+        sendCommand({ t: 'rematch' });
+      },
+
+      backToLobby: () => {
+        sendCommand({ t: 'backToLobby' });
+      },
+
+      removePlayer: (playerId) => {
+        sendCommand({ t: 'removePlayer', playerId });
+      },
+
+      sendAction: (action) => {
+        sendCommand({ t: 'action', action });
+      },
+
+      setForeground: (foreground) => {
+        socket?.setForeground(foreground);
+      },
+
+      toast: (message) => {
+        set((state) => ({
+          toasts: [...state.toasts, nextToast(message)],
+        }));
+      },
+
+      dismissToast: (id) => {
+        set((state) => ({
+          toasts: state.toasts.filter((item) => item.id !== id),
+        }));
+      },
+
+      dismissReveal: () => {
+        set({ reveal: null });
+      },
+
+      clearNotice: () => {
+        set({ notice: null });
+      },
+
+      reset: () => {
+        clearSocket();
+        clearJoinContext();
+        set(cleanState());
+      },
+
+      handleServerMessage: (message) => {
+        if (message.t === 'joined') {
+          const activeToken = message.token ?? sessionToken ?? joinToken;
+          sessionToken = activeToken;
+          joinToken = activeToken;
+          createAttempts = 0;
+          if (activeToken !== null) {
+            const savedAt = deps.now();
+            void Promise.resolve(
+              deps.saveRecentRoom({
+                code: message.view.code,
+                token: activeToken,
+                name: message.view.you.name,
+                savedAt,
+              }),
+            ).catch(() => undefined);
+          }
+          set((state) => ({
+            view: message.view,
+            seq: message.seq,
+            status: 'open',
+            statusSince: null,
+            joining: false,
+            terminal: null,
+            notice: null,
+            reveal: null,
+            events: [],
+            eventKey: state.eventKey + 1,
+          }));
+          return;
+        }
+
+        if (message.t === 'state') {
+          const eventToasts: Toast[] = [];
+          let revealFromEvents: ChallengeReveal | null | undefined;
+          for (const event of message.events) {
+            if (event.type !== 'challengeResolved') {
+              continue;
+            }
+            if (event.revealedHand !== undefined) {
+              revealFromEvents = {
+                challengerId: event.challengerId,
+                sourceId: event.sourceId,
+                guilty: event.guilty,
+                drawn: event.drawn,
+                revealedHand: [...event.revealedHand],
+              };
+            } else if (event.guilty) {
+              const sourceName = playerName(message.view, event.sourceId);
+              eventToasts.push(
+                nextToast(
+                  `Challenge succeeded — ${sourceName} draws ${event.drawn}`,
+                ),
+              );
+            } else {
+              const challengerName = playerName(
+                message.view,
+                event.challengerId,
+              );
+              eventToasts.push(
+                nextToast(
+                  `Challenge failed — ${challengerName} draws ${event.drawn}`,
+                ),
+              );
+            }
+          }
+          set((state) => ({
+            seq: message.seq,
+            view: message.view,
+            events: message.events,
+            eventKey: state.eventKey + 1,
+            ...(revealFromEvents !== undefined
+              ? { reveal: revealFromEvents }
+              : {}),
+            ...(eventToasts.length > 0
+              ? { toasts: [...state.toasts, ...eventToasts] }
+              : {}),
+          }));
+          return;
+        }
+
+        if (message.t === 'error') {
+          const state = get();
+          if (state.view === null && state.joining) {
+            if (message.code === 'room_exists' && mode === 'create') {
+              if (createAttempts < MAX_CREATE_RETRIES) {
+                createAttempts += 1;
+                const nextCode = deps.generateCode();
+                targetCode = nextCode;
+                set({ code: nextCode });
+                openSocket(nextCode);
+                return;
+              }
+              failJoin(message.code);
+              return;
+            }
+            if (message.code === 'bad_token' && mode === 'token') {
+              void Promise.resolve(deps.clearRecentRoom()).catch(
+                () => undefined,
+              );
+              mode = 'join';
+              joinToken = null;
+              openSocket(targetCode);
+              return;
+            }
+            failJoin(message.code);
+            return;
+          }
+          if (state.view !== null) {
+            const text = message.message || joinErrorCopy(message.code);
+            set((current) => ({
+              toasts: [...current.toasts, nextToast(text)],
+            }));
+          }
+          return;
+        }
+
+        if (message.t === 'closed') {
+          clearSocket();
+          clearJoinContext();
+          set({
+            terminal: message.reason,
+            view: null,
+            code: null,
+            seq: 0,
+            events: [],
+            reveal: null,
+            joining: false,
+            status: 'closed',
+            notice: closedReasonCopy(message.reason),
+          });
+        }
+      },
+
+      handleSocketStatus: (status) => {
+        const current = get();
+        const statusSince = isOpenOrIdle(status)
+          ? null
+          : (current.statusSince ?? deps.now());
+        set({ status, statusSince });
+      },
+    };
+  });
+}
+
+export const useSession = createSessionStore();

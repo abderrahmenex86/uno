@@ -1,0 +1,982 @@
+import type {
+  Card,
+  ClientMessage,
+  ClosedReason,
+  PlayerGameView,
+  PublicEvent,
+  RoomView,
+  RulesConfig,
+  ServerMessage,
+} from '@uno/protocol';
+
+import { getServerUrl, roomSocketUrl } from '@/config';
+import { closedReasonCopy, joinErrorCopy } from '@/game/errors';
+import {
+  type ConnectionStatus,
+  type RoomSocketLike,
+  type RoomSocketOptions,
+} from '@/net/RoomSocket';
+import {
+  createSessionStore,
+  type SessionStore,
+} from '@/store/session';
+
+class FakeSocket implements RoomSocketLike {
+  readonly options: RoomSocketOptions;
+  readonly sent: ClientMessage[] = [];
+  disposed = 0;
+  closed = 0;
+  connectCalls = 0;
+  foregroundCalls: boolean[] = [];
+
+  constructor(options: RoomSocketOptions) {
+    this.options = options;
+  }
+
+  connect(): void {
+    this.connectCalls += 1;
+  }
+
+  send(message: ClientMessage): boolean {
+    this.sent.push(message);
+    return true;
+  }
+
+  close(): void {
+    this.closed += 1;
+  }
+
+  dispose(): void {
+    this.disposed += 1;
+    this.closed += 1;
+  }
+
+  setForeground(foreground: boolean): void {
+    this.foregroundCalls.push(foreground);
+  }
+
+  emitMessage(message: ServerMessage): void {
+    this.options.onMessage(message);
+  }
+
+  emitStatus(status: ConnectionStatus): void {
+    this.options.onStatus(status);
+  }
+
+  open(): void {
+    this.options.onStatus('open');
+  }
+
+  joinMessage(): ClientMessage {
+    return this.options.getJoinMessage();
+  }
+}
+
+interface Harness {
+  store: SessionStore;
+  sockets: FakeSocket[];
+  generateCode: jest.Mock<string, []>;
+  saveRecentRoom: jest.Mock;
+  clearRecentRoom: jest.Mock;
+  now(): number;
+  setNow(value: number): void;
+  lastSocket(): FakeSocket;
+}
+
+interface HarnessOptions {
+  codes?: string[];
+  now?: () => number;
+}
+
+function createHarness(options: HarnessOptions = {}): Harness {
+  const codes = options.codes ?? ['K7M2QX'];
+  let codeIndex = 0;
+  let clock = 1_000;
+  const now = options.now ?? (() => clock);
+  const sockets: FakeSocket[] = [];
+  const saveRecentRoom = jest.fn();
+  const clearRecentRoom = jest.fn();
+  const generateCode = jest.fn<string, []>(() => {
+    const code = codes[codeIndex] ?? codes[codes.length - 1] ?? 'K7M2QX';
+    codeIndex += 1;
+    return code;
+  });
+  const store = createSessionStore({
+    createSocket: (socketOptions) => {
+      const socket = new FakeSocket(socketOptions);
+      sockets.push(socket);
+      return socket;
+    },
+    generateCode,
+    now,
+    saveRecentRoom,
+    clearRecentRoom,
+  });
+
+  return {
+    store,
+    sockets,
+    generateCode,
+    saveRecentRoom,
+    clearRecentRoom,
+    now,
+    setNow: (value) => {
+      clock = value;
+    },
+    lastSocket: () => {
+      const socket = sockets[sockets.length - 1];
+      if (!socket) {
+        throw new Error('Expected a socket to have been created');
+      }
+      return socket;
+    },
+  };
+}
+
+function makeSettings(overrides: Partial<RulesConfig> = {}): RulesConfig {
+  return {
+    stackDraw2: false,
+    stackDraw4: false,
+    stackDraw4OnDraw2: false,
+    stackDraw2OnDraw4: false,
+    sevenZero: false,
+    jumpIn: false,
+    drawUntilPlayable: false,
+    challengeWild4: true,
+    callUno: true,
+    matchMode: 'single',
+    ...overrides,
+  };
+}
+
+function makeView(overrides: Partial<RoomView> = {}): RoomView {
+  return {
+    code: 'K7M2QX',
+    phase: 'lobby',
+    hostId: 'p1',
+    settings: makeSettings(),
+    players: [
+      { id: 'p1', name: 'Aya', isHost: true, online: true, cardCount: 0, score: 0 },
+      { id: 'p2', name: 'Yacine', isHost: false, online: true, cardCount: 0, score: 0 },
+    ],
+    you: { id: 'p1', name: 'Aya', isHost: true },
+    game: null,
+    autoPlayInMs: null,
+    ...overrides,
+  };
+}
+
+const HAND_CARD: Card = { id: 'c1', kind: 'number', color: 'red', value: 7 };
+
+function basicGameView(overrides: Partial<PlayerGameView> = {}): PlayerGameView {
+  return {
+    phase: 'playing',
+    round: 1,
+    dealerId: 'p1',
+    currentPlayerId: 'p1',
+    direction: 1,
+    activeColor: 'red',
+    topCard: { id: 'c0', kind: 'number', color: 'red', value: 5 },
+    drawPileCount: 40,
+    discardCount: 1,
+    players: [
+      { id: 'p1', name: 'Aya', cardCount: 1, score: 0 },
+      { id: 'p2', name: 'Yacine', cardCount: 5, score: 0 },
+    ],
+    you: {
+      id: 'p1',
+      hand: [HAND_CARD],
+      playableCardIds: ['c1'],
+      stackableCardIds: [],
+      canDraw: true,
+      canPass: false,
+      canArmUno: false,
+      canCallUnoNow: false,
+      canCatchUno: false,
+      canAcceptPenalty: false,
+      canChallenge: false,
+      drawnCardId: null,
+    },
+    pending: null,
+    unoWindow: null,
+    jumpInOpen: false,
+    roundResult: null,
+    ...overrides,
+  };
+}
+
+function basicPlayingView(overrides: Partial<RoomView> = {}): RoomView {
+  return makeView({
+    phase: 'playing',
+    game: basicGameView(),
+    players: [
+      { id: 'p1', name: 'Aya', isHost: true, online: true, cardCount: 1, score: 0 },
+      { id: 'p2', name: 'Yacine', isHost: false, online: true, cardCount: 5, score: 0 },
+    ],
+    ...overrides,
+  });
+}
+
+function openRoom(
+  harness: Harness,
+  view: RoomView = makeView(),
+): FakeSocket {
+  harness.store.getState().joinRoom(view.code, view.you.name);
+  const socket = harness.lastSocket();
+  socket.open();
+  socket.emitMessage({ t: 'joined', token: 'tok1', seq: 1, view });
+  return socket;
+}
+
+describe('session store', () => {
+  describe('createRoom', () => {
+    it('creates a room, opens the socket and persists the token on joined', () => {
+      const h = createHarness({ codes: ['AAAAAA'] });
+
+      h.store.getState().createRoom('Aya');
+
+      let state = h.store.getState();
+      expect(state.code).toBe('AAAAAA');
+      expect(state.joining).toBe(true);
+      expect(state.status).toBe('connecting');
+      expect(state.statusSince).toBe(h.now());
+      expect(h.sockets).toHaveLength(1);
+      const socket = h.lastSocket();
+      expect(socket.options.url).toBe(
+        roomSocketUrl(getServerUrl(), 'AAAAAA'),
+      );
+      expect(socket.joinMessage()).toEqual({
+        t: 'join',
+        create: true,
+        name: 'Aya',
+      });
+
+      const view = makeView({ code: 'AAAAAA' });
+      socket.open();
+      socket.emitMessage({ t: 'joined', token: 'tok1', seq: 1, view });
+
+      state = h.store.getState();
+      expect(state.view).toEqual(view);
+      expect(state.seq).toBe(1);
+      expect(state.status).toBe('open');
+      expect(state.statusSince).toBeNull();
+      expect(state.joining).toBe(false);
+      expect(state.terminal).toBeNull();
+      expect(state.notice).toBeNull();
+      expect(state.reveal).toBeNull();
+      expect(state.eventKey).toBe(1);
+      expect(h.saveRecentRoom).toHaveBeenCalledTimes(1);
+      expect(h.saveRecentRoom).toHaveBeenCalledWith({
+        code: view.code,
+        token: 'tok1',
+        name: 'Aya',
+        savedAt: h.now(),
+      });
+    });
+  });
+
+  describe('createRoom room_exists retries', () => {
+    it('retries create with a new code and disposes the previous socket', () => {
+      const h = createHarness({ codes: ['AAAAAA', 'BBBBBB'] });
+      h.store.getState().createRoom('Aya');
+      const first = h.lastSocket();
+      first.open();
+      first.emitMessage({
+        t: 'error',
+        code: 'room_exists',
+        message: 'Room already exists',
+      });
+
+      const state = h.store.getState();
+      expect(state.code).toBe('BBBBBB');
+      expect(state.joining).toBe(true);
+      expect(first.disposed).toBe(1);
+      expect(h.sockets).toHaveLength(2);
+      const second = h.lastSocket();
+      expect(second.options.url).toBe(roomSocketUrl(getServerUrl(), 'BBBBBB'));
+      expect(second.joinMessage()).toEqual({
+        t: 'join',
+        create: true,
+        name: 'Aya',
+      });
+
+      const view = makeView({ code: 'BBBBBB' });
+      second.emitMessage({ t: 'joined', token: 'tok1', seq: 1, view });
+      expect(h.saveRecentRoom).toHaveBeenCalledWith({
+        code: 'BBBBBB',
+        token: 'tok1',
+        name: 'Aya',
+        savedAt: h.now(),
+      });
+    });
+
+    it('fails after six consecutive room_exists errors', () => {
+      const codes = ['AAAAAA', 'BBBBBB', 'CCCCCC', 'DDDDDD', 'EEEEEE', 'FFFFFF'];
+      const h = createHarness({ codes });
+      h.store.getState().createRoom('Aya');
+
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        h.lastSocket().emitMessage({
+          t: 'error',
+          code: 'room_exists',
+          message: 'Room already exists',
+        });
+      }
+
+      expect(h.generateCode).toHaveBeenCalledTimes(6);
+      expect(h.sockets).toHaveLength(6);
+      for (const socket of h.sockets) {
+        expect(socket.disposed).toBe(1);
+      }
+      const state = h.store.getState();
+      expect(state.joining).toBe(false);
+      expect(state.view).toBeNull();
+      expect(state.code).toBeNull();
+      expect(state.status).toBe('closed');
+      expect(state.notice).toBe('Room code taken');
+      expect(state.terminal).toBeNull();
+      expect(state.seq).toBe(0);
+      expect(state.events).toEqual([]);
+      expect(state.reveal).toBeNull();
+    });
+  });
+
+  describe('joinRoom', () => {
+    it('normalizes the code and joins by name', () => {
+      const h = createHarness();
+
+      h.store.getState().joinRoom('k7m2qx', 'Yacine');
+
+      const state = h.store.getState();
+      expect(state.code).toBe('K7M2QX');
+      expect(state.joining).toBe(true);
+      expect(state.status).toBe('connecting');
+      expect(h.generateCode).not.toHaveBeenCalled();
+      expect(h.sockets).toHaveLength(1);
+      const socket = h.lastSocket();
+      expect(socket.options.url).toBe(
+        roomSocketUrl(getServerUrl(), 'K7M2QX'),
+      );
+      expect(socket.joinMessage()).toEqual({ t: 'join', name: 'Yacine' });
+    });
+
+    it('rejects an invalid room code without creating a socket', () => {
+      const h = createHarness();
+
+      h.store.getState().joinRoom('K7M2Q0', 'Yacine');
+
+      const state = h.store.getState();
+      expect(state.notice).toBe('Room not found');
+      expect(state.joining).toBe(false);
+      expect(state.code).toBeNull();
+      expect(h.sockets).toHaveLength(0);
+    });
+
+    it('handles fatal join errors and disposes the socket', () => {
+      const h = createHarness();
+      h.store.getState().joinRoom('k7m2qx', 'Yacine');
+      const socket = h.lastSocket();
+
+      socket.emitMessage({
+        t: 'error',
+        code: 'room_not_found',
+        message: 'No such room',
+      });
+
+      expect(socket.disposed).toBe(1);
+      const state = h.store.getState();
+      expect(state.notice).toBe('Room not found');
+      expect(state.joining).toBe(false);
+      expect(state.status).toBe('closed');
+      expect(state.code).toBeNull();
+      expect(state.view).toBeNull();
+      expect(state.terminal).toBeNull();
+      expect(state.seq).toBe(0);
+      expect(state.events).toEqual([]);
+      expect(state.reveal).toBeNull();
+    });
+
+    it('stores the view and recent room on successful join', () => {
+      const h = createHarness();
+      h.store.getState().joinRoom('k7m2qx', 'Yacine');
+      const socket = h.lastSocket();
+      const view = makeView({
+        you: { id: 'p2', name: 'Yacine', isHost: false },
+      });
+
+      socket.emitMessage({ t: 'joined', token: 'tok2', seq: 1, view });
+
+      const state = h.store.getState();
+      expect(state.view).toEqual(view);
+      expect(state.seq).toBe(1);
+      expect(state.status).toBe('open');
+      expect(state.statusSince).toBeNull();
+      expect(state.joining).toBe(false);
+      expect(state.code).toBe('K7M2QX');
+      expect(h.saveRecentRoom).toHaveBeenCalledWith({
+        code: 'K7M2QX',
+        token: 'tok2',
+        name: 'Yacine',
+        savedAt: h.now(),
+      });
+    });
+  });
+
+  describe('rejoinRoom and bad_token fallback', () => {
+    it('rejoins with the saved token and falls back to a named join on bad_token', () => {
+      const h = createHarness();
+      h.store.getState().rejoinRoom('K7M2QX', 'tokOld', 'Aya');
+      const first = h.lastSocket();
+      expect(first.options.url).toBe(
+        roomSocketUrl(getServerUrl(), 'K7M2QX'),
+      );
+      expect(first.joinMessage()).toEqual({ t: 'join', token: 'tokOld' });
+
+      first.open();
+      first.emitMessage({
+        t: 'error',
+        code: 'bad_token',
+        message: 'Bad token',
+      });
+
+      expect(h.clearRecentRoom).toHaveBeenCalledTimes(1);
+      expect(first.disposed).toBe(1);
+      expect(h.sockets).toHaveLength(2);
+      let state = h.store.getState();
+      expect(state.code).toBe('K7M2QX');
+      expect(state.joining).toBe(true);
+      expect(state.view).toBeNull();
+      expect(state.notice).toBeNull();
+      expect(state.terminal).toBeNull();
+      const second = h.lastSocket();
+      expect(second.options.url).toBe(
+        roomSocketUrl(getServerUrl(), 'K7M2QX'),
+      );
+      expect(second.joinMessage()).toEqual({ t: 'join', name: 'Aya' });
+
+      const view = makeView({ code: 'K7M2QX' });
+      second.emitMessage({ t: 'joined', token: 'tokNew', seq: 1, view });
+      state = h.store.getState();
+      expect(state.view).toEqual(view);
+      expect(h.saveRecentRoom).toHaveBeenCalledWith({
+        code: 'K7M2QX',
+        token: 'tokNew',
+        name: 'Aya',
+        savedAt: h.now(),
+      });
+    });
+
+    it('keeps the existing token and refreshes savedAt when joined omits the token', () => {
+      const h = createHarness();
+      h.store.getState().rejoinRoom('K7M2QX', 'tokOld', 'Aya');
+      const socket = h.lastSocket();
+
+      socket.emitMessage({
+        t: 'joined',
+        seq: 2,
+        view: makeView({ code: 'K7M2QX' }),
+      });
+
+      expect(h.saveRecentRoom).toHaveBeenCalledWith({
+        code: 'K7M2QX',
+        token: 'tokOld',
+        name: 'Aya',
+        savedAt: h.now(),
+      });
+      expect(socket.joinMessage()).toEqual({ t: 'join', token: 'tokOld' });
+    });
+
+    it('rejects an invalid rejoin code without creating a socket', () => {
+      const h = createHarness();
+
+      h.store.getState().rejoinRoom('bad', 'tokOld', 'Aya');
+
+      const state = h.store.getState();
+      expect(state.notice).toBe('Room not found');
+      expect(state.joining).toBe(false);
+      expect(h.sockets).toHaveLength(0);
+    });
+  });
+
+  describe('state frames and challenge reveals', () => {
+    it('updates seq, view, events and eventKey on state frames', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      const playing = basicPlayingView({ code: 'K7M2QX' });
+      const events: PublicEvent[] = [
+        { type: 'turnChanged', currentPlayerId: 'p2' },
+      ];
+
+      socket.emitMessage({ t: 'state', seq: 2, view: playing, events });
+
+      const state = h.store.getState();
+      expect(state.seq).toBe(2);
+      expect(state.view).toEqual(playing);
+      expect(state.events).toEqual(events);
+      expect(state.eventKey).toBe(2);
+    });
+
+    it('sets reveal for a challengeResolved event with revealedHand and dismisses it', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      const revealedHand: Card[] = [
+        { id: 'c10', kind: 'number', color: 'red', value: 3 },
+        { id: 'c11', kind: 'wild', color: null, value: null },
+      ];
+      const event: PublicEvent = {
+        type: 'challengeResolved',
+        challengerId: 'p1',
+        sourceId: 'p2',
+        guilty: true,
+        drawn: 4,
+        revealedHand,
+      };
+
+      socket.emitMessage({
+        t: 'state',
+        seq: 2,
+        view: basicPlayingView({ code: 'K7M2QX' }),
+        events: [event],
+      });
+
+      const state = h.store.getState();
+      expect(state.reveal).toEqual({
+        challengerId: 'p1',
+        sourceId: 'p2',
+        guilty: true,
+        drawn: 4,
+        revealedHand,
+      });
+      expect(state.reveal?.revealedHand).not.toBe(revealedHand);
+      expect(state.toasts).toHaveLength(0);
+      expect(state.eventKey).toBe(2);
+
+      h.store.getState().dismissReveal();
+      expect(h.store.getState().reveal).toBeNull();
+    });
+
+    it('pushes a toast for a guilty challenge without revealedHand', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      const event: PublicEvent = {
+        type: 'challengeResolved',
+        challengerId: 'p1',
+        sourceId: 'p2',
+        guilty: true,
+        drawn: 4,
+      };
+
+      socket.emitMessage({
+        t: 'state',
+        seq: 2,
+        view: basicPlayingView({ code: 'K7M2QX' }),
+        events: [event],
+      });
+
+      const state = h.store.getState();
+      expect(state.reveal).toBeNull();
+      expect(state.toasts).toHaveLength(1);
+      expect(state.toasts[0]?.message).toBe(
+        'Challenge succeeded — Yacine draws 4',
+      );
+    });
+
+    it('pushes a toast for an innocent challenge without revealedHand', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      const event: PublicEvent = {
+        type: 'challengeResolved',
+        challengerId: 'p1',
+        sourceId: 'p2',
+        guilty: false,
+        drawn: 6,
+      };
+
+      socket.emitMessage({
+        t: 'state',
+        seq: 2,
+        view: basicPlayingView({ code: 'K7M2QX' }),
+        events: [event],
+      });
+
+      const state = h.store.getState();
+      expect(state.reveal).toBeNull();
+      expect(state.toasts).toHaveLength(1);
+      expect(state.toasts[0]?.message).toBe(
+        'Challenge failed — Aya draws 6',
+      );
+    });
+  });
+
+  describe('in-room errors and toasts', () => {
+    it('pushes a toast with the server message and keeps view and seq', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      const roomView = h.store.getState().view;
+
+      socket.emitMessage({
+        t: 'error',
+        code: 'illegal_action',
+        message: 'Not your turn',
+      });
+
+      let state = h.store.getState();
+      expect(state.view).toEqual(roomView);
+      expect(state.seq).toBe(1);
+      expect(state.toasts).toHaveLength(1);
+      expect(state.toasts[0]?.message).toBe('Not your turn');
+
+      socket.emitMessage({
+        t: 'error',
+        code: 'not_host',
+        message: '',
+      });
+      state = h.store.getState();
+      expect(state.toasts).toHaveLength(2);
+      expect(state.toasts[1]?.message).toBe(joinErrorCopy('not_host'));
+    });
+
+    it('adds and dismisses toasts with unique ids', () => {
+      const h = createHarness();
+      h.store.getState().toast('x');
+      h.store.getState().toast('y');
+      let state = h.store.getState();
+      expect(state.toasts.map((item) => item.message)).toEqual(['x', 'y']);
+      const ids = state.toasts.map((item) => item.id);
+      expect(new Set(ids).size).toBe(2);
+
+      const firstId = state.toasts[0]?.id;
+      if (firstId === undefined) {
+        throw new Error('Expected a toast id');
+      }
+      h.store.getState().dismissToast(firstId);
+      state = h.store.getState();
+      expect(state.toasts).toHaveLength(1);
+      expect(state.toasts[0]?.message).toBe('y');
+    });
+  });
+
+  describe('closed frames', () => {
+    const reasons: ClosedReason[] = [
+      'removed',
+      'host_closed',
+      'expired',
+      'replaced',
+      'left',
+    ];
+
+    it.each(reasons)(
+      'clears room state and sets terminal for reason %s',
+      (reason) => {
+        const h = createHarness();
+        const socket = openRoom(h);
+        socket.emitMessage({
+          t: 'state',
+          seq: 2,
+          view: basicPlayingView({ code: 'K7M2QX' }),
+          events: [
+            {
+              type: 'challengeResolved',
+              challengerId: 'p1',
+              sourceId: 'p2',
+              guilty: true,
+              drawn: 4,
+              revealedHand: [],
+            },
+          ],
+        });
+        expect(h.store.getState().reveal).not.toBeNull();
+
+        socket.emitMessage({ t: 'closed', reason });
+
+        const state = h.store.getState();
+        expect(state.terminal).toBe(reason);
+        expect(state.view).toBeNull();
+        expect(state.code).toBeNull();
+        expect(state.seq).toBe(0);
+        expect(state.events).toEqual([]);
+        expect(state.reveal).toBeNull();
+        expect(state.joining).toBe(false);
+        expect(socket.disposed).toBe(1);
+        expect(state.status).toBe('closed');
+        expect(state.notice).toBe(closedReasonCopy(reason));
+        if (reason === 'left') {
+          expect(state.notice).toBeNull();
+        }
+      },
+    );
+  });
+
+  describe('leaveRoom and closeRoom', () => {
+    it('sends leaveRoom, disposes the socket and sets terminal left', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+
+      h.store.getState().leaveRoom();
+
+      expect(socket.sent).toEqual([{ t: 'leaveRoom' }]);
+      expect(socket.disposed).toBe(1);
+      const state = h.store.getState();
+      expect(state.terminal).toBe('left');
+      expect(state.view).toBeNull();
+      expect(state.code).toBeNull();
+      expect(state.seq).toBe(0);
+      expect(state.events).toEqual([]);
+      expect(state.reveal).toBeNull();
+      expect(state.notice).toBeNull();
+      expect(state.joining).toBe(false);
+      expect(state.status).toBe('closed');
+    });
+
+    it('does not send leaveRoom when the socket is not open', () => {
+      const h = createHarness();
+      h.store.getState().joinRoom('K7M2QX', 'Aya');
+      const socket = h.lastSocket();
+
+      h.store.getState().leaveRoom();
+
+      expect(socket.sent).toEqual([]);
+      expect(socket.disposed).toBe(1);
+      expect(h.store.getState().terminal).toBe('left');
+    });
+
+    it('sends closeRoom and waits for the server closed frame', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+
+      h.store.getState().closeRoom();
+
+      expect(socket.sent).toEqual([{ t: 'closeRoom' }]);
+      expect(socket.disposed).toBe(0);
+      expect(socket.closed).toBe(0);
+      let state = h.store.getState();
+      expect(state.terminal).toBeNull();
+      expect(state.status).toBe('open');
+
+      socket.emitMessage({ t: 'closed', reason: 'host_closed' });
+      state = h.store.getState();
+      expect(state.terminal).toBe('host_closed');
+      expect(socket.disposed).toBe(1);
+    });
+  });
+
+  describe('room commands', () => {
+    it('sends exact client messages when the socket is open', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      const state = h.store.getState();
+
+      state.sync();
+      state.updateSettings({ stackDraw2: true });
+      state.startGame();
+      state.startNextRound();
+      state.rematch();
+      state.backToLobby();
+      state.removePlayer('p2');
+      state.sendAction({ type: 'drawCard' });
+
+      expect(socket.sent).toEqual([
+        { t: 'sync' },
+        { t: 'updateSettings', patch: { stackDraw2: true } },
+        { t: 'startGame' },
+        { t: 'startNextRound' },
+        { t: 'rematch' },
+        { t: 'backToLobby' },
+        { t: 'removePlayer', playerId: 'p2' },
+        { t: 'action', action: { type: 'drawCard' } },
+      ]);
+    });
+
+    it('sends nothing and does not throw when the socket is not open', () => {
+      const h = createHarness();
+
+      const runAllCommands = (): void => {
+        const state = h.store.getState();
+        state.sync();
+        state.updateSettings({ stackDraw2: true });
+        state.startGame();
+        state.startNextRound();
+        state.rematch();
+        state.backToLobby();
+        state.removePlayer('p2');
+        state.sendAction({ type: 'drawCard' });
+        state.closeRoom();
+      };
+
+      expect(runAllCommands).not.toThrow();
+
+      h.store.getState().joinRoom('K7M2QX', 'Aya');
+      const socket = h.lastSocket();
+      expect(runAllCommands).not.toThrow();
+      expect(socket.sent).toEqual([]);
+
+      socket.open();
+      h.store.getState().sync();
+      expect(socket.sent).toEqual([{ t: 'sync' }]);
+
+      socket.emitStatus('reconnecting');
+      expect(runAllCommands).not.toThrow();
+      expect(socket.sent).toEqual([{ t: 'sync' }]);
+    });
+  });
+
+  describe('socket status, foreground and reconnect', () => {
+    it('tracks statusSince across reconnect sequences', () => {
+      const h = createHarness();
+      h.setNow(1_000);
+      h.store.getState().joinRoom('K7M2QX', 'Aya');
+      const socket = h.lastSocket();
+      let state = h.store.getState();
+      expect(state.status).toBe('connecting');
+      expect(state.statusSince).toBe(1_000);
+
+      socket.open();
+      state = h.store.getState();
+      expect(state.status).toBe('open');
+      expect(state.statusSince).toBeNull();
+
+      h.setNow(2_000);
+      socket.emitStatus('reconnecting');
+      state = h.store.getState();
+      expect(state.status).toBe('reconnecting');
+      expect(state.statusSince).toBe(2_000);
+
+      h.setNow(2_500);
+      socket.emitStatus('connecting');
+      state = h.store.getState();
+      expect(state.status).toBe('connecting');
+      expect(state.statusSince).toBe(2_000);
+
+      h.setNow(3_000);
+      socket.open();
+      state = h.store.getState();
+      expect(state.status).toBe('open');
+      expect(state.statusSince).toBeNull();
+
+      h.setNow(4_000);
+      socket.emitStatus('reconnecting');
+      expect(h.store.getState().statusSince).toBe(4_000);
+
+      h.setNow(4_500);
+      socket.emitStatus('closed');
+      state = h.store.getState();
+      expect(state.status).toBe('closed');
+      expect(state.statusSince).toBe(4_000);
+    });
+
+    it('forwards foreground changes to the socket', () => {
+      const h = createHarness();
+      h.store.getState().joinRoom('K7M2QX', 'Aya');
+      const socket = h.lastSocket();
+
+      h.store.getState().setForeground(false);
+      h.store.getState().setForeground(true);
+
+      expect(socket.foregroundCalls).toEqual([false, true]);
+    });
+
+    it('replaces view, seq and clears reveal when joined arrives on reconnect', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      socket.emitMessage({
+        t: 'state',
+        seq: 2,
+        view: basicPlayingView({ code: 'K7M2QX' }),
+        events: [
+          {
+            type: 'challengeResolved',
+            challengerId: 'p1',
+            sourceId: 'p2',
+            guilty: true,
+            drawn: 4,
+            revealedHand: [],
+          },
+        ],
+      });
+      expect(h.store.getState().reveal).not.toBeNull();
+
+      const nextView = makeView({ code: 'K7M2QX' });
+      socket.emitMessage({ t: 'joined', seq: 5, view: nextView });
+
+      const state = h.store.getState();
+      expect(state.view).toEqual(nextView);
+      expect(state.seq).toBe(5);
+      expect(state.reveal).toBeNull();
+      expect(state.events).toEqual([]);
+      expect(state.status).toBe('open');
+      expect(state.statusSince).toBeNull();
+      expect(state.joining).toBe(false);
+      expect(state.eventKey).toBe(3);
+    });
+
+    it('ignores messages and status from a replaced socket', () => {
+      const h = createHarness({ codes: ['AAAAAA', 'BBBBBB'] });
+      h.store.getState().createRoom('Aya');
+      const first = h.lastSocket();
+      first.emitMessage({
+        t: 'error',
+        code: 'room_exists',
+        message: 'Room already exists',
+      });
+      const second = h.lastSocket();
+      second.open();
+
+      first.emitStatus('closed');
+      first.emitMessage({
+        t: 'error',
+        code: 'room_not_found',
+        message: 'Late error',
+      });
+
+      const state = h.store.getState();
+      expect(state.status).toBe('open');
+      expect(state.code).toBe('BBBBBB');
+      expect(state.notice).toBeNull();
+      expect(state.joining).toBe(true);
+    });
+  });
+
+  describe('reset', () => {
+    it('returns to the initial state and disposes the socket', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      socket.emitMessage({
+        t: 'error',
+        code: 'illegal_action',
+        message: 'Nope',
+      });
+      h.store.getState().toast('x');
+      h.setNow(5_000);
+      socket.emitStatus('reconnecting');
+
+      h.store.getState().reset();
+
+      expect(socket.disposed).toBe(1);
+      const state = h.store.getState();
+      expect(state.code).toBeNull();
+      expect(state.status).toBe('idle');
+      expect(state.statusSince).toBeNull();
+      expect(state.joining).toBe(false);
+      expect(state.seq).toBe(0);
+      expect(state.view).toBeNull();
+      expect(state.events).toEqual([]);
+      expect(state.eventKey).toBe(0);
+      expect(state.toasts).toEqual([]);
+      expect(state.notice).toBeNull();
+      expect(state.terminal).toBeNull();
+      expect(state.reveal).toBeNull();
+    });
+  });
+
+  describe('clearNotice', () => {
+    it('clears the home notice', () => {
+      const h = createHarness();
+      h.store.getState().joinRoom('bad', 'Aya');
+      expect(h.store.getState().notice).toBe('Room not found');
+
+      h.store.getState().clearNotice();
+
+      expect(h.store.getState().notice).toBeNull();
+    });
+  });
+});
