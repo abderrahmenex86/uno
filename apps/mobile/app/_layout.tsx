@@ -11,6 +11,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { ToastHost } from '@/components/ToastHost';
 import { palette } from '@/theme/tokens';
 
 void SplashScreen.preventAutoHideAsync();
@@ -42,6 +43,7 @@ export default function RootLayout() {
           contentStyle: { backgroundColor: palette.paper },
         }}
       />
+      <ToastHost />
     </SafeAreaProvider>
   );
 }

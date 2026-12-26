@@ -1,0 +1,237 @@
+import type { ReactNode } from 'react';
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { HomeView, type HomeViewProps } from '@/screens/HomeScreen';
+import type { SavedRoom } from '@/storage/profile';
+
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+}));
+
+const INITIAL_METRICS = {
+  frame: { x: 0, y: 0, width: 360, height: 800 },
+  insets: { top: 24, left: 0, right: 0, bottom: 16 },
+};
+
+function SafeAreaWrapper({ children }: { children: ReactNode }) {
+  return (
+    <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
+      {children}
+    </SafeAreaProvider>
+  );
+}
+
+const RECENT_ROOM: SavedRoom = {
+  code: 'K7M2QX',
+  token: 'tok-123',
+  name: 'Aya',
+  savedAt: 1_000,
+};
+
+function makeProps(overrides: Partial<HomeViewProps> = {}): HomeViewProps {
+  return {
+    initialName: 'Aya',
+    recentRoom: null,
+    joining: false,
+    notice: null,
+    onCreate: jest.fn(),
+    onJoin: jest.fn(),
+    onRejoin: jest.fn(),
+    onDismissNotice: jest.fn(),
+    ...overrides,
+  };
+}
+
+async function renderHome(overrides: Partial<HomeViewProps> = {}) {
+  const props = makeProps(overrides);
+  const result = await render(<HomeView {...props} />, {
+    wrapper: SafeAreaWrapper,
+  });
+  return { props, ...result };
+}
+
+describe('HomeView', () => {
+  it('renders the wordmark, initial name, and actions with join gated', async () => {
+    await renderHome({ initialName: 'Yacine' });
+
+    expect(screen.getByText('UNO')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Your name')).toHaveDisplayValue('Yacine');
+    expect(screen.getByLabelText('Your name')).toHaveProp(
+      'placeholder',
+      'Player',
+    );
+    expect(screen.getByRole('button', { name: 'Create room' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Join room' })).toBeDisabled();
+    expect(screen.queryByText(/^Rejoin /)).toBeNull();
+  });
+
+  it('filters and uppercases the room code, gates Join room, and calls onJoin', async () => {
+    const { props } = await renderHome();
+
+    await fireEvent.changeText(screen.getByLabelText('Room code'), 'k7m2- qx');
+
+    expect(screen.getByLabelText('Room code')).toHaveDisplayValue('K7M2QX');
+    expect(screen.getByRole('button', { name: 'Join room' })).toBeEnabled();
+    expect(screen.getByLabelText('Room code')).toHaveProp(
+      'autoCapitalize',
+      'characters',
+    );
+    expect(screen.getByLabelText('Room code')).toHaveProp('autoCorrect', false);
+    expect(screen.getByLabelText('Room code')).toHaveProp('maxLength', 6);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Join room' }));
+
+    expect(props.onJoin).toHaveBeenCalledWith('K7M2QX', 'Aya');
+    expect(props.onJoin).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Join room disabled until 6 valid code characters are present', async () => {
+    await renderHome();
+    const codeInput = screen.getByLabelText('Room code');
+
+    await fireEvent.changeText(codeInput, 'K7M2Q');
+    expect(screen.getByRole('button', { name: 'Join room' })).toBeDisabled();
+
+    await fireEvent.changeText(codeInput, 'K7M2Q0');
+    expect(codeInput).toHaveDisplayValue('K7M2Q');
+    expect(screen.getByRole('button', { name: 'Join room' })).toBeDisabled();
+
+    await fireEvent.changeText(codeInput, 'K7M2QX');
+    expect(screen.getByRole('button', { name: 'Join room' })).toBeEnabled();
+  });
+
+  it('normalizes the name on join and create', async () => {
+    const { props } = await renderHome();
+
+    await fireEvent.changeText(screen.getByLabelText('Your name'), '  Aya   Noor  ');
+    await fireEvent.changeText(screen.getByLabelText('Room code'), 'K7M2QX');
+    await fireEvent.press(screen.getByRole('button', { name: 'Join room' }));
+
+    expect(props.onJoin).toHaveBeenCalledWith('K7M2QX', 'Aya Noor');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Create room' }));
+    expect(props.onCreate).toHaveBeenCalledWith('Aya Noor');
+  });
+
+  it('shows a local error and does not create for a blank name', async () => {
+    const { props } = await renderHome();
+
+    await fireEvent.changeText(screen.getByLabelText('Your name'), '   ');
+    await fireEvent.press(screen.getByRole('button', { name: 'Create room' }));
+
+    expect(screen.getByText('Enter a name (1–16 characters)')).toBeOnTheScreen();
+    expect(props.onCreate).not.toHaveBeenCalled();
+  });
+
+  it('shows a local error and does not create for a name over 16 characters', async () => {
+    const { props } = await renderHome();
+
+    await fireEvent.changeText(
+      screen.getByLabelText('Your name'),
+      'ABCDEFGHIJKLMNOPQ',
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Create room' }));
+
+    expect(screen.getByText('Enter a name (1–16 characters)')).toBeOnTheScreen();
+    expect(props.onCreate).not.toHaveBeenCalled();
+  });
+
+  it('clears the local name error after a valid submit', async () => {
+    const { props } = await renderHome();
+
+    await fireEvent.changeText(screen.getByLabelText('Your name'), '  ');
+    await fireEvent.press(screen.getByRole('button', { name: 'Create room' }));
+    expect(screen.getByText('Enter a name (1–16 characters)')).toBeOnTheScreen();
+
+    await fireEvent.changeText(screen.getByLabelText('Your name'), 'Aya');
+    await fireEvent.press(screen.getByRole('button', { name: 'Create room' }));
+
+    expect(screen.queryByText('Enter a name (1–16 characters)')).toBeNull();
+    expect(props.onCreate).toHaveBeenCalledWith('Aya');
+  });
+
+  it('shows Rejoin for a recent room and calls onRejoin with the saved room', async () => {
+    const { props } = await renderHome({ recentRoom: RECENT_ROOM });
+
+    const rejoin = screen.getByRole('button', { name: 'Rejoin K7M2QX' });
+    expect(rejoin).toBeOnTheScreen();
+
+    await fireEvent.press(rejoin);
+
+    expect(props.onRejoin).toHaveBeenCalledWith(RECENT_ROOM, 'Aya');
+    expect(props.onRejoin).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides Rejoin when there is no recent room', async () => {
+    await renderHome({ recentRoom: null });
+
+    expect(screen.queryByText('Rejoin K7M2QX')).toBeNull();
+  });
+
+  it('shows a notice alert and calls onDismissNotice when dismissed', async () => {
+    const { props } = await renderHome({ notice: 'Room not found' });
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toBeOnTheScreen();
+    expect(screen.getByText('Room not found')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Dismiss' }));
+
+    expect(props.onDismissNotice).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables all actions while joining', async () => {
+    await renderHome({ joining: true, recentRoom: RECENT_ROOM });
+
+    expect(screen.getByRole('button', { name: 'Create room' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Join room' })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Rejoin K7M2QX' }),
+    ).toBeDisabled();
+  });
+
+  it('shows Connecting… only on the pressed Create room button and resets', async () => {
+    const { props, rerender } = await renderHome({
+      recentRoom: RECENT_ROOM,
+    });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Create room' }));
+    expect(props.onCreate).toHaveBeenCalledWith('Aya');
+
+    await rerender(<HomeView {...props} joining />);
+
+    expect(screen.getByText('Connecting…')).toBeOnTheScreen();
+    expect(screen.queryByText('Create room')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Join room' }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Rejoin K7M2QX' }),
+    ).toBeDisabled();
+    expect(screen.getByText('Join room')).toBeOnTheScreen();
+    expect(screen.getByText('Rejoin K7M2QX')).toBeOnTheScreen();
+
+    await rerender(<HomeView {...props} joining={false} />);
+
+    expect(screen.getByRole('button', { name: 'Create room' })).toBeEnabled();
+    expect(screen.queryByText('Connecting…')).toBeNull();
+  });
+
+  it('shows Connecting… only on the pressed Join room button', async () => {
+    const { props, rerender } = await renderHome({
+      recentRoom: RECENT_ROOM,
+    });
+
+    await fireEvent.changeText(screen.getByLabelText('Room code'), 'K7M2QX');
+    await fireEvent.press(screen.getByRole('button', { name: 'Join room' }));
+    expect(props.onJoin).toHaveBeenCalledWith('K7M2QX', 'Aya');
+
+    await rerender(<HomeView {...props} joining />);
+
+    expect(screen.getByText('Connecting…')).toBeOnTheScreen();
+    expect(screen.queryByText('Join room')).toBeNull();
+    expect(screen.getByText('Create room')).toBeOnTheScreen();
+    expect(screen.getByText('Rejoin K7M2QX')).toBeOnTheScreen();
+  });
+});
