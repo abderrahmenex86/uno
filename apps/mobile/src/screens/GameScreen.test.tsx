@@ -1,7 +1,14 @@
 import * as Clipboard from 'expo-clipboard';
 import type { ReactNode } from 'react';
-import { BackHandler } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { AccessibilityInfo, BackHandler } from 'react-native';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type {
   Card,
@@ -456,6 +463,139 @@ describe('GameScreen', () => {
     expect(screen.getByText('auto-play in 12s')).toBeOnTheScreen();
   });
 
+  it('ticks the offline auto-play prompt and seat countdown down to zero and clears it', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(50_000);
+    try {
+      const players = [
+        makePlayer('p1', 'A', { isHost: true, cardCount: 3 }),
+        makePlayer('p2', 'Aya', { cardCount: 4, online: false }),
+      ];
+      const view = makeView({
+        players,
+        gameOverride: { currentPlayerId: 'p2' },
+        autoPlayInMs: 12_000,
+      });
+      const { socket } = await renderGame(view);
+
+      expect(promptLabel()).toBe(
+        'Aya is offline — playing for them in 12s',
+      );
+      expect(screen.getByText('auto-play in 12s')).toBeOnTheScreen();
+
+      await act(async () => {
+        jest.advanceTimersByTime(1_000);
+      });
+      expect(promptLabel()).toBe(
+        'Aya is offline — playing for them in 11s',
+      );
+      expect(screen.getByText('auto-play in 11s')).toBeOnTheScreen();
+
+      await act(async () => {
+        jest.advanceTimersByTime(11_000);
+      });
+      expect(promptLabel()).toBe('Aya is offline — playing for them in 0s');
+      expect(screen.getByText('auto-play in 0s')).toBeOnTheScreen();
+
+      await deliverState(
+        { socket, seq: () => 2 },
+        makeView({
+          players,
+          gameOverride: { currentPlayerId: 'p2' },
+          autoPlayInMs: null,
+        }),
+      );
+      expect(screen.queryByText(/auto-play in/)).toBeNull();
+      expect(promptLabel()).toBe("Aya's turn");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps ticking the auto-play text when reduce motion is enabled', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(50_000);
+    jest
+      .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+      .mockResolvedValue(true);
+    try {
+      const view = makeView({
+        players: [
+          makePlayer('p1', 'A', { isHost: true, cardCount: 3 }),
+          makePlayer('p2', 'Aya', { cardCount: 4, online: false }),
+        ],
+        gameOverride: { currentPlayerId: 'p2' },
+        autoPlayInMs: 12_000,
+      });
+      await renderGame(view);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      await act(async () => {
+        jest.advanceTimersByTime(1_000);
+      });
+      expect(promptLabel()).toBe(
+        'Aya is offline — playing for them in 11s',
+      );
+      expect(screen.getByText('auto-play in 11s')).toBeOnTheScreen();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('prompts for and sends chooseColor when the flipped Wild is yours', async () => {
+    const view = makeView({
+      gameOverride: {
+        pending: { kind: 'chooseColor', playerId: 'p1' },
+        you: makeYou({ playableCardIds: [] }),
+      },
+    });
+    const { socket } = await renderGame(view);
+
+    expect(promptLabel()).toBe('Choose a color');
+    expect(screen.getByRole('header', { name: 'Choose a color' })).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Red 5, playable')).toBeNull();
+    expect(screen.getByTestId('hand-card-red5')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('sheet-backdrop'));
+    expect(
+      screen.getByRole('header', { name: 'Choose a color' }),
+    ).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Blue' }));
+    expect(socket.sent).toEqual([
+      { t: 'action', action: { type: 'chooseColor', color: 'blue' } },
+    ]);
+  });
+
+  it('hides the chooseColor sheet while disconnected and when waiting for another player', async () => {
+    const yours = makeView({
+      gameOverride: {
+        pending: { kind: 'chooseColor', playerId: 'p1' },
+        you: makeYou({ playableCardIds: [] }),
+      },
+    });
+    const first = await renderGame(yours);
+    await act(async () => {
+      first.socket.emitStatus('reconnecting');
+    });
+    expect(screen.queryByRole('header', { name: 'Choose a color' })).toBeNull();
+    expect(promptLabel()).toBe('Reconnecting…');
+    await first.unmount();
+
+    const theirs = makeView({
+      gameOverride: {
+        pending: { kind: 'chooseColor', playerId: 'p2' },
+        you: makeYou({ playableCardIds: [] }),
+      },
+    });
+    await renderGame(theirs);
+    expect(promptLabel()).toBe('Waiting for Aya to choose a color');
+    expect(screen.queryByRole('header', { name: 'Choose a color' })).toBeNull();
+  });
+
   it('gates interaction while disconnected and reveals the scrim and retry copy over time', async () => {
     jest.useFakeTimers();
     jest.setSystemTime(10_000);
@@ -603,9 +743,178 @@ describe('GameScreen', () => {
     );
 
     expect(Clipboard.setStringAsync).toHaveBeenCalledWith('K7M2QX');
-    expect(store.getState().toasts.map((toast) => toast.message)).toContain(
-      'Room code copied',
-    );
+    await waitFor(() => {
+      expect(store.getState().toasts.map((toast) => toast.message)).toContain(
+        'Room code copied',
+      );
+    });
+  });
+
+  it('opens the results menu at roundOver and lets a non-host leave after confirming', async () => {
+    const view = makeView({
+      phase: 'roundOver',
+      players: [
+        makePlayer('p1', 'A', { isHost: true, cardCount: 0 }),
+        makePlayer('p2', 'Aya', { cardCount: 2 }),
+      ],
+      you: { id: 'p2', name: 'Aya', isHost: false },
+      gameOverride: {
+        phase: 'roundOver',
+        roundResult: {
+          round: 1,
+          winnerId: 'p1',
+          roundPoints: 55,
+          scores: { p1: 55, p2: 0 },
+          hands: { p1: [], p2: [red5, wild] },
+        },
+      },
+    });
+    const { socket } = await renderGame(view);
+
+    await fireEvent.press(screen.getByTestId('result-menu-button'));
+    expect(screen.getByText('Rules in play')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Close room' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Back to lobby' }),
+    ).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Leave room' }));
+    expect(screen.getByText('Leave the room?')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Leave' }));
+    expect(socket.sent).toEqual([{ t: 'leaveRoom' }]);
+  });
+
+  it('opens the results menu at roundOver for host close, back to lobby, and offline remove', async () => {
+    const makeOfflineResultView = () =>
+      makeView({
+        phase: 'roundOver',
+        players: [
+          makePlayer('p1', 'A', { isHost: true, cardCount: 0 }),
+          makePlayer('p2', 'Aya', { cardCount: 2, online: false }),
+        ],
+        gameOverride: {
+          phase: 'roundOver',
+          roundResult: {
+            round: 1,
+            winnerId: 'p1',
+            roundPoints: 55,
+            scores: { p1: 55, p2: 0 },
+            hands: { p1: [], p2: [red5, wild] },
+          },
+        },
+      });
+
+    const first = await renderGame(makeOfflineResultView());
+    await fireEvent.press(screen.getByTestId('result-menu-button'));
+    expect(screen.getByText('Rules in play')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Close room' }));
+    expect(screen.getByText('Close the room?')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Close room' }));
+    expect(first.socket.sent).toEqual([{ t: 'closeRoom' }]);
+    await first.unmount();
+
+    const second = await renderGame(makeOfflineResultView());
+    await fireEvent.press(screen.getByTestId('result-menu-button'));
+    const lobbyButtons = screen.getAllByRole('button', {
+      name: 'Back to lobby',
+    });
+    await fireEvent.press(lobbyButtons[lobbyButtons.length - 1]!);
+    expect(second.socket.sent).toEqual([{ t: 'backToLobby' }]);
+    await second.unmount();
+
+    const third = await renderGame(makeOfflineResultView());
+    await fireEvent.press(screen.getByTestId('result-menu-button'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove Aya' }));
+    expect(screen.getByText('Remove Aya?')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove' }));
+    expect(third.socket.sent).toEqual([
+      { t: 'removePlayer', playerId: 'p2' },
+    ]);
+  });
+
+  it('opens the results menu at matchOver and confirms leave via requestClose', async () => {
+    const view = makeView({
+      phase: 'matchOver',
+      players: [
+        makePlayer('p1', 'A', { isHost: true, cardCount: 0 }),
+        makePlayer('p2', 'Aya', { cardCount: 2 }),
+      ],
+      gameOverride: {
+        phase: 'matchOver',
+        roundResult: {
+          round: 1,
+          winnerId: 'p1',
+          roundPoints: 55,
+          scores: { p1: 55, p2: 0 },
+          hands: { p1: [], p2: [red5, wild] },
+          matchWinnerId: 'p1',
+        },
+      },
+    });
+    const { socket } = await renderGame(view);
+
+    await fireEvent(screen.getByTestId('match-result-modal'), 'requestClose');
+    expect(screen.getByText('Leave the room?')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+
+    await fireEvent.press(screen.getByTestId('result-menu-button'));
+    expect(screen.getByText('Rules in play')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Leave room' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Leave' }));
+    expect(socket.sent).toEqual([{ t: 'leaveRoom' }]);
+  });
+
+  it('shows reconnect text inside the result sheets while disconnected', async () => {
+    const roundView = makeView({
+      phase: 'roundOver',
+      gameOverride: {
+        phase: 'roundOver',
+        roundResult: {
+          round: 1,
+          winnerId: 'p1',
+          roundPoints: 55,
+          scores: { p1: 55, p2: 0 },
+          hands: { p1: [], p2: [red5, wild] },
+        },
+      },
+    });
+    const round = await renderGame(roundView);
+    await act(async () => {
+      round.socket.emitStatus('reconnecting');
+    });
+    expect(
+      within(screen.getByTestId('result-reconnect-banner')).getByText(
+        'Reconnecting…',
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Next round' })).toBeDisabled();
+    await round.unmount();
+
+    const matchView = makeView({
+      phase: 'matchOver',
+      gameOverride: {
+        phase: 'matchOver',
+        roundResult: {
+          round: 1,
+          winnerId: 'p1',
+          roundPoints: 55,
+          scores: { p1: 55, p2: 0 },
+          hands: { p1: [], p2: [red5, wild] },
+          matchWinnerId: 'p1',
+        },
+      },
+    });
+    const match = await renderGame(matchView);
+    await act(async () => {
+      match.socket.emitStatus('reconnecting');
+    });
+    expect(
+      within(screen.getByTestId('result-reconnect-banner')).getByText(
+        'Reconnecting…',
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Rematch' })).toBeDisabled();
   });
 
   it('picks a 7-0 swap target from the target sheet', async () => {

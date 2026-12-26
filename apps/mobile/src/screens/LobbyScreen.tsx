@@ -25,6 +25,7 @@ import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
 import { RulesPanel } from '@/components/RulesPanel';
 import { officialRulesPatch } from '@/game/rules';
+import { reconnectPrompt } from '@/game/derive';
 import { useSession, type SessionStore } from '@/store/session';
 import { PaperBackground } from '@/theme/PaperBackground';
 import { fonts, fontSizes, palette, radii, shadows } from '@/theme/tokens';
@@ -38,6 +39,7 @@ export interface LobbyViewProps {
   onRemovePlayer(playerId: string): void;
   onStartGame(): void;
   onLeave(): void;
+  disconnectedText?: string | null;
 }
 
 const SCORING_NOTE =
@@ -46,12 +48,14 @@ const SCORING_NOTE =
 interface HeaderActionProps {
   label: string;
   accessibilityLabel?: string;
+  disabled?: boolean;
   onPress(): void;
 }
 
 function HeaderAction({
   label,
   accessibilityLabel,
+  disabled = false,
   onPress,
 }: HeaderActionProps) {
   const [pressed, setPressed] = useState(false);
@@ -73,12 +77,19 @@ function HeaderAction({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? label}
-        onPress={onPress}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        onPress={() => {
+          if (!disabled) {
+            onPress();
+          }
+        }}
         onPressIn={() => setPressed(true)}
         onPressOut={() => setPressed(false)}
         style={[
           styles.headerButton,
-          pressed
+          disabled && styles.disabledControl,
+          pressed && !disabled
             ? {
                 transform: [
                   { translateX: shadows.button.dx },
@@ -103,11 +114,13 @@ export function LobbyView({
   onRemovePlayer,
   onStartGame,
   onLeave,
+  disconnectedText = null,
 }: LobbyViewProps) {
   const [pendingRemove, setPendingRemove] = useState<RoomPlayerInfo | null>(
     null,
   );
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const disconnected = disconnectedText != null;
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
@@ -152,8 +165,14 @@ export function LobbyView({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Copy room code ${view.code}`}
-            onPress={onCopyCode}
-            style={styles.codeButton}
+            accessibilityState={{ disabled: disconnected }}
+            disabled={disconnected}
+            onPress={() => {
+              if (!disconnected) {
+                onCopyCode();
+              }
+            }}
+            style={[styles.codeButton, disconnected && styles.disabledControl]}
           >
             <Text style={styles.codeText}>{view.code}</Text>
             <Text style={styles.codeHint}>Tap to copy</Text>
@@ -162,9 +181,22 @@ export function LobbyView({
           <HeaderAction
             accessibilityLabel="Share room code"
             label="Share"
+            disabled={disconnected}
             onPress={onShare}
           />
         </View>
+
+        {disconnectedText != null ? (
+          <View
+            accessibilityRole="alert"
+            style={styles.reconnectBanner}
+            testID="lobby-reconnect-banner"
+          >
+            <Text accessibilityLiveRegion="polite" style={styles.reconnectText}>
+              {disconnectedText}
+            </Text>
+          </View>
+        ) : null}
 
         <ScrollView
           contentContainerStyle={styles.content}
@@ -211,9 +243,16 @@ export function LobbyView({
                       key={player.id}
                       accessibilityRole="button"
                       accessibilityLabel={`Remove ${player.name}`}
-                      onPress={() => setPendingRemove(player)}
+                      accessibilityState={{ disabled: disconnected }}
+                      disabled={disconnected}
+                      onPress={() => {
+                        if (!disconnected) {
+                          setPendingRemove(player);
+                        }
+                      }}
                       style={({ pressed }) => [
                         ...rowStyle,
+                        disconnected && styles.disabledControl,
                         pressed && styles.playerRowPressed,
                       ]}
                     >
@@ -245,6 +284,7 @@ export function LobbyView({
           <RulesPanel
             settings={view.settings}
             isHost={view.you.isHost}
+            disabled={disconnected}
             onChange={onUpdateSettings}
             onReset={onResetRules}
           />
@@ -258,7 +298,7 @@ export function LobbyView({
           {view.you.isHost ? (
             <View style={styles.startBlock}>
               <InkButton
-                disabled={!canStart}
+                disabled={!canStart || disconnected}
                 label="Start game"
                 onPress={onStartGame}
               />
@@ -310,25 +350,50 @@ export function LobbyScreen({
   store?: SessionStore;
 }) {
   const view = useStore(store, (state) => state.view);
+  const status = useStore(store, (state) => state.status);
+  const synced = useStore(store, (state) => state.synced);
+  const statusSince = useStore(store, (state) => state.statusSince);
+  const [now, setNow] = useState(() => Date.now());
+  const connected = status === 'open' && synced;
+
+  useEffect(() => {
+    if (connected || statusSince === null) {
+      return undefined;
+    }
+    setNow(Date.now());
+    const interval = setInterval(() => {
+      setNow(Date.now());
+    }, 500);
+    return () => {
+      clearInterval(interval);
+    };
+  }, [connected, statusSince]);
 
   if (view === null || view.phase !== 'lobby') {
     return null;
   }
 
+  const elapsed = statusSince === null ? 0 : Math.max(0, now - statusSince);
+  const disconnectedText = connected ? null : reconnectPrompt(elapsed);
+
   const handleCopyCode = () => {
-    void Clipboard.setStringAsync(view.code);
-    store.getState().toast('Room code copied');
+    Clipboard.setStringAsync(view.code)
+      .then(() => {
+        store.getState().toast('Room code copied');
+      })
+      .catch(() => {});
   };
 
   const handleShare = () => {
     void Share.share({
       message: `Join my UNO table — code ${view.code}`,
-    });
+    }).catch(() => {});
   };
 
   return (
     <LobbyView
       view={view}
+      disconnectedText={disconnectedText}
       onCopyCode={handleCopyCode}
       onShare={handleShare}
       onUpdateSettings={(patch) => store.getState().updateSettings(patch)}
@@ -407,6 +472,25 @@ const styles = StyleSheet.create({
     paddingTop: 4,
     paddingBottom: 20,
     gap: 16,
+  },
+  reconnectBanner: {
+    marginHorizontal: 16,
+    marginBottom: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 2,
+    borderColor: palette.ink,
+    borderRadius: radii.card,
+    backgroundColor: palette.cream,
+  },
+  reconnectText: {
+    fontFamily: fonts.bodySemi,
+    fontSize: fontSizes.secondary,
+    color: palette.ink,
+    textAlign: 'center',
+  },
+  disabledControl: {
+    opacity: 0.5,
   },
   playerList: {
     padding: 12,

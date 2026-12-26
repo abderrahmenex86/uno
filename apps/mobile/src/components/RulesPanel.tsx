@@ -13,6 +13,7 @@ import { fonts, fontSizes, palette, radii } from '@/theme/tokens';
 export interface RulesPanelProps {
   settings: RulesConfig;
   isHost: boolean;
+  disabled?: boolean;
   onChange(patch: RulesConfigPatch): void;
   onReset(): void;
 }
@@ -20,20 +21,22 @@ export interface RulesPanelProps {
 export function RulesPanel({
   settings,
   isHost,
+  disabled = false,
   onChange,
   onReset,
 }: RulesPanelProps) {
   const official = isOfficialRules(settings);
+  const locked = !isHost || disabled;
 
   const selectMode = (value: (typeof MATCH_MODE_OPTIONS)[number]['value']) => {
-    if (!isHost || value === settings.matchMode) {
+    if (locked || value === settings.matchMode) {
       return;
     }
     onChange({ matchMode: value });
   };
 
   const toggleRule = (toggle: RuleToggleDef) => {
-    if (!isHost) {
+    if (locked) {
       return;
     }
     const patch: RulesConfigPatch = {};
@@ -59,8 +62,10 @@ export function RulesPanel({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Reset to official"
+            accessibilityState={{ disabled: disabled }}
+            disabled={disabled}
             onPress={onReset}
-            style={styles.resetLink}
+            style={[styles.resetLink, disabled && styles.disabledControl]}
           >
             <Text style={styles.resetText}>Reset to official</Text>
           </Pressable>
@@ -74,13 +79,13 @@ export function RulesPanel({
                 key={option.value}
                 accessibilityRole="button"
                 accessibilityLabel={option.label}
-                accessibilityState={{ selected, disabled: !isHost }}
-                disabled={!isHost}
+                accessibilityState={{ selected, disabled: locked }}
+                disabled={locked}
                 onPress={() => selectMode(option.value)}
                 style={[
                   styles.segment,
                   selected && styles.segmentSelected,
-                  !isHost && styles.disabledControl,
+                  locked && styles.disabledControl,
                 ]}
               >
                 <Text style={styles.segmentLabel}>{option.label}</Text>
@@ -103,8 +108,8 @@ export function RulesPanel({
                 key={toggle.key}
                 accessibilityRole="switch"
                 accessibilityLabel={toggle.label}
-                accessibilityState={{ checked, disabled: !isHost }}
-                disabled={!isHost}
+                accessibilityState={{ checked, disabled: locked }}
+                disabled={locked}
                 onPress={() => toggleRule(toggle)}
                 style={styles.ruleRow}
               >
@@ -118,7 +123,7 @@ export function RulesPanel({
                   style={[
                     styles.track,
                     checked && styles.trackOn,
-                    !isHost && styles.disabledControl,
+                    locked && styles.disabledControl,
                   ]}
                 >
                   <View

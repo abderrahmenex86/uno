@@ -1,4 +1,4 @@
-import { Modal, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown, SlideInDown } from 'react-native-reanimated';
 
 import { InkButton } from '@/components/InkButton';
@@ -12,6 +12,9 @@ export interface MatchResultSheetProps {
   summary: ResultSummary;
   isHost: boolean;
   disabled?: boolean;
+  reconnectText?: string | null;
+  onMenu(): void;
+  onRequestLeave(): void;
   onRematch(): void;
   onBackToLobby(): void;
 }
@@ -27,6 +30,9 @@ export function MatchResultSheet({
   summary,
   isHost,
   disabled = false,
+  reconnectText = null,
+  onMenu,
+  onRequestLeave,
   onRematch,
   onBackToLobby,
 }: MatchResultSheetProps) {
@@ -38,7 +44,8 @@ export function MatchResultSheet({
   return (
     <Modal
       animationType="none"
-      onRequestClose={() => {}}
+      onRequestClose={onRequestLeave}
+      testID="match-result-modal"
       transparent
       visible
     >
@@ -55,9 +62,20 @@ export function MatchResultSheet({
         >
           <PaperPanel style={styles.sheet}>
             <View style={styles.body}>
-              <Text accessibilityRole="header" style={styles.headline}>
-                {headline}
-              </Text>
+              <View style={styles.headerRow}>
+                <Text accessibilityRole="header" style={styles.headline}>
+                  {headline}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Menu"
+                  onPress={onMenu}
+                  testID="result-menu-button"
+                  style={styles.menuButton}
+                >
+                  <Text style={styles.menuButtonText}>Menu</Text>
+                </Pressable>
+              </View>
 
               <View style={styles.table}>
                 {summary.rows.map((row, index) => (
@@ -80,6 +98,17 @@ export function MatchResultSheet({
                   </Animated.View>
                 ))}
               </View>
+
+              {reconnectText != null ? (
+                <View testID="result-reconnect-banner" style={styles.reconnectBanner}>
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    style={styles.reconnectText}
+                  >
+                    {reconnectText}
+                  </Text>
+                </View>
+              ) : null}
 
               <View style={styles.actions}>
                 <InkButton
@@ -123,10 +152,45 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 12,
   },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   headline: {
+    flex: 1,
     fontFamily: fonts.display,
     fontSize: 24,
     color: palette.ink,
+  },
+  menuButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    borderWidth: 2,
+    borderColor: palette.ink,
+    borderRadius: radii.pill,
+    backgroundColor: palette.cream,
+  },
+  menuButtonText: {
+    fontFamily: fonts.bodySemi,
+    fontSize: fontSizes.secondary,
+    color: palette.ink,
+  },
+  reconnectBanner: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderWidth: 2,
+    borderColor: palette.ink,
+    borderRadius: radii.card,
+    backgroundColor: palette.cream,
+  },
+  reconnectText: {
+    fontFamily: fonts.bodySemi,
+    fontSize: fontSizes.secondary,
+    color: palette.ink,
+    textAlign: 'center',
   },
   table: {
     gap: 8,

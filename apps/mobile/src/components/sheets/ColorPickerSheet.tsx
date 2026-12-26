@@ -25,6 +25,7 @@ export interface ColorPickerSheetProps {
   visible: boolean;
   onPick(color: Color): void;
   onDismiss(): void;
+  dismissible?: boolean;
 }
 
 const COLORS: readonly Color[] = ['red', 'yellow', 'green', 'blue'];
@@ -33,6 +34,7 @@ export function ColorPickerSheet({
   visible,
   onPick,
   onDismiss,
+  dismissible = true,
 }: ColorPickerSheetProps) {
   const reducedMotion = useReducedMotion();
   if (!visible) {
@@ -42,14 +44,16 @@ export function ColorPickerSheet({
   return (
     <Modal
       animationType="none"
-      onRequestClose={onDismiss}
+      onRequestClose={dismissible ? onDismiss : () => {}}
+      testID="color-picker-modal"
       transparent
       visible={visible}
     >
       <View accessibilityViewIsModal style={styles.backdrop}>
         <Pressable
           accessible={false}
-          onPress={onDismiss}
+          disabled={!dismissible}
+          onPress={dismissible ? onDismiss : undefined}
           testID="sheet-backdrop"
           style={StyleSheet.absoluteFill}
         />
@@ -99,11 +103,13 @@ export function ColorPickerSheet({
                   </View>
                 ))}
               </View>
-              <InkButton
-                label="Cancel"
-                onPress={onDismiss}
-                variant="secondary"
-              />
+              {dismissible ? (
+                <InkButton
+                  label="Cancel"
+                  onPress={onDismiss}
+                  variant="secondary"
+                />
+              ) : null}
             </View>
           </PaperPanel>
         </Animated.View>

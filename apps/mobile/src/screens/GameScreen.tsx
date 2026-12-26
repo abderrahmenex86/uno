@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import Animated, {
   FadeIn,
+  cancelAnimation,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
@@ -148,13 +149,21 @@ function CardFlight({
     progress.value = 0;
     if (reducedMotion) {
       onDone(id);
-      return;
+      return undefined;
     }
-    progress.value = withTiming(1, { duration: durations.slow }, (finished) => {
-      if (finished === true) {
+    let finished = false;
+    progress.value = withTiming(1, { duration: durations.slow }, (done) => {
+      if (done === true) {
+        finished = true;
         runOnJS(onDone)(id);
       }
     });
+    return () => {
+      cancelAnimation(progress);
+      if (!finished) {
+        onDone(id);
+      }
+    };
   }, [id, onDone, progress, reducedMotion]);
 
   const startX = width * 0.3 - cardSizes.mini.width / 2;
@@ -192,6 +201,7 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
   const view = useStore(store, (state) => state.view);
   const status = useStore(store, (state) => state.status);
   const statusSince = useStore(store, (state) => state.statusSince);
+  const synced = useStore(store, (state) => state.synced);
   const eventKey = useStore(store, (state) => state.eventKey);
   const events = useStore(store, (state) => state.events);
   const reveal = useStore(store, (state) => state.reveal);
@@ -206,14 +216,15 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
     null,
   );
   const [now, setNow] = useState(() => Date.now());
+  const [autoPlayDeadline, setAutoPlayDeadline] = useState<number | null>(null);
   const [flight, setFlight] = useState<CardFlightInfo | null>(null);
+  const handUiRef = useRef<HandUiState>(initialHandUi());
   const flightIdRef = useRef(0);
   const flightEventKeyRef = useRef(0);
   const warningEventKeyRef = useRef(0);
   const celebratedWinRef = useRef(false);
 
-  const connected = status === 'open';
-  const phase = view?.phase ?? null;
+  const connected = status === 'open' && synced;
   const active = view !== null && view.phase !== 'lobby';
 
   useEffect(() => {
@@ -233,7 +244,23 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
   }, [active]);
 
   useEffect(() => {
-    if (connected || statusSince === null || terminal !== null) {
+    if (
+      view === null ||
+      view.phase !== 'playing' ||
+      view.autoPlayInMs === null
+    ) {
+      setAutoPlayDeadline(null);
+      return;
+    }
+    setAutoPlayDeadline(Date.now() + view.autoPlayInMs);
+  }, [eventKey, view]);
+
+  const shouldTick =
+    (!connected && statusSince !== null && terminal === null) ||
+    autoPlayDeadline !== null;
+
+  useEffect(() => {
+    if (!shouldTick) {
       return undefined;
     }
     setNow(Date.now());
@@ -243,7 +270,7 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
     return () => {
       clearInterval(interval);
     };
-  }, [connected, statusSince, terminal]);
+  }, [shouldTick]);
 
   useEffect(() => {
     if (view === null || view.phase !== 'matchOver') {
@@ -317,6 +344,12 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
     }
   }, [eventKey, events, reducedMotion, view]);
 
+  useEffect(() => {
+    if (reducedMotion) {
+      setFlight(null);
+    }
+  }, [reducedMotion]);
+
   const handleFlightDone = useCallback((id: number) => {
     setFlight((current) =>
       current !== null && current.id === id ? null : current,
@@ -324,25 +357,26 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
   }, []);
 
   useEffect(() => {
-    setHandUi((current) => {
-      if (view === null || view.phase !== 'playing' || view.game === null) {
-        return initialHandUi();
-      }
-      return reconcileHandUi(current, {
-        hand: view.game.you.hand,
-        playableIds: view.game.you.playableCardIds,
-      });
-    });
+    const current = handUiRef.current;
+    const next =
+      view === null || view.phase !== 'playing' || view.game === null
+        ? initialHandUi()
+        : reconcileHandUi(current, {
+            hand: view.game.you.hand,
+            playableIds: view.game.you.playableCardIds,
+          });
+    handUiRef.current = next;
+    setHandUi(next);
   }, [view, eventKey]);
 
   useEffect(() => {
-    if (phase !== 'playing' || terminal !== null) {
+    if (!active || terminal !== null) {
       setMenuOpen(false);
       setConfirmLeave(false);
       setConfirmClose(false);
       setPendingRemove(null);
     }
-  }, [phase, terminal]);
+  }, [active, terminal]);
 
   if (view === null || view.phase === 'lobby') {
     return null;
@@ -351,8 +385,12 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
   const game = view.game;
   const elapsed =
     statusSince === null ? 0 : Math.max(0, now - statusSince);
+  const remainingAutoPlayMs =
+    autoPlayDeadline === null
+      ? null
+      : Math.max(0, autoPlayDeadline - now);
   const promptText = connected
-    ? derivePrompt(view)
+    ? derivePrompt({ ...view, autoPlayInMs: remainingAutoPlayMs })
     : reconnectPrompt(elapsed);
   const penaltyBanner = derivePenaltyBanner(view);
   const seatSlots = deriveSeatSlots(view);
@@ -395,13 +433,15 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
     if (!connected || view.phase !== 'playing' || game === null) {
       return;
     }
-    const transition = nextHandUi(handUi, event, handContext);
+    const current = handUiRef.current;
+    const transition = nextHandUi(current, event, handContext);
+    handUiRef.current = transition.state;
     setHandUi(transition.state);
     if (
       event.type === 'tapCard' &&
       transition.command === null &&
       transition.state.selectedCardId !== null &&
-      transition.state.selectedCardId !== handUi.selectedCardId
+      transition.state.selectedCardId !== current.selectedCardId
     ) {
       void haptic('select', reducedMotion);
     }
@@ -422,7 +462,12 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
   };
 
   const handleDismissSheet = () => {
-    const transition = nextHandUi(handUi, { type: 'dismissSheet' }, handContext);
+    const transition = nextHandUi(
+      handUiRef.current,
+      { type: 'dismissSheet' },
+      handContext,
+    );
+    handUiRef.current = transition.state;
     setHandUi(transition.state);
   };
 
@@ -464,8 +509,11 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
   };
 
   const handleCopyCode = () => {
-    void Clipboard.setStringAsync(view.code);
-    store.getState().toast('Room code copied');
+    Clipboard.setStringAsync(view.code)
+      .then(() => {
+        store.getState().toast('Room code copied');
+      })
+      .catch(() => {});
   };
 
   const handleMenuRemove = (playerId: string) => {
@@ -554,7 +602,7 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
                 isCurrent={game?.currentPlayerId === slot.player.id}
                 unoWindowOpen={game?.unoWindow?.playerId === slot.player.id}
                 canCatchUno={game?.you.canCatchUno ?? false}
-                autoPlayInMs={view.autoPlayInMs}
+                autoPlayInMs={remainingAutoPlayMs}
                 disabled={!connected}
                 countPulseKey={
                   flight !== null && flight.playerId === slot.player.id
@@ -621,8 +669,73 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
         </View>
       </SafeAreaView>
 
+      <ColorPickerSheet
+        visible={
+          view.phase === 'playing' &&
+          sheet?.kind === 'color' &&
+          pending?.kind !== 'chooseColor'
+        }
+        onPick={(color) => dispatchHandEvent({ type: 'pickColor', color })}
+        onDismiss={handleDismissSheet}
+      />
+
+      <SwapTargetSheet
+        visible={view.phase === 'playing' && sheet?.kind === 'swapTarget'}
+        targets={swapTargets}
+        onPick={(playerId) =>
+          dispatchHandEvent({ type: 'pickSwapTarget', playerId })
+        }
+        onDismiss={handleDismissSheet}
+      />
+
+      <ChallengeRevealModal
+        reveal={view.phase === 'playing' ? reveal : null}
+        sourceName={revealSourceName}
+        onClose={() => store.getState().dismissReveal()}
+      />
+
+      <ColorPickerSheet
+        visible={
+          view.phase === 'playing' &&
+          connected &&
+          pending?.kind === 'chooseColor' &&
+          pending.playerId === view.you.id
+        }
+        dismissible={false}
+        onPick={(color) =>
+          store.getState().sendAction({ type: 'chooseColor', color })
+        }
+        onDismiss={() => {}}
+      />
+
+      {view.phase === 'roundOver' && summary !== null ? (
+        <RoundResultSheet
+          summary={summary}
+          isHost={view.you.isHost}
+          disabled={!connected}
+          reconnectText={connected ? null : reconnectPrompt(elapsed)}
+          onMenu={() => setMenuOpen(true)}
+          onRequestLeave={() => setConfirmLeave(true)}
+          onNextRound={() => store.getState().startNextRound()}
+          onBackToLobby={() => store.getState().backToLobby()}
+        />
+      ) : null}
+
+      {view.phase === 'matchOver' && summary !== null ? (
+        <MatchResultSheet
+          summary={summary}
+          isHost={view.you.isHost}
+          disabled={!connected}
+          reconnectText={connected ? null : reconnectPrompt(elapsed)}
+          onMenu={() => setMenuOpen(true)}
+          onRequestLeave={() => setConfirmLeave(true)}
+          onRematch={() => store.getState().rematch()}
+          onBackToLobby={() => store.getState().backToLobby()}
+        />
+      ) : null}
+
       <MenuSheet
-        visible={menuOpen && view.phase === 'playing'}
+        visible={menuOpen}
         view={view}
         onCopyCode={handleCopyCode}
         onRemovePlayer={handleMenuRemove}
@@ -641,47 +754,6 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
         onDismiss={() => setMenuOpen(false)}
         disabled={!connected}
       />
-
-      <ColorPickerSheet
-        visible={view.phase === 'playing' && sheet?.kind === 'color'}
-        onPick={(color) => dispatchHandEvent({ type: 'pickColor', color })}
-        onDismiss={handleDismissSheet}
-      />
-
-      <SwapTargetSheet
-        visible={view.phase === 'playing' && sheet?.kind === 'swapTarget'}
-        targets={swapTargets}
-        onPick={(playerId) =>
-          dispatchHandEvent({ type: 'pickSwapTarget', playerId })
-        }
-        onDismiss={handleDismissSheet}
-      />
-
-      <ChallengeRevealModal
-        reveal={reveal}
-        sourceName={revealSourceName}
-        onClose={() => store.getState().dismissReveal()}
-      />
-
-      {view.phase === 'roundOver' && summary !== null ? (
-        <RoundResultSheet
-          summary={summary}
-          isHost={view.you.isHost}
-          disabled={!connected}
-          onNextRound={() => store.getState().startNextRound()}
-          onBackToLobby={() => store.getState().backToLobby()}
-        />
-      ) : null}
-
-      {view.phase === 'matchOver' && summary !== null ? (
-        <MatchResultSheet
-          summary={summary}
-          isHost={view.you.isHost}
-          disabled={!connected}
-          onRematch={() => store.getState().rematch()}
-          onBackToLobby={() => store.getState().backToLobby()}
-        />
-      ) : null}
 
       <ConfirmDialog
         confirmLabel="Leave"

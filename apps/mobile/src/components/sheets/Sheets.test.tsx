@@ -85,6 +85,25 @@ describe('ColorPickerSheet', () => {
     await fireEvent.press(screen.getByTestId('sheet-backdrop'));
     expect(onDismiss).toHaveBeenCalledTimes(2);
   });
+
+  it('hides Cancel and ignores backdrop and requestClose dismissal when not dismissible', async () => {
+    const onDismiss = jest.fn();
+    await render(
+      <ColorPickerSheet
+        visible
+        dismissible={false}
+        onPick={() => {}}
+        onDismiss={onDismiss}
+      />,
+    );
+
+    expect(screen.getByText('Choose a color')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('sheet-backdrop'));
+    await fireEvent(screen.getByTestId('color-picker-modal'), 'requestClose');
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
 });
 
 describe('SwapTargetSheet', () => {

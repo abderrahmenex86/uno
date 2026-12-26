@@ -1,4 +1,4 @@
-import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown, SlideInDown } from 'react-native-reanimated';
 import { cardPoints } from '@uno/engine';
 
@@ -14,6 +14,9 @@ export interface RoundResultSheetProps {
   summary: ResultSummary;
   isHost: boolean;
   disabled?: boolean;
+  reconnectText?: string | null;
+  onMenu(): void;
+  onRequestLeave(): void;
   onNextRound(): void;
   onBackToLobby(): void;
 }
@@ -22,6 +25,9 @@ export function RoundResultSheet({
   summary,
   isHost,
   disabled = false,
+  reconnectText = null,
+  onMenu,
+  onRequestLeave,
   onNextRound,
   onBackToLobby,
 }: RoundResultSheetProps) {
@@ -29,7 +35,8 @@ export function RoundResultSheet({
   return (
     <Modal
       animationType="none"
-      onRequestClose={() => {}}
+      onRequestClose={onRequestLeave}
+      testID="round-result-modal"
       transparent
       visible
     >
@@ -46,9 +53,20 @@ export function RoundResultSheet({
         >
           <PaperPanel style={styles.sheet}>
             <View style={styles.body}>
-              <Text accessibilityRole="header" style={styles.headline}>
-                {summary.winnerName} wins the round
-              </Text>
+              <View style={styles.headerRow}>
+                <Text accessibilityRole="header" style={styles.headline}>
+                  {summary.winnerName} wins the round
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Menu"
+                  onPress={onMenu}
+                  testID="result-menu-button"
+                  style={styles.menuButton}
+                >
+                  <Text style={styles.menuButtonText}>Menu</Text>
+                </Pressable>
+              </View>
               <Text style={styles.points}>+{summary.roundPoints} points</Text>
 
               <ScrollView
@@ -95,6 +113,17 @@ export function RoundResultSheet({
                 ))}
               </ScrollView>
 
+              {reconnectText != null ? (
+                <View testID="result-reconnect-banner" style={styles.reconnectBanner}>
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    style={styles.reconnectText}
+                  >
+                    {reconnectText}
+                  </Text>
+                </View>
+              ) : null}
+
               <View style={styles.actions}>
                 <InkButton
                   label="Next round"
@@ -137,10 +166,45 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 10,
   },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   headline: {
+    flex: 1,
     fontFamily: fonts.display,
     fontSize: 22,
     color: palette.ink,
+  },
+  menuButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    borderWidth: 2,
+    borderColor: palette.ink,
+    borderRadius: radii.pill,
+    backgroundColor: palette.cream,
+  },
+  menuButtonText: {
+    fontFamily: fonts.bodySemi,
+    fontSize: fontSizes.secondary,
+    color: palette.ink,
+  },
+  reconnectBanner: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderWidth: 2,
+    borderColor: palette.ink,
+    borderRadius: radii.card,
+    backgroundColor: palette.cream,
+  },
+  reconnectText: {
+    fontFamily: fonts.bodySemi,
+    fontSize: fontSizes.secondary,
+    color: palette.ink,
+    textAlign: 'center',
   },
   points: {
     fontFamily: fonts.display,

@@ -7,7 +7,13 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type {
   ClientMessage,
@@ -18,7 +24,11 @@ import type {
 } from '@uno/protocol';
 
 import { OFFICIAL_RULES, officialRulesPatch } from '@/game/rules';
-import type { RoomSocketLike, RoomSocketOptions } from '@/net/RoomSocket';
+import type {
+  ConnectionStatus,
+  RoomSocketLike,
+  RoomSocketOptions,
+} from '@/net/RoomSocket';
 import {
   LobbyScreen,
   LobbyView,
@@ -165,6 +175,10 @@ class FakeSocket implements RoomSocketLike {
     this.options.onMessage(message);
   }
 
+  emitStatus(status: ConnectionStatus): void {
+    this.options.onStatus(status);
+  }
+
   open(): void {
     this.options.onStatus('open');
   }
@@ -179,7 +193,7 @@ function createConnectedStore(view: RoomView) {
       return socket;
     },
     generateCode: () => view.code,
-    now: () => 1_000,
+    now: () => Date.now(),
     saveRecentRoom: jest.fn(),
     clearRecentRoom: jest.fn(),
   });
@@ -418,6 +432,48 @@ describe('LobbyView', () => {
     );
     expect(screen.getByText(note)).toBeOnTheScreen();
   });
+
+  it('shows a reconnect banner and disables room controls while disconnected', async () => {
+    const { props } = await renderLobby(lobbyView(), {
+      disconnectedText: 'Reconnecting…',
+    });
+
+    expect(screen.getByTestId('lobby-reconnect-banner')).toBeOnTheScreen();
+    expect(screen.getByText('Reconnecting…')).toBeOnTheScreen();
+
+    const copy = screen.getByRole('button', {
+      name: 'Copy room code K7M2QX',
+    });
+    const share = screen.getByRole('button', { name: 'Share room code' });
+    const start = screen.getByRole('button', { name: 'Start game' });
+    const remove = screen.getByRole('button', { name: 'Remove Yacine' });
+    const toggle = screen.getByRole('switch', { name: 'Stack +2 on +2' });
+    const mode = screen.getByRole('button', { name: 'First to 500' });
+    expect(copy).toBeDisabled();
+    expect(share).toBeDisabled();
+    expect(start).toBeDisabled();
+    expect(remove).toBeDisabled();
+    expect(toggle).toBeDisabled();
+    expect(mode).toBeDisabled();
+
+    await fireEvent.press(copy);
+    await fireEvent.press(share);
+    await fireEvent.press(start);
+    await fireEvent.press(remove);
+    await fireEvent.press(toggle);
+    await fireEvent.press(mode);
+    expect(props.onCopyCode).not.toHaveBeenCalled();
+    expect(props.onShare).not.toHaveBeenCalled();
+    expect(props.onStartGame).not.toHaveBeenCalled();
+    expect(props.onRemovePlayer).not.toHaveBeenCalled();
+    expect(props.onUpdateSettings).not.toHaveBeenCalled();
+
+    const leave = screen.getByRole('button', { name: 'Leave room' });
+    expect(leave).toBeEnabled();
+    await fireEvent.press(leave);
+    await fireEvent.press(screen.getByRole('button', { name: 'Leave' }));
+    expect(props.onLeave).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('LobbyScreen (connected)', () => {
@@ -501,9 +557,11 @@ describe('LobbyScreen (connected)', () => {
     );
 
     expect(Clipboard.setStringAsync).toHaveBeenCalledWith('K7M2QX');
-    expect(store.getState().toasts.map((toast) => toast.message)).toContain(
-      'Room code copied',
-    );
+    await waitFor(() => {
+      expect(store.getState().toasts.map((toast) => toast.message)).toContain(
+        'Room code copied',
+      );
+    });
   });
 
   it('shares the room code with the invite message', async () => {
@@ -516,6 +574,46 @@ describe('LobbyScreen (connected)', () => {
     expect(Share.share).toHaveBeenCalledWith({
       message: 'Join my UNO table — code K7M2QX',
     });
+  });
+
+  it('shows the reconnect banner with ticking copy while disconnected', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(5_000);
+    try {
+      const { socket, unmount } = await renderConnectedLobby(lobbyView());
+
+      await act(async () => {
+        socket.emitStatus('reconnecting');
+      });
+
+      expect(screen.getByTestId('lobby-reconnect-banner')).toBeOnTheScreen();
+      expect(screen.getByText('Reconnecting…')).toBeOnTheScreen();
+      expect(
+        screen.getByRole('button', { name: 'Copy room code K7M2QX' }),
+      ).toBeDisabled();
+
+      await act(async () => {
+        jest.advanceTimersByTime(10_000);
+      });
+      expect(
+        screen.getAllByText('Still reconnecting… retrying').length,
+      ).toBeGreaterThanOrEqual(1);
+
+      await act(async () => {
+        socket.open();
+        socket.emitMessage({
+          t: 'joined',
+          token: 'tok-1',
+          seq: 2,
+          view: lobbyView(),
+        });
+      });
+      expect(screen.queryByTestId('lobby-reconnect-banner')).toBeNull();
+
+      await unmount();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('renders nothing unless the view is in the lobby phase', async () => {

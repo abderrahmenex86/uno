@@ -194,6 +194,8 @@ describe('RoundResultSheet', () => {
       <RoundResultSheet
         summary={summary}
         isHost
+        onMenu={() => {}}
+        onRequestLeave={() => {}}
         onNextRound={() => {}}
         onBackToLobby={() => {}}
       />,
@@ -219,6 +221,8 @@ describe('RoundResultSheet', () => {
       <RoundResultSheet
         summary={summary}
         isHost
+        onMenu={() => {}}
+        onRequestLeave={() => {}}
         onNextRound={onNextRound}
         onBackToLobby={onBackToLobby}
       />,
@@ -235,11 +239,36 @@ describe('RoundResultSheet', () => {
       <RoundResultSheet
         summary={summary}
         isHost={false}
+        onMenu={() => {}}
+        onRequestLeave={() => {}}
         onNextRound={() => {}}
         onBackToLobby={() => {}}
       />,
     );
     expect(screen.queryByRole('button', { name: 'Back to lobby' })).toBeNull();
+  });
+
+  it('opens the menu, requests leave on Modal requestClose, and shows a reconnect banner', async () => {
+    const onMenu = jest.fn();
+    const onRequestLeave = jest.fn();
+    await render(
+      <RoundResultSheet
+        summary={makeSummary()}
+        isHost
+        reconnectText="Reconnecting…"
+        onMenu={onMenu}
+        onRequestLeave={onRequestLeave}
+        onNextRound={() => {}}
+        onBackToLobby={() => {}}
+      />,
+    );
+
+    expect(screen.getByText('Reconnecting…')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Menu' }));
+    expect(onMenu).toHaveBeenCalledTimes(1);
+
+    await fireEvent(screen.getByTestId('round-result-modal'), 'requestClose');
+    expect(onRequestLeave).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -272,6 +301,8 @@ describe('MatchResultSheet', () => {
       <MatchResultSheet
         summary={summary}
         isHost
+        onMenu={() => {}}
+        onRequestLeave={() => {}}
         onRematch={() => {}}
         onBackToLobby={() => {}}
       />,
@@ -312,6 +343,8 @@ describe('MatchResultSheet', () => {
       <MatchResultSheet
         summary={summary}
         isHost
+        onMenu={() => {}}
+        onRequestLeave={() => {}}
         onRematch={() => {}}
         onBackToLobby={() => {}}
       />,
@@ -332,6 +365,8 @@ describe('MatchResultSheet', () => {
       <MatchResultSheet
         summary={summary}
         isHost
+        onMenu={() => {}}
+        onRequestLeave={() => {}}
         onRematch={onRematch}
         onBackToLobby={onBackToLobby}
       />,
@@ -347,11 +382,36 @@ describe('MatchResultSheet', () => {
       <MatchResultSheet
         summary={summary}
         isHost={false}
+        onMenu={() => {}}
+        onRequestLeave={() => {}}
         onRematch={() => {}}
         onBackToLobby={() => {}}
       />,
     );
     expect(screen.queryByRole('button', { name: 'Back to lobby' })).toBeNull();
+  });
+
+  it('opens the menu, requests leave on Modal requestClose, and shows a reconnect banner', async () => {
+    const onMenu = jest.fn();
+    const onRequestLeave = jest.fn();
+    await render(
+      <MatchResultSheet
+        summary={makeSummary()}
+        isHost
+        reconnectText="Still reconnecting… retrying"
+        onMenu={onMenu}
+        onRequestLeave={onRequestLeave}
+        onRematch={() => {}}
+        onBackToLobby={() => {}}
+      />,
+    );
+
+    expect(screen.getByText('Still reconnecting… retrying')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Menu' }));
+    expect(onMenu).toHaveBeenCalledTimes(1);
+
+    await fireEvent(screen.getByTestId('match-result-modal'), 'requestClose');
+    expect(onRequestLeave).toHaveBeenCalledTimes(1);
   });
 });
 
