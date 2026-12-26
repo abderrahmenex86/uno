@@ -47,6 +47,7 @@ export interface SessionState {
   code: string | null;
   status: SessionStatus;
   statusSince: number | null;
+  synced: boolean;
   joining: boolean;
   seq: number;
   view: RoomView | null;
@@ -91,6 +92,8 @@ export type SessionStore = UseBoundStore<StoreApi<SessionState>>;
 
 type JoinMode = 'create' | 'join' | 'token' | null;
 
+export const JOIN_TIMEOUT_MS = 10_000;
+
 const MAX_CREATE_RETRIES = 5;
 
 function cleanState() {
@@ -98,6 +101,7 @@ function cleanState() {
     code: null as string | null,
     status: 'idle' as SessionStatus,
     statusSince: null as number | null,
+    synced: false,
     joining: false,
     seq: 0,
     view: null as RoomView | null,
@@ -154,19 +158,52 @@ export function createSessionStore(
     let sessionToken: string | null = null;
     let createAttempts = 0;
     let toastCounter = 0;
+    let joinTimer: ReturnType<typeof setTimeout> | null = null;
 
     function nextToast(message: string): Toast {
       toastCounter += 1;
       return { id: toastCounter, message };
     }
 
+    function clearJoinTimer(): void {
+      if (joinTimer !== null) {
+        clearTimeout(joinTimer);
+        joinTimer = null;
+      }
+    }
+
     function clearSocket(): void {
+      clearJoinTimer();
       if (socket === null) {
         return;
       }
       const previous = socket;
       socket = null;
       previous.dispose();
+    }
+
+    function armJoinTimer(): void {
+      clearJoinTimer();
+      joinTimer = setTimeout(() => {
+        joinTimer = null;
+        if (!get().joining) {
+          return;
+        }
+        clearSocket();
+        clearJoinContext();
+        set({
+          joining: false,
+          status: 'closed',
+          synced: false,
+          code: null,
+          seq: 0,
+          view: null,
+          terminal: null,
+          notice: 'Could not reach the server',
+          events: [],
+          reveal: null,
+        });
+      }, JOIN_TIMEOUT_MS);
     }
 
     function clearJoinContext(): void {
@@ -217,7 +254,8 @@ export function createSessionStore(
     }
 
     function sendCommand(message: ClientMessage): void {
-      if (socket === null || get().status !== 'open') {
+      const state = get();
+      if (socket === null || state.status !== 'open' || !state.synced) {
         return;
       }
       socket.send(message);
@@ -228,6 +266,7 @@ export function createSessionStore(
       set({
         joining: false,
         status: 'closed',
+        synced: false,
         code: null,
         seq: 0,
         view: null,
@@ -256,6 +295,7 @@ export function createSessionStore(
           statusSince: deps.now(),
         });
         openSocket(code);
+        armJoinTimer();
       },
 
       joinRoom: (rawCode, name) => {
@@ -277,6 +317,7 @@ export function createSessionStore(
           statusSince: deps.now(),
         });
         openSocket(normalized);
+        armJoinTimer();
       },
 
       rejoinRoom: (rawCode, token, name) => {
@@ -299,10 +340,12 @@ export function createSessionStore(
           statusSince: deps.now(),
         });
         openSocket(normalized);
+        armJoinTimer();
       },
 
       leaveRoom: () => {
-        if (socket !== null && get().status === 'open') {
+        const state = get();
+        if (socket !== null && state.status === 'open' && state.synced) {
           socket.send({ t: 'leaveRoom' });
         }
         clearSocket();
@@ -316,6 +359,7 @@ export function createSessionStore(
           reveal: null,
           joining: false,
           status: 'closed',
+          synced: false,
           notice: null,
         });
       },
@@ -388,6 +432,7 @@ export function createSessionStore(
 
       handleServerMessage: (message) => {
         if (message.t === 'joined') {
+          clearJoinTimer();
           const activeToken = message.token ?? sessionToken ?? joinToken;
           sessionToken = activeToken;
           joinToken = activeToken;
@@ -407,6 +452,7 @@ export function createSessionStore(
             view: message.view,
             seq: message.seq,
             status: 'open',
+            synced: true,
             statusSince: null,
             joining: false,
             terminal: null,
@@ -452,14 +498,18 @@ export function createSessionStore(
               );
             }
           }
+          const revealPatch =
+            message.view.phase !== 'playing'
+              ? { reveal: null }
+              : revealFromEvents !== undefined
+                ? { reveal: revealFromEvents }
+                : {};
           set((state) => ({
             seq: message.seq,
             view: message.view,
             events: message.events,
             eventKey: state.eventKey + 1,
-            ...(revealFromEvents !== undefined
-              ? { reveal: revealFromEvents }
-              : {}),
+            ...revealPatch,
             ...(eventToasts.length > 0
               ? { toasts: [...state.toasts, ...eventToasts] }
               : {}),
@@ -469,29 +519,87 @@ export function createSessionStore(
 
         if (message.t === 'error') {
           const state = get();
-          if (state.view === null && state.joining) {
-            if (message.code === 'room_exists' && mode === 'create') {
-              if (createAttempts < MAX_CREATE_RETRIES) {
-                createAttempts += 1;
-                const nextCode = deps.generateCode();
-                targetCode = nextCode;
-                set({ code: nextCode });
-                openSocket(nextCode);
+          if (!state.synced) {
+            if (state.view === null && state.joining) {
+              if (message.code === 'room_exists' && mode === 'create') {
+                if (createAttempts < MAX_CREATE_RETRIES) {
+                  createAttempts += 1;
+                  const nextCode = deps.generateCode();
+                  targetCode = nextCode;
+                  set({ code: nextCode });
+                  openSocket(nextCode);
+                  armJoinTimer();
+                  return;
+                }
+                failJoin(message.code);
+                return;
+              }
+              if (message.code === 'bad_token' && mode === 'token') {
+                void Promise.resolve(deps.clearRecentRoom()).catch(
+                  () => undefined,
+                );
+                mode = 'join';
+                joinToken = null;
+                openSocket(targetCode);
+                armJoinTimer();
                 return;
               }
               failJoin(message.code);
               return;
             }
-            if (message.code === 'bad_token' && mode === 'token') {
-              void Promise.resolve(deps.clearRecentRoom()).catch(
-                () => undefined,
-              );
-              mode = 'join';
-              joinToken = null;
-              openSocket(targetCode);
+            if (state.view !== null) {
+              clearSocket();
+              clearJoinContext();
+              if (message.code === 'bad_token') {
+                void Promise.resolve(deps.clearRecentRoom()).catch(
+                  () => undefined,
+                );
+                set({
+                  terminal: 'removed',
+                  notice: closedReasonCopy('removed'),
+                  view: null,
+                  code: null,
+                  seq: 0,
+                  events: [],
+                  reveal: null,
+                  joining: false,
+                  status: 'closed',
+                  synced: false,
+                });
+                return;
+              }
+              if (message.code === 'room_not_found') {
+                void Promise.resolve(deps.clearRecentRoom()).catch(
+                  () => undefined,
+                );
+                set({
+                  terminal: 'expired',
+                  notice: closedReasonCopy('expired'),
+                  view: null,
+                  code: null,
+                  seq: 0,
+                  events: [],
+                  reveal: null,
+                  joining: false,
+                  status: 'closed',
+                  synced: false,
+                });
+                return;
+              }
+              set({
+                terminal: 'expired',
+                notice: joinErrorCopy(message.code),
+                view: null,
+                code: null,
+                seq: 0,
+                events: [],
+                reveal: null,
+                joining: false,
+                status: 'closed',
+                synced: false,
+              });
               return;
             }
-            failJoin(message.code);
             return;
           }
           if (state.view !== null) {
@@ -515,6 +623,7 @@ export function createSessionStore(
             reveal: null,
             joining: false,
             status: 'closed',
+            synced: false,
             notice: closedReasonCopy(message.reason),
           });
         }
@@ -525,7 +634,11 @@ export function createSessionStore(
         const statusSince = isOpenOrIdle(status)
           ? null
           : (current.statusSince ?? deps.now());
-        set({ status, statusSince });
+        if (status === 'open') {
+          set({ status, statusSince });
+          return;
+        }
+        set({ status, statusSince, synced: false });
       },
     };
   });

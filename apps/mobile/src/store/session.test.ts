@@ -18,6 +18,7 @@ import {
 } from '@/net/RoomSocket';
 import {
   createSessionStore,
+  JOIN_TIMEOUT_MS,
   type SessionStore,
 } from '@/store/session';
 
@@ -88,6 +89,15 @@ interface HarnessOptions {
   now?: () => number;
 }
 
+const openStores: SessionStore[] = [];
+
+afterEach(() => {
+  for (const store of openStores.splice(0)) {
+    store.getState().reset();
+  }
+  jest.useRealTimers();
+});
+
 function createHarness(options: HarnessOptions = {}): Harness {
   const codes = options.codes ?? ['K7M2QX'];
   let codeIndex = 0;
@@ -112,6 +122,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     saveRecentRoom,
     clearRecentRoom,
   });
+  openStores.push(store);
 
   return {
     store,
@@ -259,6 +270,7 @@ describe('session store', () => {
       expect(state.view).toEqual(view);
       expect(state.seq).toBe(1);
       expect(state.status).toBe('open');
+      expect(state.synced).toBe(true);
       expect(state.statusSince).toBeNull();
       expect(state.joining).toBe(false);
       expect(state.terminal).toBeNull();
@@ -410,6 +422,7 @@ describe('session store', () => {
       expect(state.view).toEqual(view);
       expect(state.seq).toBe(1);
       expect(state.status).toBe('open');
+      expect(state.synced).toBe(true);
       expect(state.statusSince).toBeNull();
       expect(state.joining).toBe(false);
       expect(state.code).toBe('K7M2QX');
@@ -552,6 +565,37 @@ describe('session store', () => {
       expect(state.eventKey).toBe(2);
 
       h.store.getState().dismissReveal();
+      expect(h.store.getState().reveal).toBeNull();
+    });
+
+    it('clears reveal when a state frame leaves the playing phase', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+
+      socket.emitMessage({
+        t: 'state',
+        seq: 2,
+        view: basicPlayingView({ code: 'K7M2QX' }),
+        events: [
+          {
+            type: 'challengeResolved',
+            challengerId: 'p1',
+            sourceId: 'p2',
+            guilty: true,
+            drawn: 4,
+            revealedHand: [],
+          },
+        ],
+      });
+      expect(h.store.getState().reveal).not.toBeNull();
+
+      socket.emitMessage({
+        t: 'state',
+        seq: 3,
+        view: basicPlayingView({ phase: 'roundOver', code: 'K7M2QX' }),
+        events: [],
+      });
+
       expect(h.store.getState().reveal).toBeNull();
     });
 
@@ -811,16 +855,236 @@ describe('session store', () => {
       expect(socket.sent).toEqual([]);
 
       socket.open();
+      expect(h.store.getState().synced).toBe(false);
+      expect(runAllCommands).not.toThrow();
+      expect(socket.sent).toEqual([]);
+
+      socket.emitMessage({
+        t: 'joined',
+        token: 'tok1',
+        seq: 1,
+        view: makeView(),
+      });
+      expect(h.store.getState().synced).toBe(true);
       h.store.getState().sync();
       expect(socket.sent).toEqual([{ t: 'sync' }]);
 
       socket.emitStatus('reconnecting');
+      expect(h.store.getState().synced).toBe(false);
       expect(runAllCommands).not.toThrow();
       expect(socket.sent).toEqual([{ t: 'sync' }]);
     });
   });
 
+  describe('reconnect join-handshake errors', () => {
+    it('treats bad_token on reconnect with an existing view as removed', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      socket.emitStatus('reconnecting');
+      socket.emitMessage({
+        t: 'error',
+        code: 'bad_token',
+        message: 'Invalid token',
+      });
+
+      expect(socket.disposed).toBe(1);
+      expect(h.clearRecentRoom).toHaveBeenCalledTimes(1);
+      const state = h.store.getState();
+      expect(state.terminal).toBe('removed');
+      expect(state.notice).toBe(closedReasonCopy('removed'));
+      expect(state.view).toBeNull();
+      expect(state.code).toBeNull();
+      expect(state.seq).toBe(0);
+      expect(state.events).toEqual([]);
+      expect(state.reveal).toBeNull();
+      expect(state.joining).toBe(false);
+      expect(state.status).toBe('closed');
+      expect(state.synced).toBe(false);
+      expect(state.toasts).toEqual([]);
+    });
+
+    it('treats room_not_found on reconnect with an existing view as expired', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      socket.emitStatus('reconnecting');
+      socket.emitMessage({
+        t: 'error',
+        code: 'room_not_found',
+        message: 'No such room',
+      });
+
+      expect(socket.disposed).toBe(1);
+      expect(h.clearRecentRoom).toHaveBeenCalledTimes(1);
+      const state = h.store.getState();
+      expect(state.terminal).toBe('expired');
+      expect(state.notice).toBe('This room has ended');
+      expect(state.view).toBeNull();
+      expect(state.code).toBeNull();
+      expect(state.seq).toBe(0);
+      expect(state.events).toEqual([]);
+      expect(state.reveal).toBeNull();
+      expect(state.joining).toBe(false);
+      expect(state.status).toBe('closed');
+      expect(state.synced).toBe(false);
+    });
+
+    it('treats any other handshake error on reconnect as expired with join copy', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      socket.emitStatus('reconnecting');
+      socket.emitMessage({
+        t: 'error',
+        code: 'room_full',
+        message: 'Room full',
+      });
+
+      expect(socket.disposed).toBe(1);
+      expect(h.clearRecentRoom).not.toHaveBeenCalled();
+      const state = h.store.getState();
+      expect(state.terminal).toBe('expired');
+      expect(state.notice).toBe(joinErrorCopy('room_full'));
+      expect(state.view).toBeNull();
+      expect(state.code).toBeNull();
+      expect(state.status).toBe('closed');
+      expect(state.synced).toBe(false);
+      expect(state.toasts).toEqual([]);
+    });
+  });
+
+  describe('join timeout', () => {
+    it('times out an initial create after 10 seconds and disposes the socket', () => {
+      jest.useFakeTimers();
+      try {
+        const h = createHarness();
+        h.store.getState().createRoom('Aya');
+        const socket = h.lastSocket();
+
+        jest.advanceTimersByTime(JOIN_TIMEOUT_MS - 1);
+        expect(h.store.getState().joining).toBe(true);
+        expect(socket.disposed).toBe(0);
+
+        jest.advanceTimersByTime(1);
+        expect(socket.disposed).toBe(1);
+        const state = h.store.getState();
+        expect(state.notice).toBe('Could not reach the server');
+        expect(state.joining).toBe(false);
+        expect(state.status).toBe('closed');
+        expect(state.synced).toBe(false);
+        expect(state.code).toBeNull();
+        expect(state.view).toBeNull();
+        expect(state.terminal).toBeNull();
+        expect(state.seq).toBe(0);
+        expect(state.events).toEqual([]);
+        expect(state.reveal).toBeNull();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('clears the timeout when joined arrives before the deadline', () => {
+      jest.useFakeTimers();
+      try {
+        const h = createHarness();
+        h.store.getState().createRoom('Aya');
+        const socket = h.lastSocket();
+        socket.open();
+        const view = makeView();
+        socket.emitMessage({ t: 'joined', token: 'tok1', seq: 1, view });
+
+        jest.advanceTimersByTime(JOIN_TIMEOUT_MS + 5_000);
+
+        expect(socket.disposed).toBe(0);
+        expect(h.store.getState().view).toEqual(view);
+        expect(h.store.getState().synced).toBe(true);
+        expect(h.store.getState().notice).toBeNull();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('re-arms the timeout on room_exists retry', () => {
+      jest.useFakeTimers();
+      try {
+        const h = createHarness({ codes: ['AAAAAA', 'BBBBBB'] });
+        h.store.getState().createRoom('Aya');
+        const first = h.lastSocket();
+        jest.advanceTimersByTime(9_000);
+        first.emitMessage({
+          t: 'error',
+          code: 'room_exists',
+          message: 'Room already exists',
+        });
+        const second = h.lastSocket();
+        expect(first.disposed).toBe(1);
+        expect(second).not.toBe(first);
+
+        jest.advanceTimersByTime(9_000);
+        expect(second.disposed).toBe(0);
+        expect(h.store.getState().joining).toBe(true);
+
+        jest.advanceTimersByTime(1_000);
+        expect(second.disposed).toBe(1);
+        expect(h.store.getState().notice).toBe('Could not reach the server');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('clears the timeout on reset', () => {
+      jest.useFakeTimers();
+      try {
+        const h = createHarness();
+        h.store.getState().createRoom('Aya');
+        h.store.getState().reset();
+        jest.advanceTimersByTime(JOIN_TIMEOUT_MS + 1_000);
+        const state = h.store.getState();
+        expect(state.status).toBe('idle');
+        expect(state.notice).toBeNull();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  });
+
   describe('socket status, foreground and reconnect', () => {
+    it('keeps synced false across statuses until joined and on disconnect', () => {
+      const h = createHarness();
+      h.store.getState().joinRoom('K7M2QX', 'Aya');
+      const socket = h.lastSocket();
+      expect(h.store.getState().synced).toBe(false);
+
+      socket.open();
+      expect(h.store.getState().synced).toBe(false);
+      socket.emitStatus('reconnecting');
+      expect(h.store.getState().synced).toBe(false);
+      socket.emitStatus('connecting');
+      expect(h.store.getState().synced).toBe(false);
+      socket.open();
+      expect(h.store.getState().synced).toBe(false);
+      h.store.getState().sync();
+      expect(socket.sent).toEqual([]);
+
+      const view = makeView();
+      socket.emitMessage({ t: 'joined', token: 'tok1', seq: 1, view });
+      expect(h.store.getState().synced).toBe(true);
+      h.store.getState().sync();
+      expect(socket.sent).toEqual([{ t: 'sync' }]);
+
+      socket.emitStatus('reconnecting');
+      expect(h.store.getState().synced).toBe(false);
+      socket.emitStatus('connecting');
+      expect(h.store.getState().synced).toBe(false);
+      socket.open();
+      expect(h.store.getState().synced).toBe(false);
+      h.store.getState().sync();
+      expect(socket.sent).toEqual([{ t: 'sync' }]);
+
+      socket.emitMessage({ t: 'joined', seq: 2, view });
+      expect(h.store.getState().synced).toBe(true);
+      h.store.getState().sync();
+      expect(socket.sent).toEqual([{ t: 'sync' }, { t: 'sync' }]);
+    });
+
     it('tracks statusSince across reconnect sequences', () => {
       const h = createHarness();
       h.setNow(1_000);
