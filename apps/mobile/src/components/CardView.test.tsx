@@ -117,6 +117,28 @@ describe('CardView', () => {
     expect(screen.getByLabelText('Wild Draw Four, selected')).toBeOnTheScreen();
   });
 
+  it('omits the root accessibility props when accessible is false', async () => {
+    await render(
+      <View>
+        <CardView card={red7} testID="plain" accessible={false} />
+        <CardBack testID="plain-back" accessible={false} />
+      </View>,
+    );
+
+    const card = screen.getByTestId('plain');
+    expect(card.props.accessible).toBeUndefined();
+    expect(card.props.accessibilityRole).toBeUndefined();
+    expect(card.props.accessibilityLabel).toBeUndefined();
+
+    const back = screen.getByTestId('plain-back');
+    expect(back.props.accessible).toBeUndefined();
+    expect(back.props.accessibilityRole).toBeUndefined();
+    expect(back.props.accessibilityLabel).toBeUndefined();
+
+    expect(screen.queryByLabelText('Red 7')).toBeNull();
+    expect(screen.queryByLabelText('UNO card back')).toBeNull();
+  });
+
   it('uses a unique halftone pattern id for each card instance', async () => {
     await render(
       <View>

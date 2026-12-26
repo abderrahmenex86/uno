@@ -27,12 +27,14 @@ export interface CardViewProps {
   state?: CardVisualState;
   testID?: string;
   style?: StyleProp<ViewStyle>;
+  accessible?: boolean;
 }
 
 export interface CardBackProps {
   size?: CardSize;
   testID?: string;
   style?: StyleProp<ViewStyle>;
+  accessible?: boolean;
 }
 
 interface FacePalette {
@@ -352,6 +354,7 @@ export const CardView = memo(function CardView({
   state = 'default',
   testID,
   style,
+  accessible = true,
 }: CardViewProps) {
   const { width, height } = cardSizes[size];
   const rawId = useId();
@@ -375,11 +378,17 @@ export const CardView = memo(function CardView({
   const shadow = shadowOffsetForState(state);
   const transformStyle = stateTransform(state);
 
+  const accessibilityProps = accessible
+    ? {
+        accessible: true,
+        accessibilityRole: 'image' as const,
+        accessibilityLabel: cardAccessibilityLabel(card, state),
+      }
+    : {};
+
   return (
     <View
-      accessible
-      accessibilityRole="image"
-      accessibilityLabel={cardAccessibilityLabel(card, state)}
+      {...accessibilityProps}
       testID={testID}
       style={[
         styles.root,
@@ -507,6 +516,7 @@ export const CardBack = memo(function CardBack({
   size = 'hand',
   testID,
   style,
+  accessible = true,
 }: CardBackProps) {
   const { width, height } = cardSizes[size];
   const borderWidth = size === 'mini' ? 1 : 2;
@@ -519,11 +529,17 @@ export const CardBack = memo(function CardBack({
   const fontSize = width * 0.21;
   const shadowOffset = size === 'mini' ? 1 : 2;
 
+  const accessibilityProps = accessible
+    ? {
+        accessible: true,
+        accessibilityRole: 'image' as const,
+        accessibilityLabel: 'UNO card back',
+      }
+    : {};
+
   return (
     <View
-      accessible
-      accessibilityRole="image"
-      accessibilityLabel="UNO card back"
+      {...accessibilityProps}
       testID={testID ?? 'card-back'}
       style={[styles.root, { width, height }, style]}
     >

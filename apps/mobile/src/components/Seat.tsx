@@ -1,0 +1,267 @@
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import type { RoomPlayerInfo } from '@uno/protocol';
+
+import { AvatarDisc } from '@/components/AvatarDisc';
+import { CardBack } from '@/components/CardView';
+import { fonts, fontSizes, palette, radii, shadows } from '@/theme/tokens';
+
+export interface SeatProps {
+  player: RoomPlayerInfo;
+  tintIndex: number;
+  isCurrent: boolean;
+  unoWindowOpen: boolean;
+  canCatchUno: boolean;
+  autoPlayInMs: number | null;
+  disabled?: boolean;
+  onCatchUno(playerId: string): void;
+}
+
+export function Seat({
+  player,
+  tintIndex,
+  isCurrent,
+  unoWindowOpen,
+  canCatchUno,
+  autoPlayInMs,
+  disabled = false,
+  onCatchUno,
+}: SeatProps) {
+  const showCatch = unoWindowOpen && canCatchUno;
+  const showSticker = player.cardCount === 1 && !showCatch;
+  const showCountdown =
+    isCurrent && !player.online && autoPlayInMs !== null;
+  const seconds =
+    autoPlayInMs === null
+      ? 0
+      : Math.max(0, Math.ceil(autoPlayInMs / 1000));
+  const seatLabel = `${player.name}, ${player.cardCount} cards, ${
+    player.online ? 'online' : 'offline'
+  }${player.isHost ? ', host' : ''}${isCurrent ? ', their turn' : ''}`;
+
+  return (
+    <View
+      testID={`seat-${player.id}`}
+      style={[styles.root, !player.online && styles.offline]}
+    >
+      {isCurrent ? (
+        <View
+          pointerEvents="none"
+          testID="seat-highlight"
+          style={styles.highlight}
+        />
+      ) : null}
+
+      <View
+        accessible
+        accessibilityLabel={seatLabel}
+        testID={`seat-info-${player.id}`}
+        style={styles.info}
+      >
+        <AvatarDisc
+          name={player.name}
+          tintIndex={tintIndex}
+          size={44}
+          online={player.online}
+          showPresence
+        />
+        <View style={styles.nameRow}>
+          <Text numberOfLines={1} style={styles.name}>
+            {player.name}
+          </Text>
+          {player.isHost ? (
+            <Text testID="host-star" style={styles.hostStar}>
+              ★
+            </Text>
+          ) : null}
+        </View>
+        <View style={styles.statusRow}>
+          <View style={styles.countPill}>
+            <CardBack
+              size="mini"
+              accessible={false}
+              testID={`seat-card-icon-${player.id}`}
+            />
+            <Text style={styles.countText}>{player.cardCount}</Text>
+          </View>
+          {!player.online ? (
+            <Text style={styles.offlineText}>offline</Text>
+          ) : null}
+        </View>
+        {showCountdown ? (
+          <View testID="auto-play-countdown" style={styles.countdown}>
+            <Text style={styles.countdownText}>
+              auto-play in {seconds}s
+            </Text>
+          </View>
+        ) : null}
+      </View>
+
+      {showSticker ? (
+        <View pointerEvents="none" testID="uno-sticker" style={styles.sticker}>
+          <Text style={styles.stickerText}>UNO!</Text>
+        </View>
+      ) : null}
+
+      {showCatch ? (
+        <View style={styles.catchWrap}>
+          <View
+            pointerEvents="none"
+            style={[
+              styles.catchShadow,
+              {
+                transform: [
+                  { translateX: shadows.button.dx },
+                  { translateY: shadows.button.dy },
+                ],
+              },
+            ]}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Catch UNO, ${player.name}`}
+            accessibilityState={{ disabled }}
+            disabled={disabled}
+            onPress={() => {
+              if (!disabled) {
+                onCatchUno(player.id);
+              }
+            }}
+            style={styles.catchButton}
+          >
+            <Text style={styles.catchText}>Catch UNO!</Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    position: 'relative',
+    alignItems: 'center',
+    minWidth: 96,
+    maxWidth: 132,
+  },
+  offline: {
+    opacity: 0.55,
+  },
+  highlight: {
+    position: 'absolute',
+    top: -4,
+    left: -8,
+    right: -8,
+    bottom: -4,
+    borderRadius: radii.panel,
+    backgroundColor: palette.yellow,
+    transform: [{ rotate: '-2deg' }],
+  },
+  info: {
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    maxWidth: '100%',
+  },
+  name: {
+    fontFamily: fonts.bodyBold,
+    fontSize: fontSizes.body,
+    color: palette.ink,
+    flexShrink: 1,
+  },
+  hostStar: {
+    fontFamily: fonts.bodyBold,
+    fontSize: fontSizes.micro,
+    color: palette.ink,
+  },
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  countPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderWidth: 2,
+    borderColor: palette.ink,
+    borderRadius: radii.pill,
+    backgroundColor: palette.cream,
+  },
+  countText: {
+    fontFamily: fonts.display,
+    fontSize: 15,
+    color: palette.ink,
+  },
+  offlineText: {
+    fontFamily: fonts.body,
+    fontSize: fontSizes.micro,
+    color: palette.inkMuted,
+  },
+  countdown: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderWidth: 2,
+    borderColor: palette.ink,
+    borderRadius: radii.pill,
+    backgroundColor: palette.cream,
+  },
+  countdownText: {
+    fontFamily: fonts.bodySemi,
+    fontSize: fontSizes.micro,
+    color: palette.ink,
+  },
+  sticker: {
+    position: 'absolute',
+    top: -6,
+    right: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderWidth: 2,
+    borderColor: palette.ink,
+    borderRadius: radii.pill,
+    backgroundColor: palette.yellow,
+    transform: [{ rotate: '-6deg' }],
+  },
+  stickerText: {
+    fontFamily: fonts.display,
+    fontSize: 15,
+    color: palette.ink,
+  },
+  catchWrap: {
+    position: 'relative',
+    marginTop: 4,
+  },
+  catchShadow: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: radii.button,
+    backgroundColor: palette.ink,
+  },
+  catchButton: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 2,
+    borderColor: palette.ink,
+    borderRadius: radii.button,
+    backgroundColor: palette.yellow,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  catchText: {
+    fontFamily: fonts.bodyBold,
+    fontSize: 15,
+    color: palette.ink,
+  },
+});
