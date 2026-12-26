@@ -3,11 +3,12 @@ import { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { LobbyScreen } from '@/screens/LobbyScreen';
 import { useSession } from '@/store/session';
 import { PaperBackground } from '@/theme/PaperBackground';
 import { fonts, fontSizes, palette } from '@/theme/tokens';
 
-export default function RoomPlaceholder() {
+export default function RoomPhaseRoute() {
   const { code } = useLocalSearchParams<{ code: string }>();
   const router = useRouter();
   const view = useSession((state) => state.view);
@@ -18,6 +19,10 @@ export default function RoomPlaceholder() {
       router.replace('/');
     }
   }, [view, status, router]);
+
+  if (view !== null && view.phase === 'lobby') {
+    return <LobbyScreen />;
+  }
 
   const roomCode = view?.code ?? code ?? '';
   const display = view === null ? 'Connecting…' : roomCode;
