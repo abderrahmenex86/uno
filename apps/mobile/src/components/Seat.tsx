@@ -1,9 +1,20 @@
+import { useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import type { RoomPlayerInfo } from '@uno/protocol';
 
 import { AvatarDisc } from '@/components/AvatarDisc';
 import { CardBack } from '@/components/CardView';
+import { durations } from '@/theme/motion';
 import { fonts, fontSizes, palette, radii, shadows } from '@/theme/tokens';
+import { useReducedMotion } from '@/theme/useReducedMotion';
 
 export interface SeatProps {
   player: RoomPlayerInfo;
@@ -13,6 +24,7 @@ export interface SeatProps {
   canCatchUno: boolean;
   autoPlayInMs: number | null;
   disabled?: boolean;
+  countPulseKey?: number | null;
   onCatchUno(playerId: string): void;
 }
 
@@ -24,10 +36,79 @@ export function Seat({
   canCatchUno,
   autoPlayInMs,
   disabled = false,
+  countPulseKey = null,
   onCatchUno,
 }: SeatProps) {
+  const reducedMotion = useReducedMotion();
   const showCatch = unoWindowOpen && canCatchUno;
   const showSticker = player.cardCount === 1 && !showCatch;
+
+  const highlightPulse = useSharedValue(1);
+  useEffect(() => {
+    if (!isCurrent || reducedMotion) {
+      cancelAnimation(highlightPulse);
+      highlightPulse.value = 1;
+      return undefined;
+    }
+    highlightPulse.value = withRepeat(
+      withSequence(
+        withTiming(1.03, { duration: durations.normal }),
+        withTiming(1, { duration: durations.normal }),
+      ),
+      -1,
+      true,
+    );
+    return () => {
+      cancelAnimation(highlightPulse);
+    };
+  }, [highlightPulse, isCurrent, reducedMotion]);
+  const highlightStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: '-2deg' }, { scale: highlightPulse.value }],
+  }));
+
+  const stickerScale = useSharedValue(1);
+  useEffect(() => {
+    if (!showSticker || reducedMotion) {
+      cancelAnimation(stickerScale);
+      stickerScale.value = 1;
+      return;
+    }
+    stickerScale.value = 0.8;
+    stickerScale.value = withSequence(
+      withTiming(1.12, { duration: durations.fast }),
+      withTiming(1, { duration: durations.normal }),
+    );
+  }, [reducedMotion, showSticker, stickerScale]);
+  const stickerStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: '-6deg' }, { scale: stickerScale.value }],
+  }));
+
+  const catchShake = useSharedValue(0);
+  useEffect(() => {
+    if (!showCatch || reducedMotion) {
+      cancelAnimation(catchShake);
+      catchShake.value = 0;
+    }
+  }, [catchShake, reducedMotion, showCatch]);
+  const catchStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: catchShake.value }],
+  }));
+
+  const countScale = useSharedValue(1);
+  useEffect(() => {
+    if (countPulseKey === null || reducedMotion) {
+      cancelAnimation(countScale);
+      countScale.value = 1;
+      return;
+    }
+    countScale.value = withSequence(
+      withTiming(1.18, { duration: durations.fast }),
+      withTiming(1, { duration: durations.fast }),
+    );
+  }, [countPulseKey, countScale, reducedMotion]);
+  const countStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: countScale.value }],
+  }));
   const showCountdown =
     isCurrent && !player.online && autoPlayInMs !== null;
   const seconds =
@@ -44,10 +125,10 @@ export function Seat({
       style={[styles.root, !player.online && styles.offline]}
     >
       {isCurrent ? (
-        <View
+        <Animated.View
           pointerEvents="none"
           testID="seat-highlight"
-          style={styles.highlight}
+          style={[styles.highlight, highlightStyle]}
         />
       ) : null}
 
@@ -75,14 +156,14 @@ export function Seat({
           ) : null}
         </View>
         <View style={styles.statusRow}>
-          <View style={styles.countPill}>
+          <Animated.View style={[styles.countPill, countStyle]}>
             <CardBack
               size="mini"
               accessible={false}
               testID={`seat-card-icon-${player.id}`}
             />
             <Text style={styles.countText}>{player.cardCount}</Text>
-          </View>
+          </Animated.View>
           {!player.online ? (
             <Text style={styles.offlineText}>offline</Text>
           ) : null}
@@ -97,13 +178,17 @@ export function Seat({
       </View>
 
       {showSticker ? (
-        <View pointerEvents="none" testID="uno-sticker" style={styles.sticker}>
+        <Animated.View
+          pointerEvents="none"
+          testID="uno-sticker"
+          style={[styles.sticker, stickerStyle]}
+        >
           <Text style={styles.stickerText}>UNO!</Text>
-        </View>
+        </Animated.View>
       ) : null}
 
       {showCatch ? (
-        <View style={styles.catchWrap}>
+        <Animated.View style={[styles.catchWrap, catchStyle]}>
           <View
             pointerEvents="none"
             style={[
@@ -122,15 +207,24 @@ export function Seat({
             accessibilityState={{ disabled }}
             disabled={disabled}
             onPress={() => {
-              if (!disabled) {
-                onCatchUno(player.id);
+              if (disabled) {
+                return;
               }
+              if (!reducedMotion) {
+                catchShake.value = withSequence(
+                  withTiming(-4, { duration: 60 }),
+                  withTiming(4, { duration: 60 }),
+                  withTiming(-2, { duration: 60 }),
+                  withTiming(0, { duration: 60 }),
+                );
+              }
+              onCatchUno(player.id);
             }}
             style={styles.catchButton}
           >
             <Text style={styles.catchText}>Catch UNO!</Text>
           </Pressable>
-        </View>
+        </Animated.View>
       ) : null}
     </View>
   );

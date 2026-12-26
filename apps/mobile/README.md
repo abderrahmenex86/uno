@@ -1,0 +1,244 @@
+# UNO mobile app
+
+Android client for the private UNO table: a portrait Expo app rendered in the
+Paper & Ink / Offset Press visual language, talking to the Cloudflare Worker +
+Durable Object server in `apps/server` over a single WebSocket per room.
+
+All game rules are enforced server-side. The app renders `RoomView` /
+`PlayerGameView`, sends intents (`playCard`, `drawCard`, `callUno`, …), and
+never computes legality, hidden hands, or card draws locally.
+
+## Stack
+
+| Layer | Choice | Pinned version |
+| --- | --- | --- |
+| Runtime | Expo SDK | `expo ~58.1.5` |
+| UI | React / React Native | `react 19.3.0`, `react-native 0.88.2` |
+| Navigation | Expo Router | `expo-router ~58.1.2` |
+| Animation | Reanimated + Worklets | `react-native-reanimated 4.7.1`, `react-native-worklets 0.13.3` |
+| Cards / icons | React Native SVG | `react-native-svg 15.16.0` |
+| State | Zustand | `zustand ^5.1.1` |
+| Persistence | AsyncStorage | `@react-native-async-storage/async-storage 2.2.0` |
+| Native helpers | Expo modules | `expo-haptics ~58.0.8`, `expo-crypto ~58.0.9`, `expo-clipboard ~58.0.4`, `expo-font ~58.0.12`, `expo-splash-screen ~58.0.16`, `expo-constants ~58.0.16`, `expo-linking ~58.0.18`, `expo-status-bar ~58.0.6`, `expo-system-ui ~58.0.7` |
+| Layout | Safe area / screens | `react-native-safe-area-context ~5.11.1`, `react-native-screens ~4.31.0` |
+| Fonts | Archivo Black + Space Grotesk | `@expo-google-fonts/archivo-black ^0.4.1`, `@expo-google-fonts/space-grotesk ^0.4.1` |
+| Tests | Jest + RNTL | `jest-expo ~58.0.18`, `@testing-library/react-native ^14.1.1`, `jest ^30.5.2` |
+| Language | TypeScript strict | `typescript ~6.0.3` |
+
+Android-only, portrait locked, light theme, English copy. No accounts, analytics,
+or client-side rule logic. Haptics and animations honor the system reduce-motion
+setting (`AccessibilityInfo.isReduceMotionEnabled` / `reduceMotionChanged`).
+
+## Environment
+
+The server base URL is read at bundle time from `EXPO_PUBLIC_SERVER_URL`
+(see `src/config.ts`). Copy the example and adjust it:
+
+```sh
+cp apps/mobile/.env.example apps/mobile/.env
+```
+
+```dotenv
+# apps/mobile/.env
+EXPO_PUBLIC_SERVER_URL=http://localhost:8787
+```
+
+- **Unset/empty** falls back to `http://localhost:8787`.
+- `http://` becomes `ws://`, `https://` becomes `wss://`; a trailing slash is
+  stripped.
+- `EXPO_PUBLIC_*` values are inlined by Metro at bundle/start time — restart
+  Metro with a cleared cache (`pnpm --filter @uno/mobile exec expo start -c`)
+  after changing `.env`.
+- For a production/APK build, point it at the deployed Worker URL
+  (`https://uno-server.<your-subdomain>.workers.dev`) **before** building.
+
+## Local development
+
+1. Install dependencies from the repo root (Node 22+, pnpm):
+
+   ```sh
+   pnpm install
+   ```
+
+2. Start the dev Worker (wrangler dev, default port 8787):
+
+   ```sh
+   pnpm --filter @uno/server dev
+   ```
+
+   Check `http://localhost:8787/health` returns `{ "ok": true }`.
+
+3. Pick how your Android device/emulator reaches that port:
+
+   - **USB device + `adb reverse`** (recommended; no LAN/firewall changes):
+     ```sh
+     adb reverse tcp:8787 tcp:8787
+     # If Metro can't connect over USB, also forward its port:
+     adb reverse tcp:8081 tcp:8081
+     ```
+     Set `EXPO_PUBLIC_SERVER_URL=http://localhost:8787`.
+     Re-run `adb reverse` after reconnecting USB or restarting adb.
+   - **Physical device over LAN**: find your computer's LAN IP (`ip addr` /
+     `hostname -I`) and set
+     `EXPO_PUBLIC_SERVER_URL=http://<laptop-ip>:8787`; make sure port 8787 is
+     reachable (wrangler binds `0.0.0.0` by default; allow it through the
+     firewall if needed) and the phone is on the same network.
+   - **Android emulator**: use `EXPO_PUBLIC_SERVER_URL=http://10.0.2.2:8787`
+     (`10.0.2.2` is the host loopback from inside the emulator).
+
+4. Start Metro / Expo:
+
+   ```sh
+   pnpm --filter @uno/mobile start
+   # or launch on a connected device/emulator directly:
+   pnpm --filter @uno/mobile android
+   ```
+
+   Scan the QR code with Expo Go (SDK 58) or press `a` in the Expo CLI. If using
+   Expo Go over USB, remember the `adb reverse tcp:8081 tcp:8081` forward.
+
+## Tests, typecheck, and export
+
+Run from the repo root:
+
+```sh
+# Mobile only
+pnpm --filter @uno/mobile test
+pnpm --filter @uno/mobile typecheck
+
+# Whole workspace (engine, protocol, server, mobile)
+pnpm -r test
+pnpm -r typecheck
+```
+
+Jest setup (`jest.config.js` / `jest.setup.ts`): `jest-expo` preset, the
+Reanimated Jest resolver + `react-native-reanimated/mock`, AsyncStorage mock,
+and `@/` → `src/` mapping. Reanimated animations are no-ops in tests; tests
+assert behavior, labels, and state rather than animation internals.
+
+Production JS bundle smoke test (writes outside the repo, exercises the Android
+bundle/asset pipeline):
+
+```sh
+pnpm --filter @uno/mobile exec expo export --platform android --output-dir /tmp/uno-mobile-export
+```
+
+## App assets
+
+`assets/icon.png` (RGB, 1024×1024), `assets/adaptive-icon.png` (RGBA, 1024×1024,
+transparent with the artwork inside the adaptive safe zone; paper background is
+set in `app.json` to `#F5EFE2`), and `assets/splash-icon.png` (RGBA, 1024×1024,
+transparent; splash plugin uses `#F5EFE2`). They are generated deterministically
+from PIL + the bundled Archivo Black TTF with no runtime dependency:
+
+```sh
+python3 apps/mobile/scripts/generate_assets.py
+```
+
+The script verifies sizes and color modes after writing the PNGs; re-run it after
+changing the Paper & Ink tokens.
+
+## Deploy the server
+
+From `apps/server` (Cloudflare account login required once via `wrangler login`):
+
+```sh
+cd apps/server
+pnpm exec wrangler deploy
+```
+
+No secrets or bindings beyond the Durable Object are needed. Verify
+`GET https://uno-server.<subdomain>.workers.dev/health` returns `{ "ok": true }`.
+Then set `EXPO_PUBLIC_SERVER_URL` in `apps/mobile/.env` to that `https://` URL
+(and keep it set for any APK build) and restart Metro.
+
+## Android preview APK
+
+Cloud build with EAS (requires an Expo account login once):
+
+```sh
+cd apps/mobile
+pnpm exec eas login
+pnpm exec eas build -p android --profile preview
+```
+
+`eas.json`'s `preview` profile builds an installable APK with
+`distribution: "internal"`. Make sure `EXPO_PUBLIC_SERVER_URL` in
+`apps/mobile/.env` points at the deployed production Worker before building;
+EAS uploads the project (including the `.env`) and inlines the URL into the
+bundle. When the build finishes, download the APK from the EAS link and
+side-load it (`adb install -r <file>.apk`).
+
+Local build notes (no cloud build):
+
+- `pnpm --filter @uno/mobile exec expo run:android` builds and installs a debug
+  dev build locally (needs Android SDK, platform tools, and a Java/JDK matching
+  the Expo SDK 58 requirement).
+- `pnpm --filter @uno/mobile exec expo prebuild --platform android` followed by
+  `./android/gradlew assembleRelease` (or `assembleDebug`) produces a local APK;
+  `android/` is generated and not checked in.
+- `pnpm --filter @uno/mobile exec eas build -p android --profile preview --local`
+  runs the EAS build pipeline on your machine (needs Docker or a configured
+  Android SDK/JDK).
+
+## Manual playtest checklist (two devices)
+
+The automated suites cover the engine, protocol, server, and client logic, but
+the following must still be run on real Android hardware/emulators (this is the
+final manual acceptance gate from the design):
+
+1. **Create / join by code:** host creates a room; second device joins with the
+   6-character code + display name; both see each other online with host tag.
+2. **Full official round:** play a complete round to `roundOver`/`matchOver`
+   with default rules on; verify prompts, playable emphasis, draw/pass, result
+   scores, and rematch.
+3. **Each toggle set:** host changes and verifies +2 stacking, +4 stacking,
+   +4 on +2, +2 on +4, 7-0, jump-in, draw-until-playable, challenge off, call
+   UNO off, and First to 500 across rounds. Non-host sees rules read-only.
+4. **Wild / 7 / +4 / challenge / UNO flows:** color picker sheet, 7-0 swap target
+   sheet (and forced 2-player swap), +4 accept/challenge with reveal modal for
+   the challenger, UNO arm/late call/catch-window close, and all copy.
+5. **Disconnect → auto-play → reconnect:** enable airplane mode on the current
+   player's phone; verify offline presence, "auto-play in Ns" countdown, and
+   auto-play after the grace period; disable airplane mode and verify state
+   resyncs with the seat/hand intact.
+6. **Background / foreground:** background the app, bring it back after a pause;
+   verify heartbeat stops/resumes and `sync` restores current state.
+7. **Host transfer:** host leaves (or stays offline past 30 s) while another
+   player is online; host role moves to the next online seat; host-only controls
+   update on both devices.
+8. **Room expiry / closed:** close the room from the host menu and verify the
+   other device shows "This room has ended" and returns Home; verify room
+   expiry message after the 24 h inactivity expiry (can be shortened in local
+   dev/testing).
+9. **TalkBack pass:** navigate Home, Lobby, Game table, sheets, and result
+   modals with TalkBack; verify card labels ("Red 7, playable"), seat labels,
+   prompt live region, modal focus trapping, and dismiss controls.
+10. **fontScale 1.3:** set system font size to 1.3× and check Home, Lobby, Game
+    table, sheets, and result modals for clipped/overlapping text.
+11. **360 dp phone + large phone:** verify layout on a small (~360 dp width)
+    device and a large phone; check seat arc, hand scrolling/overlap, draw pile,
+    and sheets remain usable one-handed.
+
+## Troubleshooting
+
+- **Expo Go SDK 58:** this project targets Expo SDK 58. Install the matching
+  Expo Go from the Play Store/Expo CLI; an older/newer Expo Go shows an SDK
+  mismatch error. If Expo Go on the device is a different SDK, use a dev build
+  (`expo run:android` or the EAS preview APK) instead.
+- **`Room not found` (`room_not_found`) on join/create:** the WebSocket to
+  `EXPO_PUBLIC_SERVER_URL` did not reach the dev Worker (or the code really does
+  not exist). Check that `pnpm --filter @uno/server dev` is running, that
+  `EXPO_PUBLIC_SERVER_URL` is correct for the device path (USB → `localhost` +
+  `adb reverse tcp:8787 tcp:8787`; emulator → `10.0.2.2`; LAN → laptop IP), and
+  that you restarted Metro after editing `.env` (`expo start -c`). Also confirm
+  `curl http://<url>/health` works from your machine.
+- **App stuck on splash:** bundled fonts failed to load or the bundle errored.
+  Check Metro logs; `app/_layout.tsx` hides the splash and logs the error even if
+  font loading fails. Clear the Metro cache (`expo start -c`) and reinstall if
+  a dev build is stale.
+- **Metro can't connect over USB:** run `adb reverse tcp:8081 tcp:8081`.
+- **Haptics/animations do nothing:** check Android system settings — reduce
+  motion disables all app animations and haptics by design.
+- **`Invalid token` / rejoin falls back to join:** expected when a room was
+  closed/expired or the host removed the seat; enter the code to join again.

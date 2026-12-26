@@ -1,13 +1,17 @@
 import { Modal, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeInDown, SlideInDown } from 'react-native-reanimated';
 
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
 import type { ResultRow, ResultSummary } from '@/game/results';
+import { durations } from '@/theme/motion';
 import { fonts, fontSizes, palette, radii } from '@/theme/tokens';
+import { useReducedMotion } from '@/theme/useReducedMotion';
 
 export interface MatchResultSheetProps {
   summary: ResultSummary;
   isHost: boolean;
+  disabled?: boolean;
   onRematch(): void;
   onBackToLobby(): void;
 }
@@ -22,16 +26,18 @@ function scoreForRow(row: ResultRow, summary: ResultSummary): number {
 export function MatchResultSheet({
   summary,
   isHost,
+  disabled = false,
   onRematch,
   onBackToLobby,
 }: MatchResultSheetProps) {
+  const reducedMotion = useReducedMotion();
   const headline = summary.isSingleRound
     ? `${summary.winnerName} wins!`
     : `${summary.winnerName} wins the match!`;
 
   return (
     <Modal
-      animationType="slide"
+      animationType="none"
       onRequestClose={() => {}}
       transparent
       visible
@@ -41,7 +47,12 @@ export function MatchResultSheet({
         testID="sheet-backdrop"
         style={styles.backdrop}
       >
-        <View style={styles.sheetWrap}>
+        <Animated.View
+          entering={
+            reducedMotion ? undefined : SlideInDown.duration(durations.normal)
+          }
+          style={styles.sheetWrap}
+        >
           <PaperPanel style={styles.sheet}>
             <View style={styles.body}>
               <Text accessibilityRole="header" style={styles.headline}>
@@ -49,9 +60,16 @@ export function MatchResultSheet({
               </Text>
 
               <View style={styles.table}>
-                {summary.rows.map((row) => (
-                  <View
+                {summary.rows.map((row, index) => (
+                  <Animated.View
                     key={row.playerId}
+                    entering={
+                      reducedMotion
+                        ? undefined
+                        : FadeInDown.delay(index * 60).duration(
+                            durations.normal,
+                          )
+                    }
                     testID={`match-row-${row.playerId}`}
                     style={[styles.row, row.isWinner && styles.winnerRow]}
                   >
@@ -59,23 +77,28 @@ export function MatchResultSheet({
                     <Text style={styles.score}>
                       {scoreForRow(row, summary)} pts
                     </Text>
-                  </View>
+                  </Animated.View>
                 ))}
               </View>
 
               <View style={styles.actions}>
-                <InkButton label="Rematch" onPress={onRematch} />
+                <InkButton
+                  label="Rematch"
+                  onPress={onRematch}
+                  disabled={disabled}
+                />
                 {isHost ? (
                   <InkButton
                     label="Back to lobby"
                     onPress={onBackToLobby}
                     variant="secondary"
+                    disabled={disabled}
                   />
                 ) : null}
               </View>
             </View>
           </PaperPanel>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );

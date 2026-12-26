@@ -1,9 +1,18 @@
+import { useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  FadeIn,
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import type { Card, Color } from '@uno/protocol';
 
 import { CardBack, CardView } from '@/components/CardView';
 import { ReverseGlyph } from '@/components/icons';
 import { COLOR_NAMES } from '@/game/cards';
+import { durations } from '@/theme/motion';
 import {
   cardSizes,
   fonts,
@@ -12,6 +21,7 @@ import {
   radii,
   suitColors,
 } from '@/theme/tokens';
+import { useReducedMotion } from '@/theme/useReducedMotion';
 
 export interface TableCenterProps {
   topCard: Card | null;
@@ -34,11 +44,64 @@ export function TableCenter({
   disabled = false,
   onDraw,
 }: TableCenterProps) {
+  const reducedMotion = useReducedMotion();
   const drawEnabled = canDraw && !disabled;
   const colorName =
     activeColor === null ? 'No color yet' : COLOR_NAMES[activeColor];
   const directionLabel =
     direction === 1 ? 'Direction clockwise' : 'Direction counter-clockwise';
+  const topCardId = topCard === null ? null : topCard.id;
+
+  const settle = useSharedValue(1);
+  useEffect(() => {
+    if (reducedMotion || topCardId === null) {
+      cancelAnimation(settle);
+      settle.value = 1;
+      return undefined;
+    }
+    settle.value = 0;
+    settle.value = withTiming(1, { duration: durations.normal });
+    return undefined;
+  }, [reducedMotion, settle, topCardId]);
+  const settleStyle = useAnimatedStyle(() => ({
+    transform: [
+      { rotate: `${-8 + settle.value * 8}deg` },
+      { scale: 0.94 + settle.value * 0.06 },
+    ],
+  }));
+
+  const directionTurn = useSharedValue(direction === 1 ? 180 : 0);
+  useEffect(() => {
+    const target = direction === 1 ? 180 : 0;
+    if (reducedMotion) {
+      cancelAnimation(directionTurn);
+      directionTurn.value = target;
+      return undefined;
+    }
+    directionTurn.value = withTiming(target, { duration: durations.normal });
+    return undefined;
+  }, [direction, directionTurn, reducedMotion]);
+  const directionStyle = useAnimatedStyle(() => ({
+    transform: [{ perspective: 400 }, { rotateY: `${directionTurn.value}deg` }],
+  }));
+
+  const drawPress = useSharedValue(0);
+  const drawPressStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: drawPress.value }],
+  }));
+  const handleDrawPressIn = () => {
+    if (reducedMotion) {
+      return;
+    }
+    drawPress.value = withTiming(3, { duration: durations.fast });
+  };
+  const handleDrawPressOut = () => {
+    if (reducedMotion) {
+      drawPress.value = 0;
+      return;
+    }
+    drawPress.value = withTiming(0, { duration: durations.fast });
+  };
 
   return (
     <View testID="table-center" style={styles.root}>
@@ -53,33 +116,37 @@ export function TableCenter({
               onDraw();
             }
           }}
+          onPressIn={handleDrawPressIn}
+          onPressOut={handleDrawPressOut}
           style={[
             styles.drawButton,
             drawEnabled && styles.drawLifted,
             !drawEnabled && styles.disabled,
           ]}
         >
-          <View style={styles.drawStack}>
-            <CardBack
-              size="discard"
-              accessible={false}
-              testID="draw-pile-back-2"
-              style={[styles.backLayer, styles.backLayerFar]}
-            />
-            <CardBack
-              size="discard"
-              accessible={false}
-              testID="draw-pile-back-1"
-              style={[styles.backLayer, styles.backLayerNear]}
-            />
-            <CardBack
-              size="discard"
-              accessible={false}
-              testID="draw-pile-back-0"
-              style={styles.backLayerFront}
-            />
-          </View>
-          {drawEnabled ? <Text style={styles.drawLabel}>Draw</Text> : null}
+          <Animated.View style={[styles.drawContent, drawPressStyle]}>
+            <View style={styles.drawStack}>
+              <CardBack
+                size="discard"
+                accessible={false}
+                testID="draw-pile-back-2"
+                style={[styles.backLayer, styles.backLayerFar]}
+              />
+              <CardBack
+                size="discard"
+                accessible={false}
+                testID="draw-pile-back-1"
+                style={[styles.backLayer, styles.backLayerNear]}
+              />
+              <CardBack
+                size="discard"
+                accessible={false}
+                testID="draw-pile-back-0"
+                style={styles.backLayerFront}
+              />
+            </View>
+            {drawEnabled ? <Text style={styles.drawLabel}>Draw</Text> : null}
+          </Animated.View>
         </Pressable>
         <Text style={styles.countText}>{drawPileCount} cards</Text>
       </View>
@@ -91,13 +158,9 @@ export function TableCenter({
         testID="direction-indicator"
         style={styles.direction}
       >
-        <View
-          style={{
-            transform: [{ scaleX: direction === 1 ? -1 : 1 }],
-          }}
-        >
+        <Animated.View style={directionStyle}>
           <ReverseGlyph color={palette.ink} size={28} />
-        </View>
+        </Animated.View>
       </View>
 
       <View style={styles.column}>
@@ -108,10 +171,16 @@ export function TableCenter({
           {topCard === null ? (
             <View testID="discard-placeholder" style={styles.placeholder} />
           ) : (
-            <>
+            <Animated.View
+              key={topCard.id}
+              entering={
+                reducedMotion ? undefined : FadeIn.duration(durations.normal)
+              }
+              style={settleStyle}
+            >
               <View pointerEvents="none" style={styles.stackEdge} />
               <CardView card={topCard} size="discard" />
-            </>
+            </Animated.View>
           )}
         </View>
         <View testID="active-color-chip" style={styles.colorChip}>
@@ -145,9 +214,11 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   drawButton: {
+    padding: 2,
+  },
+  drawContent: {
     alignItems: 'center',
     gap: 6,
-    padding: 2,
   },
   drawLifted: {
     transform: [{ translateY: -6 }],

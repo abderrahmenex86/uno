@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -7,6 +7,13 @@ import {
   View,
   type LayoutChangeEvent,
 } from 'react-native';
+import Animated, {
+  LinearTransition,
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import type { Card } from '@uno/protocol';
 
 import { CardView } from '@/components/CardView';
@@ -15,7 +22,9 @@ import {
   cardAccessibilityLabel,
   type CardVisualState,
 } from '@/game/cards';
+import { durations } from '@/theme/motion';
 import { cardSizes, fonts, palette, radii } from '@/theme/tokens';
+import { useReducedMotion } from '@/theme/useReducedMotion';
 
 export interface HandProps {
   hand: Card[];
@@ -31,6 +40,100 @@ export interface HandProps {
 const FALLBACK_WIDTH = 360;
 const MIN_STEP_CAP = 72;
 const CARD_WIDTH = cardSizes.hand.width;
+// Leaves room for the selected card ring and drawn "+" marker at both ends.
+const EDGE_PADDING = 12;
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+interface HandCardProps {
+  card: Card;
+  isPlayable: boolean;
+  isSelected: boolean;
+  isDrawn: boolean;
+  disabled: boolean;
+  index: number;
+  step: number;
+  reducedMotion: boolean;
+  onTapCard(cardId: string): void;
+}
+
+function HandCard({
+  card,
+  isPlayable,
+  isSelected,
+  isDrawn,
+  disabled,
+  index,
+  step,
+  reducedMotion,
+  onTapCard,
+}: HandCardProps) {
+  const effectiveState: CardVisualState = isSelected
+    ? 'selected'
+    : isPlayable
+      ? 'playable'
+      : 'dim';
+  const cardDisabled = disabled || !isPlayable;
+  const marginLeft = index === 0 ? 0 : step - CARD_WIDTH;
+  const zIndex = isSelected ? 100 : isDrawn ? 50 : index + 1;
+
+  const selectProgress = useSharedValue(isSelected ? 0 : 1);
+  useEffect(() => {
+    if (!isSelected || reducedMotion) {
+      cancelAnimation(selectProgress);
+      selectProgress.value = 1;
+      return undefined;
+    }
+    selectProgress.value = 0;
+    selectProgress.value = withTiming(1, { duration: durations.fast });
+    return undefined;
+  }, [isSelected, reducedMotion, selectProgress]);
+  const liftStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: (1 - selectProgress.value) * 12 },
+      { scale: 0.97 + selectProgress.value * 0.03 },
+    ],
+  }));
+
+  return (
+    <AnimatedPressable
+      testID={`hand-card-${card.id}`}
+      accessibilityRole="button"
+      accessibilityLabel={cardAccessibilityLabel(card, effectiveState)}
+      accessibilityState={{
+        selected: isSelected,
+        disabled: cardDisabled,
+      }}
+      disabled={cardDisabled}
+      hitSlop={8}
+      layout={reducedMotion ? undefined : LinearTransition.duration(durations.fast)}
+      onPress={() => {
+        if (!cardDisabled) {
+          onTapCard(card.id);
+        }
+      }}
+      style={[styles.cardSlot, { marginLeft, zIndex }]}
+    >
+      <Animated.View style={isSelected ? liftStyle : undefined}>
+        <CardView
+          card={card}
+          size="hand"
+          state={effectiveState}
+          accessible={false}
+        />
+      </Animated.View>
+      {isDrawn ? (
+        <View
+          pointerEvents="none"
+          testID="drawn-marker"
+          style={styles.drawnMarker}
+        >
+          <Text style={styles.drawnMarkerText}>+</Text>
+        </View>
+      ) : null}
+    </AnimatedPressable>
+  );
+}
 
 export function Hand({
   hand,
@@ -42,6 +145,7 @@ export function Hand({
   onTapCard,
   onPassTurn,
 }: HandProps) {
+  const reducedMotion = useReducedMotion();
   const [layoutWidth, setLayoutWidth] = useState(FALLBACK_WIDTH);
 
   const handleLayout = (event: LayoutChangeEvent) => {
@@ -68,64 +172,20 @@ export function Hand({
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.row}
         >
-          {hand.map((card, index) => {
-            const isPlayable = playableIds.includes(card.id);
-            const isSelected = selectedCardId === card.id;
-            const effectiveState: CardVisualState = isSelected
-              ? 'selected'
-              : isPlayable
-                ? 'playable'
-                : 'dim';
-            const cardDisabled = disabled || !isPlayable;
-            const isDrawn = drawnCardId === card.id;
-            const marginLeft = index === 0 ? 0 : step - CARD_WIDTH;
-
-            return (
-              <Pressable
-                key={card.id}
-                testID={`hand-card-${card.id}`}
-                accessibilityRole="button"
-                accessibilityLabel={cardAccessibilityLabel(
-                  card,
-                  effectiveState,
-                )}
-                accessibilityState={{
-                  selected: isSelected,
-                  disabled: cardDisabled,
-                }}
-                disabled={cardDisabled}
-                hitSlop={8}
-                onPress={() => {
-                  if (!cardDisabled) {
-                    onTapCard(card.id);
-                  }
-                }}
-                style={[
-                  styles.cardSlot,
-                  {
-                    marginLeft,
-                    zIndex: isSelected ? 100 : index + 1,
-                  },
-                ]}
-              >
-                <CardView
-                  card={card}
-                  size="hand"
-                  state={effectiveState}
-                  accessible={false}
-                />
-                {isDrawn ? (
-                  <View
-                    pointerEvents="none"
-                    testID="drawn-marker"
-                    style={styles.drawnMarker}
-                  >
-                    <Text style={styles.drawnMarkerText}>+</Text>
-                  </View>
-                ) : null}
-              </Pressable>
-            );
-          })}
+          {hand.map((card, index) => (
+            <HandCard
+              key={card.id}
+              card={card}
+              isPlayable={playableIds.includes(card.id)}
+              isSelected={selectedCardId === card.id}
+              isDrawn={drawnCardId === card.id}
+              disabled={disabled}
+              index={index}
+              step={step}
+              reducedMotion={reducedMotion}
+              onTapCard={onTapCard}
+            />
+          ))}
         </ScrollView>
       </View>
       {canPass ? (
@@ -153,6 +213,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     paddingTop: 28,
     paddingBottom: 6,
+    paddingHorizontal: EDGE_PADDING,
   },
   cardSlot: {
     width: cardSizes.hand.width,

@@ -5,11 +5,13 @@ import {
   Text,
   View,
 } from 'react-native';
+import Animated, { SlideInDown } from 'react-native-reanimated';
 import type { Color } from '@uno/protocol';
 
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
 import { COLOR_NAMES } from '@/game/cards';
+import { durations } from '@/theme/motion';
 import {
   fonts,
   palette,
@@ -17,6 +19,7 @@ import {
   shadows,
   suitColors,
 } from '@/theme/tokens';
+import { useReducedMotion } from '@/theme/useReducedMotion';
 
 export interface ColorPickerSheetProps {
   visible: boolean;
@@ -31,13 +34,14 @@ export function ColorPickerSheet({
   onPick,
   onDismiss,
 }: ColorPickerSheetProps) {
+  const reducedMotion = useReducedMotion();
   if (!visible) {
     return null;
   }
 
   return (
     <Modal
-      animationType="slide"
+      animationType="none"
       onRequestClose={onDismiss}
       transparent
       visible={visible}
@@ -49,7 +53,12 @@ export function ColorPickerSheet({
           testID="sheet-backdrop"
           style={StyleSheet.absoluteFill}
         />
-        <View style={styles.sheetWrap}>
+        <Animated.View
+          entering={
+            reducedMotion ? undefined : SlideInDown.duration(durations.normal)
+          }
+          style={styles.sheetWrap}
+        >
           <PaperPanel style={styles.sheet}>
             <View style={styles.body}>
               <Text accessibilityRole="header" style={styles.title}>
@@ -97,7 +106,7 @@ export function ColorPickerSheet({
               />
             </View>
           </PaperPanel>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );

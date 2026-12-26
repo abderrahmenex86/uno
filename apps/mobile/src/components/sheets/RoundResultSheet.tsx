@@ -1,15 +1,19 @@
 import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeInDown, SlideInDown } from 'react-native-reanimated';
 import { cardPoints } from '@uno/engine';
 
 import { CardView } from '@/components/CardView';
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
 import type { ResultSummary } from '@/game/results';
+import { durations } from '@/theme/motion';
 import { fonts, fontSizes, palette, radii } from '@/theme/tokens';
+import { useReducedMotion } from '@/theme/useReducedMotion';
 
 export interface RoundResultSheetProps {
   summary: ResultSummary;
   isHost: boolean;
+  disabled?: boolean;
   onNextRound(): void;
   onBackToLobby(): void;
 }
@@ -17,12 +21,14 @@ export interface RoundResultSheetProps {
 export function RoundResultSheet({
   summary,
   isHost,
+  disabled = false,
   onNextRound,
   onBackToLobby,
 }: RoundResultSheetProps) {
+  const reducedMotion = useReducedMotion();
   return (
     <Modal
-      animationType="slide"
+      animationType="none"
       onRequestClose={() => {}}
       transparent
       visible
@@ -32,7 +38,12 @@ export function RoundResultSheet({
         testID="sheet-backdrop"
         style={styles.backdrop}
       >
-        <View style={styles.sheetWrap}>
+        <Animated.View
+          entering={
+            reducedMotion ? undefined : SlideInDown.duration(durations.normal)
+          }
+          style={styles.sheetWrap}
+        >
           <PaperPanel style={styles.sheet}>
             <View style={styles.body}>
               <Text accessibilityRole="header" style={styles.headline}>
@@ -45,9 +56,16 @@ export function RoundResultSheet({
                 showsVerticalScrollIndicator={false}
                 style={styles.rowsScroll}
               >
-                {summary.rows.map((row) => (
-                  <View
+                {summary.rows.map((row, index) => (
+                  <Animated.View
                     key={row.playerId}
+                    entering={
+                      reducedMotion
+                        ? undefined
+                        : FadeInDown.delay(index * 60).duration(
+                            durations.normal,
+                          )
+                    }
                     testID={`result-row-${row.playerId}`}
                     style={[styles.row, row.isWinner && styles.winnerRow]}
                   >
@@ -73,23 +91,28 @@ export function RoundResultSheet({
                     <Text style={styles.rowHandPoints}>
                       {row.handPoints} pts
                     </Text>
-                  </View>
+                  </Animated.View>
                 ))}
               </ScrollView>
 
               <View style={styles.actions}>
-                <InkButton label="Next round" onPress={onNextRound} />
+                <InkButton
+                  label="Next round"
+                  onPress={onNextRound}
+                  disabled={disabled}
+                />
                 {isHost ? (
                   <InkButton
                     label="Back to lobby"
                     onPress={onBackToLobby}
                     variant="secondary"
+                    disabled={disabled}
                   />
                 ) : null}
               </View>
             </View>
           </PaperPanel>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );

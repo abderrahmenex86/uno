@@ -1,17 +1,26 @@
 import * as Clipboard from 'expo-clipboard';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BackHandler,
   Pressable,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
   type ViewStyle,
 } from 'react-native';
+import Animated, {
+  FadeIn,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { RoomPlayerInfo } from '@uno/protocol';
 import { useStore } from 'zustand';
 
+import { CardBack } from '@/components/CardView';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Hand } from '@/components/Hand';
 import { PaperPanel } from '@/components/PaperPanel';
@@ -43,10 +52,20 @@ import {
   type HandEvent,
   type HandUiState,
 } from '@/game/handInteraction';
+import { haptic } from '@/game/haptics';
 import { summarizeResult } from '@/game/results';
 import { useSession, type SessionStore } from '@/store/session';
+import { durations } from '@/theme/motion';
 import { PaperBackground } from '@/theme/PaperBackground';
-import { fonts, fontSizes, palette, radii, shadows } from '@/theme/tokens';
+import {
+  cardSizes,
+  fonts,
+  fontSizes,
+  palette,
+  radii,
+  shadows,
+} from '@/theme/tokens';
+import { useReducedMotion } from '@/theme/useReducedMotion';
 
 export interface GameScreenProps {
   store?: SessionStore;
@@ -77,13 +96,107 @@ const SEAT_SLOT_STYLES: Record<SeatPosition, ViewStyle> = {
   },
 };
 
+interface CardFlightInfo {
+  id: number;
+  playerId: string;
+  count: number;
+}
+
+function flightTargetForSeat(
+  position: SeatPosition | null,
+  width: number,
+  height: number,
+): { x: number; y: number } {
+  const { width: miniWidth, height: miniHeight } = cardSizes.mini;
+  let centerX = width / 2;
+  let centerY = height - 190;
+  if (position === 'topCenter') {
+    centerX = width / 2;
+    centerY = 120;
+  } else if (position === 'topLeft') {
+    centerX = 72;
+    centerY = 112;
+  } else if (position === 'topRight') {
+    centerX = width - 72;
+    centerY = 112;
+  } else if (position === 'left') {
+    centerX = 64;
+    centerY = 292;
+  } else if (position === 'right') {
+    centerX = width - 64;
+    centerY = 292;
+  }
+  return { x: centerX - miniWidth / 2, y: centerY - miniHeight / 2 };
+}
+
+function CardFlight({
+  flight,
+  seatPosition,
+  reducedMotion,
+  onDone,
+}: {
+  flight: CardFlightInfo;
+  seatPosition: SeatPosition | null;
+  reducedMotion: boolean;
+  onDone(id: number): void;
+}) {
+  const { width, height } = useWindowDimensions();
+  const progress = useSharedValue(0);
+  const { id } = flight;
+
+  useEffect(() => {
+    progress.value = 0;
+    if (reducedMotion) {
+      onDone(id);
+      return;
+    }
+    progress.value = withTiming(1, { duration: durations.slow }, (finished) => {
+      if (finished === true) {
+        runOnJS(onDone)(id);
+      }
+    });
+  }, [id, onDone, progress, reducedMotion]);
+
+  const startX = width * 0.3 - cardSizes.mini.width / 2;
+  const startY = height * 0.48 - cardSizes.mini.height / 2;
+  const target = flightTargetForSeat(seatPosition, width, height);
+
+  const style = useAnimatedStyle(() => {
+    const p = progress.value;
+    const x = startX + (target.x - startX) * p;
+    const y =
+      startY + (target.y - startY) * p - Math.sin(Math.PI * p) * 26;
+    return {
+      transform: [
+        { translateX: x },
+        { translateY: y },
+        { rotate: `${-14 + p * 28}deg` },
+        { scale: 1 - p * 0.25 },
+      ],
+      opacity: p < 0.1 ? p * 10 : p > 0.85 ? (1 - p) * 6.67 : 1,
+    };
+  });
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      testID="card-flight"
+      style={[styles.flight, style]}
+    >
+      <CardBack size="mini" accessible={false} />
+    </Animated.View>
+  );
+}
+
 export function GameScreen({ store = useSession }: GameScreenProps) {
   const view = useStore(store, (state) => state.view);
   const status = useStore(store, (state) => state.status);
   const statusSince = useStore(store, (state) => state.statusSince);
   const eventKey = useStore(store, (state) => state.eventKey);
+  const events = useStore(store, (state) => state.events);
   const reveal = useStore(store, (state) => state.reveal);
   const terminal = useStore(store, (state) => state.terminal);
+  const reducedMotion = useReducedMotion();
 
   const [handUi, setHandUi] = useState<HandUiState>(initialHandUi);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -93,6 +206,11 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
     null,
   );
   const [now, setNow] = useState(() => Date.now());
+  const [flight, setFlight] = useState<CardFlightInfo | null>(null);
+  const flightIdRef = useRef(0);
+  const flightEventKeyRef = useRef(0);
+  const warningEventKeyRef = useRef(0);
+  const celebratedWinRef = useRef(false);
 
   const connected = status === 'open';
   const phase = view?.phase ?? null;
@@ -115,7 +233,7 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
   }, [active]);
 
   useEffect(() => {
-    if (connected || statusSince === null) {
+    if (connected || statusSince === null || terminal !== null) {
       return undefined;
     }
     setNow(Date.now());
@@ -125,7 +243,85 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
     return () => {
       clearInterval(interval);
     };
-  }, [connected, statusSince]);
+  }, [connected, statusSince, terminal]);
+
+  useEffect(() => {
+    if (view === null || view.phase !== 'matchOver') {
+      celebratedWinRef.current = false;
+      return;
+    }
+    const matchWinnerId = view.game?.roundResult?.matchWinnerId ?? null;
+    if (matchWinnerId !== view.you.id || celebratedWinRef.current) {
+      return;
+    }
+    celebratedWinRef.current = true;
+    if (connected && !reducedMotion) {
+      void haptic('win', reducedMotion);
+    }
+  }, [connected, reducedMotion, view]);
+
+  useEffect(() => {
+    if (view === null || eventKey === warningEventKeyRef.current) {
+      return;
+    }
+    warningEventKeyRef.current = eventKey;
+    if (!connected || reducedMotion || terminal !== null) {
+      return;
+    }
+    const viewerId = view.you.id;
+    const shouldWarn = events.some((event) => {
+      if (event.type === 'unoCaught') {
+        return event.targetId === viewerId;
+      }
+      if (event.type === 'challengeResolved') {
+        if (event.challengerId === viewerId && !event.guilty) {
+          return true;
+        }
+        if (event.sourceId === viewerId && event.guilty) {
+          return true;
+        }
+      }
+      return false;
+    });
+    if (shouldWarn) {
+      void haptic('warning', reducedMotion);
+    }
+  }, [connected, eventKey, events, reducedMotion, terminal, view]);
+
+  useEffect(() => {
+    if (view === null || eventKey === flightEventKeyRef.current) {
+      return;
+    }
+    flightEventKeyRef.current = eventKey;
+    if (reducedMotion) {
+      setFlight(null);
+      return;
+    }
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const event = events[index];
+      if (event === undefined) {
+        continue;
+      }
+      if (
+        (event.type === 'cardsDrawn' || event.type === 'penaltyAccepted') &&
+        event.count > 0
+      ) {
+        flightIdRef.current += 1;
+        setFlight({
+          id: flightIdRef.current,
+          playerId: event.playerId,
+          count: event.count,
+        });
+        return;
+      }
+    }
+  }, [eventKey, events, reducedMotion, view]);
+
+  const handleFlightDone = useCallback((id: number) => {
+    setFlight((current) =>
+      current !== null && current.id === id ? null : current,
+    );
+  }, []);
 
   useEffect(() => {
     setHandUi((current) => {
@@ -201,7 +397,16 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
     }
     const transition = nextHandUi(handUi, event, handContext);
     setHandUi(transition.state);
+    if (
+      event.type === 'tapCard' &&
+      transition.command === null &&
+      transition.state.selectedCardId !== null &&
+      transition.state.selectedCardId !== handUi.selectedCardId
+    ) {
+      void haptic('select', reducedMotion);
+    }
     if (transition.command !== null) {
+      void haptic('play', reducedMotion);
       const command = transition.command;
       store.getState().sendAction({
         type: 'playCard',
@@ -223,6 +428,7 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
 
   const handleDraw = () => {
     if (connected) {
+      void haptic('draw', reducedMotion);
       store.getState().sendAction({ type: 'drawCard' });
     }
   };
@@ -350,6 +556,11 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
                 canCatchUno={game?.you.canCatchUno ?? false}
                 autoPlayInMs={view.autoPlayInMs}
                 disabled={!connected}
+                countPulseKey={
+                  flight !== null && flight.playerId === slot.player.id
+                    ? flight.id
+                    : null
+                }
                 onCatchUno={handleCatchUno}
               />
             </View>
@@ -428,6 +639,7 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
           setConfirmClose(true);
         }}
         onDismiss={() => setMenuOpen(false)}
+        disabled={!connected}
       />
 
       <ColorPickerSheet
@@ -455,6 +667,7 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
         <RoundResultSheet
           summary={summary}
           isHost={view.you.isHost}
+          disabled={!connected}
           onNextRound={() => store.getState().startNextRound()}
           onBackToLobby={() => store.getState().backToLobby()}
         />
@@ -464,6 +677,7 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
         <MatchResultSheet
           summary={summary}
           isHost={view.you.isHost}
+          disabled={!connected}
           onRematch={() => store.getState().rematch()}
           onBackToLobby={() => store.getState().backToLobby()}
         />
@@ -501,8 +715,24 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
         visible={pendingRemove !== null}
       />
 
+      {flight !== null ? (
+        <CardFlight
+          flight={flight}
+          seatPosition={
+            seatSlots.find((slot) => slot.player.id === flight.playerId)
+              ?.position ?? null
+          }
+          reducedMotion={reducedMotion}
+          onDone={handleFlightDone}
+        />
+      ) : null}
+
       {!connected && shouldShowReconnectScrim(elapsed) ? (
-        <View testID="reconnect-scrim" style={styles.scrim}>
+        <Animated.View
+          testID="reconnect-scrim"
+          entering={reducedMotion ? undefined : FadeIn.duration(durations.normal)}
+          style={styles.scrim}
+        >
           <PaperPanel style={styles.scrimPanel}>
             <View style={styles.scrimBody}>
               <Text accessibilityLiveRegion="polite" style={styles.scrimText}>
@@ -510,7 +740,7 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
               </Text>
             </View>
           </PaperPanel>
-        </View>
+        </Animated.View>
       ) : null}
     </PaperBackground>
   );
@@ -605,5 +835,11 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.body,
     color: palette.ink,
     textAlign: 'center',
+  },
+  flight: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    zIndex: 50,
   },
 });

@@ -1,11 +1,14 @@
 import { Modal, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 
 import { CardView } from '@/components/CardView';
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
 import { cardLabel } from '@/game/cards';
 import type { ChallengeReveal } from '@/store/session';
+import { durations } from '@/theme/motion';
 import { fonts, fontSizes, palette, radii } from '@/theme/tokens';
+import { useReducedMotion } from '@/theme/useReducedMotion';
 
 export interface ChallengeRevealModalProps {
   reveal: ChallengeReveal | null;
@@ -18,6 +21,7 @@ export function ChallengeRevealModal({
   sourceName,
   onClose,
 }: ChallengeRevealModalProps) {
+  const reducedMotion = useReducedMotion();
   if (reveal === null) {
     return null;
   }
@@ -28,13 +32,16 @@ export function ChallengeRevealModal({
 
   return (
     <Modal
-      animationType="fade"
+      animationType="none"
       onRequestClose={() => {}}
       transparent
       visible
     >
       <View accessibilityViewIsModal style={styles.backdrop}>
-        <View style={styles.panelWrap}>
+        <Animated.View
+          entering={reducedMotion ? undefined : FadeIn.duration(durations.normal)}
+          style={styles.panelWrap}
+        >
           <PaperPanel style={styles.panel}>
             <View style={styles.body}>
               <Text accessibilityRole="header" style={styles.title}>
@@ -42,17 +49,24 @@ export function ChallengeRevealModal({
               </Text>
               <Text style={styles.verdict}>{verdict}</Text>
               <View style={styles.cards}>
-                {reveal.revealedHand.map((card) => {
+                {reveal.revealedHand.map((card, index) => {
                   const highlighted =
                     reveal.guilty &&
                     card.kind !== 'wild' &&
                     card.kind !== 'wild4';
                   return (
-                    <View
+                    <Animated.View
                       key={card.id}
                       accessible
                       accessibilityRole="image"
                       accessibilityLabel={cardLabel(card)}
+                      entering={
+                        reducedMotion
+                          ? undefined
+                          : FadeInDown.delay(index * 60).duration(
+                              durations.normal,
+                            )
+                      }
                       testID={`reveal-card-${card.id}`}
                       style={[
                         styles.cardWrap,
@@ -60,14 +74,14 @@ export function ChallengeRevealModal({
                       ]}
                     >
                       <CardView card={card} size="hand" accessible={false} />
-                    </View>
+                    </Animated.View>
                   );
                 })}
               </View>
               <InkButton label="Continue" onPress={onClose} />
             </View>
           </PaperPanel>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -112,7 +126,7 @@ const styles = StyleSheet.create({
     padding: 3,
     borderRadius: radii.card + 2,
     borderWidth: 3,
-    borderColor: 'transparent',
+    borderColor: palette.cream,
   },
   cardHighlight: {
     borderColor: palette.yellow,

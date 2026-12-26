@@ -5,10 +5,13 @@ import {
   Text,
   View,
 } from 'react-native';
+import Animated, { SlideInDown } from 'react-native-reanimated';
 
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
+import { durations } from '@/theme/motion';
 import { fonts, palette, radii, shadows } from '@/theme/tokens';
+import { useReducedMotion } from '@/theme/useReducedMotion';
 
 export interface SwapTarget {
   id: string;
@@ -29,13 +32,14 @@ export function SwapTargetSheet({
   onPick,
   onDismiss,
 }: SwapTargetSheetProps) {
+  const reducedMotion = useReducedMotion();
   if (!visible) {
     return null;
   }
 
   return (
     <Modal
-      animationType="slide"
+      animationType="none"
       onRequestClose={onDismiss}
       transparent
       visible={visible}
@@ -47,7 +51,12 @@ export function SwapTargetSheet({
           testID="sheet-backdrop"
           style={StyleSheet.absoluteFill}
         />
-        <View style={styles.sheetWrap}>
+        <Animated.View
+          entering={
+            reducedMotion ? undefined : SlideInDown.duration(durations.normal)
+          }
+          style={styles.sheetWrap}
+        >
           <PaperPanel style={styles.sheet}>
             <View style={styles.body}>
               <Text accessibilityRole="header" style={styles.title}>
@@ -89,7 +98,7 @@ export function SwapTargetSheet({
               />
             </View>
           </PaperPanel>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );

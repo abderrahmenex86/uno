@@ -6,10 +6,13 @@ import {
   Text,
   View,
 } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
+import { durations } from '@/theme/motion';
 import { fonts, fontSizes, palette, radii, shadows } from '@/theme/tokens';
+import { useReducedMotion } from '@/theme/useReducedMotion';
 
 export interface ConfirmDialogProps {
   visible: boolean;
@@ -32,6 +35,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const reducedMotion = useReducedMotion();
   const [confirmPressed, setConfirmPressed] = useState(false);
 
   if (!visible) {
@@ -43,13 +47,17 @@ export function ConfirmDialog({
 
   return (
     <Modal
-      animationType="fade"
+      animationType="none"
       onRequestClose={onCancel}
       transparent
       visible={visible}
     >
       <View style={styles.backdrop}>
-        <View accessibilityViewIsModal style={styles.dialogWrap}>
+        <Animated.View
+          accessibilityViewIsModal
+          entering={reducedMotion ? undefined : FadeIn.duration(durations.normal)}
+          style={styles.dialogWrap}
+        >
           <PaperPanel style={styles.panel}>
             <View style={styles.body}>
               <Text accessibilityRole="header" style={styles.title}>
@@ -107,7 +115,7 @@ export function ConfirmDialog({
               </View>
             </View>
           </PaperPanel>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );

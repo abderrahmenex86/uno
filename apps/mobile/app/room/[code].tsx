@@ -42,7 +42,9 @@ export default function RoomRoute() {
             style={styles.safeArea}
           >
             <View style={styles.center}>
-              <Text style={styles.joining}>Joining room…</Text>
+              <Text accessibilityLiveRegion="polite" style={styles.joining}>
+                Joining room…
+              </Text>
             </View>
           </SafeAreaView>
         </PaperBackground>

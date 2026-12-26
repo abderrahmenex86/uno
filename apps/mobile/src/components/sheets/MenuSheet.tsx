@@ -6,11 +6,13 @@ import {
   Text,
   View,
 } from 'react-native';
+import Animated, { SlideInDown } from 'react-native-reanimated';
 import type { RoomPhase, RoomView } from '@uno/protocol';
 
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
 import { rulesInPlay } from '@/game/rules';
+import { durations } from '@/theme/motion';
 import {
   fonts,
   fontSizes,
@@ -18,6 +20,7 @@ import {
   radii,
   shadows,
 } from '@/theme/tokens';
+import { useReducedMotion } from '@/theme/useReducedMotion';
 
 export interface MenuSheetProps {
   visible: boolean;
@@ -28,6 +31,7 @@ export interface MenuSheetProps {
   onLeave(): void;
   onCloseRoom(): void;
   onDismiss(): void;
+  disabled?: boolean;
 }
 
 const REMOVABLE_PHASES: readonly RoomPhase[] = [
@@ -45,7 +49,9 @@ export function MenuSheet({
   onLeave,
   onCloseRoom,
   onDismiss,
+  disabled = false,
 }: MenuSheetProps) {
+  const reducedMotion = useReducedMotion();
   if (!visible) {
     return null;
   }
@@ -62,7 +68,7 @@ export function MenuSheet({
 
   return (
     <Modal
-      animationType="slide"
+      animationType="none"
       onRequestClose={onDismiss}
       transparent
       visible={visible}
@@ -74,7 +80,12 @@ export function MenuSheet({
           testID="sheet-backdrop"
           style={StyleSheet.absoluteFill}
         />
-        <View style={styles.sheetWrap}>
+        <Animated.View
+          entering={
+            reducedMotion ? undefined : SlideInDown.duration(durations.normal)
+          }
+          style={styles.sheetWrap}
+        >
           <PaperPanel style={styles.sheet}>
             <ScrollView
               contentContainerStyle={styles.body}
@@ -133,6 +144,7 @@ export function MenuSheet({
                         label={`Remove ${player.name}`}
                         onPress={() => onRemovePlayer(player.id)}
                         variant="secondary"
+                        disabled={disabled}
                       />
                     ))}
                   </View>
@@ -145,24 +157,27 @@ export function MenuSheet({
                     label="Back to lobby"
                     onPress={onBackToLobby}
                     variant="secondary"
+                    disabled={disabled}
                   />
                 ) : null}
                 <InkButton
                   label="Leave room"
                   onPress={onLeave}
                   variant="secondary"
+                  disabled={disabled}
                 />
                 {view.you.isHost ? (
                   <InkButton
                     label="Close room"
                     onPress={onCloseRoom}
                     variant="secondary"
+                    disabled={disabled}
                   />
                 ) : null}
               </View>
             </ScrollView>
           </PaperPanel>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
