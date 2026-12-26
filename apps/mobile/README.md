@@ -60,7 +60,8 @@ EXPO_PUBLIC_SERVER_URL=http://localhost:8787
    pnpm install
    ```
 
-2. Start the dev Worker (wrangler dev, default port 8787):
+2. Start the dev Worker (wrangler dev, default port 8787; Wrangler listens on
+   `localhost` by default):
 
    ```sh
    pnpm --filter @uno/server dev
@@ -78,11 +79,13 @@ EXPO_PUBLIC_SERVER_URL=http://localhost:8787
      ```
      Set `EXPO_PUBLIC_SERVER_URL=http://localhost:8787`.
      Re-run `adb reverse` after reconnecting USB or restarting adb.
-   - **Physical device over LAN**: find your computer's LAN IP (`ip addr` /
-     `hostname -I`) and set
-     `EXPO_PUBLIC_SERVER_URL=http://<laptop-ip>:8787`; make sure port 8787 is
-     reachable (wrangler binds `0.0.0.0` by default; allow it through the
-     firewall if needed) and the phone is on the same network.
+   - **Physical device over LAN**: Wrangler listens on `localhost` by default,
+     so first start the dev Worker bound to all interfaces:
+     `cd apps/server && pnpm exec wrangler dev --ip 0.0.0.0` (or from the repo
+     root: `pnpm --filter @uno/server dev -- --ip 0.0.0.0`). Then find your
+     computer's LAN IP (`ip addr` / `hostname -I`), set
+     `EXPO_PUBLIC_SERVER_URL=http://<laptop-ip>:8787`, allow port 8787 through
+     the firewall if needed, and keep the phone on the same network.
    - **Android emulator**: use `EXPO_PUBLIC_SERVER_URL=http://10.0.2.2:8787`
      (`10.0.2.2` is the host loopback from inside the emulator).
 
@@ -135,8 +138,10 @@ from PIL + the bundled Archivo Black TTF with no runtime dependency:
 python3 apps/mobile/scripts/generate_assets.py
 ```
 
-The script verifies sizes and color modes after writing the PNGs; re-run it after
-changing the Paper & Ink tokens.
+The script verifies sizes and color modes after writing the PNGs. Its palette
+constants (`PAPER`, `INK`, `YELLOW`, `DOT_ALPHA`, `GRID`) mirror the Paper & Ink
+tokens but are hardcoded in `generate_assets.py` — if `src/theme/tokens.ts`
+changes, update those constants in the script too before re-running it.
 
 ## Deploy the server
 
@@ -154,32 +159,70 @@ Then set `EXPO_PUBLIC_SERVER_URL` in `apps/mobile/.env` to that `https://` URL
 
 ## Android preview APK
 
-Cloud build with EAS (requires an Expo account login once):
+Cloud build with EAS (requires an Expo account login once; `eas-cli` is not a
+project dependency, so run it via `pnpm dlx` — or install it globally and use
+`eas` directly):
 
 ```sh
 cd apps/mobile
-pnpm exec eas login
-pnpm exec eas build -p android --profile preview
+pnpm dlx eas-cli login
+pnpm dlx eas-cli build -p android --profile preview
 ```
 
 `eas.json`'s `preview` profile builds an installable APK with
-`distribution: "internal"`. Make sure `EXPO_PUBLIC_SERVER_URL` in
-`apps/mobile/.env` points at the deployed production Worker before building;
-EAS uploads the project (including the `.env`) and inlines the URL into the
-bundle. When the build finishes, download the APK from the EAS link and
-side-load it (`adb install -r <file>.apk`).
+`distribution: "internal"`. Note that `apps/mobile/.env` is matched by
+`.gitignore` (`.env`), and EAS respects `.gitignore`, so `.env` is **not**
+uploaded to the cloud builder — relying on it would bake in the
+`http://localhost:8787` fallback. Set the deployed Worker URL on the build
+profile instead, for example in `apps/mobile/eas.json`:
+
+```json
+{
+  "cli": {
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "preview": {
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_SERVER_URL": "https://uno-server.<subdomain>.workers.dev"
+      },
+      "android": {
+        "buildType": "apk"
+      }
+    },
+    "production": {
+      "env": {
+        "EXPO_PUBLIC_SERVER_URL": "https://uno-server.<subdomain>.workers.dev"
+      },
+      "android": {
+        "buildType": "app-bundle"
+      }
+    }
+  }
+}
+```
+
+Alternatively define `EXPO_PUBLIC_SERVER_URL` as an EAS environment variable
+(Expo dashboard or `eas env:create`) for the build profile. Replace the
+placeholder with your deployed Worker URL before building. When the build
+finishes, download the APK from the EAS link and side-load it
+(`adb install -r <file>.apk`).
 
 Local build notes (no cloud build):
 
 - `pnpm --filter @uno/mobile exec expo run:android` builds and installs a debug
   dev build locally (needs Android SDK, platform tools, and a Java/JDK matching
   the Expo SDK 58 requirement).
-- `pnpm --filter @uno/mobile exec expo prebuild --platform android` followed by
-  `./android/gradlew assembleRelease` (or `assembleDebug`) produces a local APK;
-  `android/` is generated and not checked in.
-- `pnpm --filter @uno/mobile exec eas build -p android --profile preview --local`
-  runs the EAS build pipeline on your machine (needs Docker or a configured
-  Android SDK/JDK).
+- `pnpm --filter @uno/mobile exec expo prebuild --platform android` (from the
+  repo root) generates `apps/mobile/android/`; then run
+  `apps/mobile/android/gradlew assembleRelease` (or `cd apps/mobile &&
+  ./android/gradlew assembleDebug`) to produce a local APK. `android/` is
+  generated and not checked in.
+- `pnpm dlx eas-cli build -p android --profile preview --local` runs the EAS
+  build pipeline on your machine (needs Docker or a configured Android
+  SDK/JDK). Local builds run in this checkout, so `apps/mobile/.env` is read
+  directly — or use the `eas.json` `env` above.
 
 ## Manual playtest checklist (two devices)
 
@@ -230,9 +273,10 @@ final manual acceptance gate from the design):
   `EXPO_PUBLIC_SERVER_URL` did not reach the dev Worker (or the code really does
   not exist). Check that `pnpm --filter @uno/server dev` is running, that
   `EXPO_PUBLIC_SERVER_URL` is correct for the device path (USB → `localhost` +
-  `adb reverse tcp:8787 tcp:8787`; emulator → `10.0.2.2`; LAN → laptop IP), and
-  that you restarted Metro after editing `.env` (`expo start -c`). Also confirm
-  `curl http://<url>/health` works from your machine.
+  `adb reverse tcp:8787 tcp:8787`; emulator → `10.0.2.2`; LAN → laptop IP with
+  Wrangler started using `--ip 0.0.0.0`, since it binds `localhost` by default),
+  and that you restarted Metro after editing `.env` (`expo start -c`). Also
+  confirm `curl http://<url>/health` works from your machine.
 - **App stuck on splash:** bundled fonts failed to load or the bundle errored.
   Check Metro logs; `app/_layout.tsx` hides the splash and logs the error even if
   font loading fails. Clear the Metro cache (`expo start -c`) and reinstall if
