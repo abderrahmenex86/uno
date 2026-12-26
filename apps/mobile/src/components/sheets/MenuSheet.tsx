@@ -1,0 +1,260 @@
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import type { RoomPhase, RoomView } from '@uno/protocol';
+
+import { InkButton } from '@/components/InkButton';
+import { PaperPanel } from '@/components/PaperPanel';
+import { rulesInPlay } from '@/game/rules';
+import {
+  fonts,
+  fontSizes,
+  palette,
+  radii,
+  shadows,
+} from '@/theme/tokens';
+
+export interface MenuSheetProps {
+  visible: boolean;
+  view: RoomView;
+  onCopyCode(): void;
+  onRemovePlayer(playerId: string): void;
+  onBackToLobby(): void;
+  onLeave(): void;
+  onCloseRoom(): void;
+  onDismiss(): void;
+}
+
+const REMOVABLE_PHASES: readonly RoomPhase[] = [
+  'playing',
+  'roundOver',
+  'matchOver',
+];
+
+export function MenuSheet({
+  visible,
+  view,
+  onCopyCode,
+  onRemovePlayer,
+  onBackToLobby,
+  onLeave,
+  onCloseRoom,
+  onDismiss,
+}: MenuSheetProps) {
+  if (!visible) {
+    return null;
+  }
+
+  const rules = rulesInPlay(view.settings);
+  const showRemoveRows =
+    view.you.isHost && REMOVABLE_PHASES.includes(view.phase);
+  const offlinePlayers = view.players.filter(
+    (player) => !player.online && player.id !== view.you.id,
+  );
+  const showBackToLobby =
+    view.you.isHost &&
+    (view.phase === 'roundOver' || view.phase === 'matchOver');
+
+  return (
+    <Modal
+      animationType="slide"
+      onRequestClose={onDismiss}
+      transparent
+      visible={visible}
+    >
+      <View accessibilityViewIsModal style={styles.backdrop}>
+        <Pressable
+          accessible={false}
+          onPress={onDismiss}
+          testID="sheet-backdrop"
+          style={StyleSheet.absoluteFill}
+        />
+        <View style={styles.sheetWrap}>
+          <PaperPanel style={styles.sheet}>
+            <ScrollView
+              contentContainerStyle={styles.body}
+              showsVerticalScrollIndicator={false}
+              style={styles.scroll}
+            >
+              <Text accessibilityRole="header" style={styles.title}>
+                Menu
+              </Text>
+
+              <View style={styles.codeSection}>
+                <Text style={styles.codeLabel}>Room code</Text>
+                <View style={styles.codeWrap}>
+                  <View
+                    pointerEvents="none"
+                    style={[
+                      styles.codeShadow,
+                      {
+                        transform: [
+                          { translateX: shadows.button.dx },
+                          { translateY: shadows.button.dy },
+                        ],
+                      },
+                    ]}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Copy room code ${view.code}`}
+                    onPress={onCopyCode}
+                    style={styles.codeButton}
+                  >
+                    <Text style={styles.codeText}>{view.code}</Text>
+                    <Text style={styles.codeHint}>Tap to copy</Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle}>Rules in play</Text>
+                <View style={styles.rulesList}>
+                  {rules.map((rule) => (
+                    <Text key={rule} style={styles.ruleLine}>
+                      {rule}
+                    </Text>
+                  ))}
+                </View>
+              </View>
+
+              {showRemoveRows && offlinePlayers.length > 0 ? (
+                <View style={styles.section}>
+                  <Text style={styles.sectionTitle}>Offline players</Text>
+                  <View style={styles.actionList}>
+                    {offlinePlayers.map((player) => (
+                      <InkButton
+                        key={player.id}
+                        label={`Remove ${player.name}`}
+                        onPress={() => onRemovePlayer(player.id)}
+                        variant="secondary"
+                      />
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+
+              <View style={styles.actionList}>
+                {showBackToLobby ? (
+                  <InkButton
+                    label="Back to lobby"
+                    onPress={onBackToLobby}
+                    variant="secondary"
+                  />
+                ) : null}
+                <InkButton
+                  label="Leave room"
+                  onPress={onLeave}
+                  variant="secondary"
+                />
+                {view.you.isHost ? (
+                  <InkButton
+                    label="Close room"
+                    onPress={onCloseRoom}
+                    variant="secondary"
+                  />
+                ) : null}
+              </View>
+            </ScrollView>
+          </PaperPanel>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    padding: 12,
+    backgroundColor: palette.inkMuted,
+  },
+  sheetWrap: {
+    width: '100%',
+    maxWidth: 420,
+    alignSelf: 'center',
+  },
+  sheet: {
+    width: '100%',
+  },
+  scroll: {
+    maxHeight: 600,
+  },
+  body: {
+    padding: 16,
+    gap: 14,
+  },
+  title: {
+    fontFamily: fonts.display,
+    fontSize: 22,
+    color: palette.ink,
+  },
+  codeSection: {
+    gap: 6,
+  },
+  codeLabel: {
+    fontFamily: fonts.bodySemi,
+    fontSize: fontSizes.secondary,
+    color: palette.inkMuted,
+  },
+  codeWrap: {
+    position: 'relative',
+  },
+  codeShadow: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: radii.button,
+    backgroundColor: palette.ink,
+  },
+  codeButton: {
+    minHeight: 52,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderWidth: 2,
+    borderColor: palette.ink,
+    borderRadius: radii.button,
+    backgroundColor: palette.cream,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  codeText: {
+    fontFamily: fonts.display,
+    fontSize: 26,
+    letterSpacing: 2,
+    color: palette.ink,
+  },
+  codeHint: {
+    fontFamily: fonts.body,
+    fontSize: fontSizes.micro,
+    color: palette.inkMuted,
+  },
+  section: {
+    gap: 8,
+  },
+  sectionTitle: {
+    fontFamily: fonts.bodyBold,
+    fontSize: fontSizes.body,
+    color: palette.ink,
+  },
+  rulesList: {
+    gap: 4,
+  },
+  ruleLine: {
+    fontFamily: fonts.body,
+    fontSize: fontSizes.body,
+    color: palette.ink,
+  },
+  actionList: {
+    gap: 10,
+  },
+});

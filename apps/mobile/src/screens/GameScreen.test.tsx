@@ -1,0 +1,787 @@
+import * as Clipboard from 'expo-clipboard';
+import type { ReactNode } from 'react';
+import { BackHandler } from 'react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import type {
+  Card,
+  ClientMessage,
+  PlayerGameView,
+  PublicEvent,
+  RoomPlayerInfo,
+  RoomView,
+  ServerMessage,
+} from '@uno/protocol';
+
+import type { RoomSocketLike, RoomSocketOptions } from '@/net/RoomSocket';
+import { GameScreen } from '@/screens/GameScreen';
+import { OFFICIAL_RULES } from '@/game/rules';
+import { createSessionStore, type SessionStore } from '@/store/session';
+
+jest.mock('expo-clipboard', () => ({
+  setStringAsync: jest.fn().mockResolvedValue(true),
+}));
+
+const INITIAL_METRICS = {
+  frame: { x: 0, y: 0, width: 360, height: 800 },
+  insets: { top: 24, left: 0, right: 0, bottom: 16 },
+};
+
+function SafeAreaWrapper({ children }: { children: ReactNode }) {
+  return (
+    <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
+      {children}
+    </SafeAreaProvider>
+  );
+}
+
+const red5: Card = { id: 'red5', kind: 'number', color: 'red', value: 5 };
+const wild: Card = { id: 'wild', kind: 'wild', color: null, value: null };
+const blueSkip: Card = {
+  id: 'blueSkip',
+  kind: 'skip',
+  color: 'blue',
+  value: null,
+};
+const red2: Card = { id: 'red2', kind: 'number', color: 'red', value: 2 };
+
+function makePlayer(
+  id: string,
+  name: string,
+  overrides: Partial<RoomPlayerInfo> = {},
+): RoomPlayerInfo {
+  return {
+    id,
+    name,
+    isHost: false,
+    online: true,
+    cardCount: 0,
+    score: 0,
+    ...overrides,
+  };
+}
+
+type YouView = PlayerGameView['you'];
+
+function makeYou(overrides: Partial<YouView> = {}): YouView {
+  return {
+    id: 'p1',
+    hand: [red5, wild, blueSkip],
+    playableCardIds: ['red5', 'wild'],
+    stackableCardIds: [],
+    canDraw: true,
+    canPass: false,
+    canArmUno: false,
+    canCallUnoNow: false,
+    canCatchUno: false,
+    canAcceptPenalty: false,
+    canChallenge: false,
+    drawnCardId: null,
+    ...overrides,
+  };
+}
+
+function makeGame(
+  overrides: Partial<PlayerGameView> = {},
+): PlayerGameView {
+  return {
+    phase: 'playing',
+    round: 1,
+    dealerId: 'p1',
+    currentPlayerId: 'p1',
+    direction: 1,
+    activeColor: 'red',
+    topCard: red5,
+    drawPileCount: 80,
+    discardCount: 1,
+    players: [
+      { id: 'p1', name: 'A', cardCount: 3, score: 0 },
+      { id: 'p2', name: 'Aya', cardCount: 4, score: 0 },
+    ],
+    you: makeYou(),
+    pending: null,
+    unoWindow: null,
+    jumpInOpen: false,
+    roundResult: null,
+    ...overrides,
+  };
+}
+
+interface ViewOverrides extends Partial<RoomView> {
+  gameOverride?: Partial<PlayerGameView>;
+}
+
+function makeView({
+  gameOverride,
+  players,
+  ...overrides
+}: ViewOverrides = {}): RoomView {
+  const playerList = players ?? [
+    makePlayer('p1', 'A', { isHost: true, cardCount: 3 }),
+    makePlayer('p2', 'Aya', { cardCount: 4 }),
+  ];
+  const youId = overrides.you?.id ?? 'p1';
+  const youPlayer =
+    playerList.find((player) => player.id === youId) ?? playerList[0];
+  const host = playerList.find((player) => player.isHost) ?? playerList[0];
+  if (youPlayer === undefined || host === undefined) {
+    throw new Error('makeView requires at least one player');
+  }
+  const game =
+    overrides.game === undefined
+      ? makeGame(gameOverride)
+      : overrides.game;
+  return {
+    code: 'K7M2QX',
+    phase: 'playing',
+    hostId: host.id,
+    settings: { ...OFFICIAL_RULES },
+    players: playerList.map((player) => ({ ...player })),
+    you: {
+      id: youPlayer.id,
+      name: youPlayer.name,
+      isHost: youPlayer.isHost,
+    },
+    game,
+    autoPlayInMs: null,
+    ...overrides,
+  };
+}
+
+class FakeSocket implements RoomSocketLike {
+  readonly options: RoomSocketOptions;
+  readonly sent: ClientMessage[] = [];
+  disposed = 0;
+  closed = 0;
+  connectCalls = 0;
+
+  constructor(options: RoomSocketOptions) {
+    this.options = options;
+  }
+
+  connect(): void {
+    this.connectCalls += 1;
+  }
+
+  send(message: ClientMessage): boolean {
+    this.sent.push(message);
+    return true;
+  }
+
+  close(): void {
+    this.closed += 1;
+  }
+
+  dispose(): void {
+    this.disposed += 1;
+    this.closed += 1;
+  }
+
+  setForeground(_foreground: boolean): void {}
+
+  emitMessage(message: ServerMessage): void {
+    this.options.onMessage(message);
+  }
+
+  emitStatus(status: 'open' | 'connecting' | 'reconnecting' | 'closed'): void {
+    this.options.onStatus(status);
+  }
+
+  open(): void {
+    this.options.onStatus('open');
+  }
+}
+
+interface Harness {
+  store: SessionStore;
+  socket: FakeSocket;
+  seq(): number;
+}
+
+function createConnectedStore(view: RoomView): Harness {
+  const sockets: FakeSocket[] = [];
+  let seq = 1;
+  const store = createSessionStore({
+    createSocket: (options) => {
+      const socket = new FakeSocket(options);
+      sockets.push(socket);
+      return socket;
+    },
+    generateCode: () => view.code,
+    now: () => Date.now(),
+    saveRecentRoom: jest.fn(),
+    clearRecentRoom: jest.fn(),
+  });
+  store.getState().createRoom(view.you.name);
+  const socket = sockets[sockets.length - 1];
+  if (socket === undefined) {
+    throw new Error('Expected a socket to be created');
+  }
+  socket.open();
+  socket.emitMessage({ t: 'joined', token: 'tok-1', seq, view });
+  return {
+    store,
+    socket,
+    seq: () => {
+      seq += 1;
+      return seq;
+    },
+  };
+}
+
+async function renderGame(view: RoomView) {
+  const harness = createConnectedStore(view);
+  const result = await render(<GameScreen store={harness.store} />, {
+    wrapper: SafeAreaWrapper,
+  });
+  return { ...harness, ...result };
+}
+
+async function deliverState(
+  harness: Pick<Harness, 'socket' | 'seq'>,
+  view: RoomView,
+  events: PublicEvent[] = [],
+) {
+  const seq = harness.seq();
+  await act(async () => {
+    harness.socket.emitMessage({ t: 'state', seq, view, events });
+  });
+}
+
+function promptLabel(): string | undefined {
+  return screen.getByTestId('prompt-bar').props.accessibilityLabel as
+    | string
+    | undefined;
+}
+
+describe('GameScreen', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.mocked(Clipboard.setStringAsync).mockResolvedValue(true);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('renders the prompt and hand labels, and double-tap plays a red 5 exactly once', async () => {
+    const { socket } = await renderGame(makeView());
+
+    expect(promptLabel()).toBe('Your turn — play a card or draw');
+    expect(screen.getByLabelText('Red 5, playable')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Wild, playable')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Blue Skip')).toBeOnTheScreen();
+
+    const redCard = screen.getByTestId('hand-card-red5');
+    await fireEvent.press(redCard);
+    await fireEvent.press(redCard);
+
+    expect(socket.sent).toEqual([
+      { t: 'action', action: { type: 'playCard', cardId: 'red5' } },
+    ]);
+
+    await fireEvent.press(redCard);
+    expect(socket.sent).toHaveLength(1);
+  });
+
+  it('opens the color sheet on double-tap wild and sends the chosen color', async () => {
+    const { socket } = await renderGame(makeView());
+
+    const wildCard = screen.getByTestId('hand-card-wild');
+    await fireEvent.press(wildCard);
+    await fireEvent.press(wildCard);
+
+    expect(screen.getByText('Choose a color')).toBeOnTheScreen();
+    expect(socket.sent).toEqual([]);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Blue' }));
+
+    expect(socket.sent).toEqual([
+      {
+        t: 'action',
+        action: { type: 'playCard', cardId: 'wild', chosenColor: 'blue' },
+      },
+    ]);
+    expect(screen.queryByText('Choose a color')).toBeNull();
+  });
+
+  it('dismissing the color sheet sends nothing', async () => {
+    const { socket } = await renderGame(makeView());
+
+    const wildCard = screen.getByTestId('hand-card-wild');
+    await fireEvent.press(wildCard);
+    await fireEvent.press(wildCard);
+    expect(screen.getByText('Choose a color')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText('Choose a color')).toBeNull();
+
+    await fireEvent.press(wildCard);
+    await fireEvent.press(wildCard);
+    await fireEvent.press(screen.getByTestId('sheet-backdrop'));
+    expect(screen.queryByText('Choose a color')).toBeNull();
+
+    expect(socket.sent).toEqual([]);
+  });
+
+  it('draws from the pile and passes after a post-draw decision', async () => {
+    const { socket } = await renderGame(makeView());
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Draw a card' }));
+    expect(socket.sent).toEqual([
+      { t: 'action', action: { type: 'drawCard' } },
+    ]);
+
+    const postDrawView = makeView({
+      gameOverride: {
+        you: makeYou({
+          drawnCardId: 'red5',
+          canPass: true,
+          canDraw: false,
+          playableCardIds: ['wild'],
+        }),
+      },
+    });
+    await deliverState({ socket, seq: () => 2 }, postDrawView);
+
+    expect(promptLabel()).toBe('You drew a Red 5 — play it or keep it');
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Keep and pass' }),
+    );
+    expect(socket.sent).toEqual([
+      { t: 'action', action: { type: 'drawCard' } },
+      { t: 'action', action: { type: 'passTurn' } },
+    ]);
+  });
+
+  it('offers accept, challenge and stack hint for a penalty responder', async () => {
+    const view = makeView({
+      gameOverride: {
+        pending: {
+          kind: 'penalty',
+          responderId: 'p1',
+          count: 6,
+          topKind: 'wild4',
+          challengeable: true,
+          youAreResponder: true,
+        },
+        you: makeYou({ stackableCardIds: ['d2'] }),
+      },
+    });
+    const { socket } = await renderGame(view);
+
+    expect(screen.getByText('or stack a +2 / +4')).toBeOnTheScreen();
+    expect(screen.getByText('+6 to A — stack or take')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Take +6' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Challenge' }));
+
+    expect(socket.sent).toEqual([
+      { t: 'action', action: { type: 'acceptPenalty' } },
+      { t: 'action', action: { type: 'challengeWild4' } },
+    ]);
+  });
+
+  it('calls UNO from arm mode', async () => {
+    const view = makeView({
+      gameOverride: {
+        you: makeYou({
+          hand: [red5, wild],
+          playableCardIds: ['red5', 'wild'],
+          canArmUno: true,
+        }),
+      },
+    });
+    const { socket } = await renderGame(view);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Call UNO' }));
+    expect(socket.sent).toEqual([
+      { t: 'action', action: { type: 'callUno' } },
+    ]);
+  });
+
+  it('calls UNO from the call window mode', async () => {
+    const view = makeView({
+      gameOverride: {
+        you: makeYou({ canCallUnoNow: true }),
+      },
+    });
+    const { socket } = await renderGame(view);
+
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Call UNO now' }),
+    );
+    expect(socket.sent).toEqual([
+      { t: 'action', action: { type: 'callUno' } },
+    ]);
+  });
+
+  it('catches an opponent through their seat button', async () => {
+    const view = makeView({
+      players: [
+        makePlayer('p1', 'A', { isHost: true, cardCount: 3 }),
+        makePlayer('p2', 'Aya', { cardCount: 1 }),
+      ],
+      gameOverride: {
+        unoWindow: { playerId: 'p2' },
+        you: makeYou({ canCatchUno: true }),
+      },
+    });
+    const { socket } = await renderGame(view);
+
+    const catchButton = screen.getByRole('button', {
+      name: 'Catch UNO, Aya',
+    });
+    await fireEvent.press(catchButton);
+    expect(socket.sent).toEqual([
+      { t: 'action', action: { type: 'catchUno' } },
+    ]);
+  });
+
+  it('shows the offline prompt and seat auto-play countdown', async () => {
+    const view = makeView({
+      players: [
+        makePlayer('p1', 'A', { isHost: true, cardCount: 3 }),
+        makePlayer('p2', 'Aya', { cardCount: 4, online: false }),
+      ],
+      gameOverride: { currentPlayerId: 'p2' },
+      autoPlayInMs: 12_000,
+    });
+    await renderGame(view);
+
+    expect(promptLabel()).toBe(
+      'Aya is offline — playing for them in 12s',
+    );
+    expect(screen.getByText('auto-play in 12s')).toBeOnTheScreen();
+  });
+
+  it('gates interaction while disconnected and reveals the scrim and retry copy over time', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(10_000);
+    const view = makeView({
+      players: [
+        makePlayer('p1', 'A', { isHost: true, cardCount: 3 }),
+        makePlayer('p2', 'Aya', { cardCount: 1 }),
+      ],
+      gameOverride: {
+        unoWindow: { playerId: 'p2' },
+        you: makeYou({
+          canPass: true,
+          canDraw: true,
+          canArmUno: true,
+          canCatchUno: true,
+        }),
+      },
+    });
+    const { socket } = await renderGame(view);
+
+    await act(async () => {
+      socket.emitStatus('reconnecting');
+    });
+
+    expect(promptLabel()).toBe('Reconnecting…');
+    expect(screen.queryByTestId('reconnect-scrim')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('hand-card-red5'));
+    await fireEvent.press(screen.getByTestId('hand-card-red5'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Draw a card' }));
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Keep and pass' }),
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Call UNO' }));
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Catch UNO, Aya' }),
+    );
+    expect(socket.sent).toEqual([]);
+
+    await act(async () => {
+      jest.advanceTimersByTime(3_000);
+    });
+    expect(screen.getByTestId('reconnect-scrim')).toBeOnTheScreen();
+    expect(screen.getAllByText('Reconnecting…').length).toBeGreaterThanOrEqual(
+      1,
+    );
+
+    await act(async () => {
+      jest.advanceTimersByTime(7_000);
+    });
+    expect(promptLabel()).toBe('Still reconnecting… retrying');
+    expect(
+      screen.getAllByText('Still reconnecting… retrying').length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(screen.getByTestId('reconnect-scrim')).toBeOnTheScreen();
+  });
+
+  it('shows the round result sheet and starts the next round', async () => {
+    const view = makeView({
+      phase: 'roundOver',
+      gameOverride: {
+        phase: 'roundOver',
+        roundResult: {
+          round: 1,
+          winnerId: 'p1',
+          roundPoints: 55,
+          scores: { p1: 55, p2: 0 },
+          hands: { p1: [], p2: [red5, wild] },
+        },
+      },
+    });
+    const { socket } = await renderGame(view);
+
+    expect(screen.getByText('A wins the round')).toBeOnTheScreen();
+    expect(screen.getByText('+55 points')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Next round' }));
+    expect(socket.sent).toEqual([{ t: 'startNextRound' }]);
+  });
+
+  it('shows the match result sheet with rematch and host back to lobby', async () => {
+    const view = makeView({
+      phase: 'matchOver',
+      gameOverride: {
+        phase: 'matchOver',
+        roundResult: {
+          round: 1,
+          winnerId: 'p1',
+          roundPoints: 55,
+          scores: { p1: 55, p2: 0 },
+          hands: { p1: [], p2: [red5, wild] },
+          matchWinnerId: 'p1',
+        },
+      },
+    });
+    const { socket } = await renderGame(view);
+
+    expect(screen.getByText('A wins!')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Rematch' }));
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Back to lobby' }),
+    );
+    expect(socket.sent).toEqual([{ t: 'rematch' }, { t: 'backToLobby' }]);
+  });
+
+  it('confirms leaving mid-round from the menu', async () => {
+    const { socket } = await renderGame(makeView());
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Menu' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Leave room' }));
+
+    expect(screen.getByText('Leave the room?')).toBeOnTheScreen();
+    expect(
+      screen.getByText('Leaving mid-round returns your cards to the draw pile.'),
+    ).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Leave' }));
+    expect(socket.sent).toEqual([{ t: 'leaveRoom' }]);
+  });
+
+  it('confirms closing the room as host', async () => {
+    const { socket } = await renderGame(makeView());
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Menu' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Close room' }));
+
+    expect(screen.getByText('Close the room?')).toBeOnTheScreen();
+    expect(
+      screen.getByText(
+        'Everyone will be disconnected and the room code is freed.',
+      ),
+    ).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Close room' }));
+    expect(socket.sent).toEqual([{ t: 'closeRoom' }]);
+  });
+
+  it('copies the room code from the menu and confirms with a toast', async () => {
+    const { store } = await renderGame(makeView());
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Menu' }));
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Copy room code K7M2QX' }),
+    );
+
+    expect(Clipboard.setStringAsync).toHaveBeenCalledWith('K7M2QX');
+    expect(store.getState().toasts.map((toast) => toast.message)).toContain(
+      'Room code copied',
+    );
+  });
+
+  it('picks a 7-0 swap target from the target sheet', async () => {
+    const red7: Card = { id: 'red7', kind: 'number', color: 'red', value: 7 };
+    const view = makeView({
+      settings: { ...OFFICIAL_RULES, sevenZero: true },
+      players: [
+        makePlayer('p1', 'A', { isHost: true, cardCount: 3 }),
+        makePlayer('p2', 'Aya', { cardCount: 4 }),
+        makePlayer('p3', 'Yacine', { cardCount: 2 }),
+      ],
+      gameOverride: {
+        you: makeYou({
+          hand: [red7, wild],
+          playableCardIds: ['red7', 'wild'],
+        }),
+      },
+    });
+    const { socket } = await renderGame(view);
+
+    const seven = screen.getByTestId('hand-card-red7');
+    await fireEvent.press(seven);
+    await fireEvent.press(seven);
+
+    expect(screen.getByText('Swap hands with…')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Aya, 4 cards' }));
+
+    expect(socket.sent).toEqual([
+      {
+        t: 'action',
+        action: { type: 'playCard', cardId: 'red7', swapTargetId: 'p2' },
+      },
+    ]);
+  });
+
+  it('confirms removing an offline player as host', async () => {
+    const view = makeView({
+      players: [
+        makePlayer('p1', 'A', { isHost: true, cardCount: 3 }),
+        makePlayer('p2', 'Aya', { cardCount: 4, online: false }),
+      ],
+    });
+    const { socket } = await renderGame(view);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Menu' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove Aya' }));
+
+    expect(screen.getByText('Remove Aya?')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove' }));
+    expect(socket.sent).toEqual([{ t: 'removePlayer', playerId: 'p2' }]);
+  });
+
+  it('shows the challenge reveal modal and dismisses it with Continue', async () => {
+    const { socket, store } = await renderGame(makeView());
+
+    await deliverState(
+      { socket, seq: () => 2 },
+      makeView(),
+      [
+        {
+          type: 'challengeResolved',
+          challengerId: 'p1',
+          sourceId: 'p2',
+          guilty: true,
+          drawn: 4,
+          revealedHand: [red2, wild],
+        },
+      ],
+    );
+
+    expect(screen.getByText('Challenge!')).toBeOnTheScreen();
+    expect(screen.getByText('Guilty — Aya draws 4')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Red 2')).toBeOnTheScreen();
+    expect(store.getState().reveal).not.toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+    expect(store.getState().reveal).toBeNull();
+    expect(screen.queryByText('Challenge!')).toBeNull();
+  });
+
+  it('closes an open color sheet when the phase changes to matchOver', async () => {
+    const { socket } = await renderGame(makeView());
+
+    const wildCard = screen.getByTestId('hand-card-wild');
+    await fireEvent.press(wildCard);
+    await fireEvent.press(wildCard);
+    expect(screen.getByText('Choose a color')).toBeOnTheScreen();
+
+    await deliverState(
+      { socket, seq: () => 2 },
+      makeView({
+        phase: 'matchOver',
+        gameOverride: {
+          phase: 'matchOver',
+          roundResult: {
+            round: 1,
+            winnerId: 'p1',
+            roundPoints: 55,
+            scores: { p1: 55, p2: 0 },
+            hands: { p1: [], p2: [red5, wild] },
+            matchWinnerId: 'p1',
+          },
+        },
+      }),
+    );
+
+    expect(screen.queryByText('Choose a color')).toBeNull();
+    expect(screen.getByText('A wins!')).toBeOnTheScreen();
+  });
+
+  it('renders null and sets the notice when removed from the room', async () => {
+    const { socket, store, unmount } = await renderGame(makeView());
+
+    await act(async () => {
+      socket.emitMessage({
+        t: 'closed',
+        reason: 'removed',
+      });
+    });
+
+    expect(store.getState().view).toBeNull();
+    expect(store.getState().notice).toBe('You were removed from the room');
+    expect(screen.queryByTestId('table-center')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull();
+    await unmount();
+
+    const rerendered = await render(<GameScreen store={store} />);
+    expect(rerendered.toJSON()).toBeNull();
+  });
+
+  it('opens the leave confirmation on Android hardware back and cleans up', async () => {
+    const remove = jest.fn();
+    let handler: Parameters<typeof BackHandler.addEventListener>[1] | null =
+      null;
+    const addSpy = jest
+      .spyOn(BackHandler, 'addEventListener')
+      .mockImplementation((_eventName, listener) => {
+        handler = listener;
+        return { remove };
+      });
+
+    const rendered = await renderGame(makeView());
+    expect(addSpy).toHaveBeenCalledWith(
+      'hardwareBackPress',
+      expect.any(Function),
+    );
+    expect(handler).not.toBeNull();
+
+    let handled = false;
+    await act(async () => {
+      handled =
+        handler?.({ type: 'hardwareBackPress', timeStamp: 0 }) === true;
+    });
+    expect(handled).toBe(true);
+    expect(screen.getByText('Leave the room?')).toBeOnTheScreen();
+
+    await rendered.unmount();
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders nothing when the view is null or still in the lobby', async () => {
+    const emptyStore = createSessionStore({
+      createSocket: () => {
+        throw new Error('Socket should not be created');
+      },
+      generateCode: () => 'K7M2QX',
+      now: () => 1_000,
+      saveRecentRoom: jest.fn(),
+      clearRecentRoom: jest.fn(),
+    });
+    const first = await render(<GameScreen store={emptyStore} />);
+    expect(first.toJSON()).toBeNull();
+    await first.unmount();
+
+    const { store } = createConnectedStore(makeView({ phase: 'lobby' }));
+    const second = await render(<GameScreen store={store} />);
+    expect(second.toJSON()).toBeNull();
+  });
+});

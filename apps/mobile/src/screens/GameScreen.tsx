@@ -1,0 +1,609 @@
+import * as Clipboard from 'expo-clipboard';
+import { useEffect, useState } from 'react';
+import {
+  BackHandler,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type ViewStyle,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import type { RoomPlayerInfo } from '@uno/protocol';
+import { useStore } from 'zustand';
+
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { Hand } from '@/components/Hand';
+import { PaperPanel } from '@/components/PaperPanel';
+import { PenaltyBanner } from '@/components/PenaltyBanner';
+import { PenaltyTray } from '@/components/PenaltyTray';
+import { PromptBar } from '@/components/PromptBar';
+import { Seat } from '@/components/Seat';
+import { TableCenter } from '@/components/TableCenter';
+import { UnoButton } from '@/components/UnoButton';
+import { ChallengeRevealModal } from '@/components/sheets/ChallengeRevealModal';
+import { ColorPickerSheet } from '@/components/sheets/ColorPickerSheet';
+import { MatchResultSheet } from '@/components/sheets/MatchResultSheet';
+import { MenuSheet } from '@/components/sheets/MenuSheet';
+import { RoundResultSheet } from '@/components/sheets/RoundResultSheet';
+import { SwapTargetSheet } from '@/components/sheets/SwapTargetSheet';
+import {
+  derivePenaltyBanner,
+  derivePrompt,
+  deriveSeatSlots,
+  deriveUnoButton,
+  reconnectPrompt,
+  shouldShowReconnectScrim,
+  type SeatPosition,
+} from '@/game/derive';
+import {
+  initialHandUi,
+  nextHandUi,
+  reconcileHandUi,
+  type HandEvent,
+  type HandUiState,
+} from '@/game/handInteraction';
+import { summarizeResult } from '@/game/results';
+import { useSession, type SessionStore } from '@/store/session';
+import { PaperBackground } from '@/theme/PaperBackground';
+import { fonts, fontSizes, palette, radii, shadows } from '@/theme/tokens';
+
+export interface GameScreenProps {
+  store?: SessionStore;
+}
+
+const SEAT_SLOT_STYLES: Record<SeatPosition, ViewStyle> = {
+  topCenter: {
+    top: 0,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  topLeft: {
+    top: 16,
+    left: 8,
+  },
+  topRight: {
+    top: 16,
+    right: 8,
+  },
+  left: {
+    top: 96,
+    left: 4,
+  },
+  right: {
+    top: 96,
+    right: 4,
+  },
+};
+
+export function GameScreen({ store = useSession }: GameScreenProps) {
+  const view = useStore(store, (state) => state.view);
+  const status = useStore(store, (state) => state.status);
+  const statusSince = useStore(store, (state) => state.statusSince);
+  const eventKey = useStore(store, (state) => state.eventKey);
+  const reveal = useStore(store, (state) => state.reveal);
+  const terminal = useStore(store, (state) => state.terminal);
+
+  const [handUi, setHandUi] = useState<HandUiState>(initialHandUi);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [pendingRemove, setPendingRemove] = useState<RoomPlayerInfo | null>(
+    null,
+  );
+  const [now, setNow] = useState(() => Date.now());
+
+  const connected = status === 'open';
+  const phase = view?.phase ?? null;
+  const active = view !== null && view.phase !== 'lobby';
+
+  useEffect(() => {
+    if (!active) {
+      return undefined;
+    }
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => {
+        setConfirmLeave(true);
+        return true;
+      },
+    );
+    return () => {
+      subscription.remove();
+    };
+  }, [active]);
+
+  useEffect(() => {
+    if (connected || statusSince === null) {
+      return undefined;
+    }
+    setNow(Date.now());
+    const interval = setInterval(() => {
+      setNow(Date.now());
+    }, 500);
+    return () => {
+      clearInterval(interval);
+    };
+  }, [connected, statusSince]);
+
+  useEffect(() => {
+    setHandUi((current) => {
+      if (view === null || view.phase !== 'playing' || view.game === null) {
+        return initialHandUi();
+      }
+      return reconcileHandUi(current, {
+        hand: view.game.you.hand,
+        playableIds: view.game.you.playableCardIds,
+      });
+    });
+  }, [view, eventKey]);
+
+  useEffect(() => {
+    if (phase !== 'playing' || terminal !== null) {
+      setMenuOpen(false);
+      setConfirmLeave(false);
+      setConfirmClose(false);
+      setPendingRemove(null);
+    }
+  }, [phase, terminal]);
+
+  if (view === null || view.phase === 'lobby') {
+    return null;
+  }
+
+  const game = view.game;
+  const elapsed =
+    statusSince === null ? 0 : Math.max(0, now - statusSince);
+  const promptText = connected
+    ? derivePrompt(view)
+    : reconnectPrompt(elapsed);
+  const penaltyBanner = derivePenaltyBanner(view);
+  const seatSlots = deriveSeatSlots(view);
+  const summary = summarizeResult(view);
+  const hand = game?.you.hand ?? [];
+  const playableIds = game?.you.playableCardIds ?? [];
+  const canPass = game?.you.canPass ?? false;
+  const unoMode =
+    game === null ? 'hidden' : deriveUnoButton(game, view.settings.callUno);
+  const pending = game?.pending ?? null;
+  const pendingPenalty =
+    pending !== null &&
+    pending.kind === 'penalty' &&
+    pending.youAreResponder
+      ? pending
+      : null;
+  const sheet = handUi.sheet;
+  const swapTargets = view.players
+    .filter((player) => player.id !== view.you.id)
+    .map((player) => ({
+      id: player.id,
+      name: player.name,
+      cardCount: player.cardCount,
+    }));
+  const revealSourceName =
+    reveal === null
+      ? 'Player'
+      : (view.players.find((player) => player.id === reveal.sourceId)?.name ??
+        game?.players.find((player) => player.id === reveal.sourceId)?.name ??
+        'Player');
+
+  const handContext = {
+    hand,
+    playableIds,
+    sevenZero: view.settings.sevenZero,
+    playerCount: view.players.length,
+  };
+
+  const dispatchHandEvent = (event: HandEvent) => {
+    if (!connected || view.phase !== 'playing' || game === null) {
+      return;
+    }
+    const transition = nextHandUi(handUi, event, handContext);
+    setHandUi(transition.state);
+    if (transition.command !== null) {
+      const command = transition.command;
+      store.getState().sendAction({
+        type: 'playCard',
+        cardId: command.cardId,
+        ...(command.chosenColor !== undefined
+          ? { chosenColor: command.chosenColor }
+          : {}),
+        ...(command.swapTargetId !== undefined
+          ? { swapTargetId: command.swapTargetId }
+          : {}),
+      });
+    }
+  };
+
+  const handleDismissSheet = () => {
+    const transition = nextHandUi(handUi, { type: 'dismissSheet' }, handContext);
+    setHandUi(transition.state);
+  };
+
+  const handleDraw = () => {
+    if (connected) {
+      store.getState().sendAction({ type: 'drawCard' });
+    }
+  };
+
+  const handlePassTurn = () => {
+    if (connected) {
+      store.getState().sendAction({ type: 'passTurn' });
+    }
+  };
+
+  const handleUno = () => {
+    if (connected) {
+      store.getState().sendAction({ type: 'callUno' });
+    }
+  };
+
+  const handleCatchUno = (_playerId: string) => {
+    if (connected) {
+      store.getState().sendAction({ type: 'catchUno' });
+    }
+  };
+
+  const handleAcceptPenalty = () => {
+    if (connected) {
+      store.getState().sendAction({ type: 'acceptPenalty' });
+    }
+  };
+
+  const handleChallenge = () => {
+    if (connected) {
+      store.getState().sendAction({ type: 'challengeWild4' });
+    }
+  };
+
+  const handleCopyCode = () => {
+    void Clipboard.setStringAsync(view.code);
+    store.getState().toast('Room code copied');
+  };
+
+  const handleMenuRemove = (playerId: string) => {
+    const player = view.players.find((item) => item.id === playerId);
+    if (player === undefined) {
+      return;
+    }
+    setMenuOpen(false);
+    setPendingRemove(player);
+  };
+
+  const handleConfirmLeave = () => {
+    setConfirmLeave(false);
+    store.getState().leaveRoom();
+  };
+
+  const handleConfirmClose = () => {
+    setConfirmClose(false);
+    store.getState().closeRoom();
+  };
+
+  const handleConfirmRemove = () => {
+    if (pendingRemove === null) {
+      return;
+    }
+    const playerId = pendingRemove.id;
+    setPendingRemove(null);
+    store.getState().removePlayer(playerId);
+  };
+
+  const leaveMessage =
+    view.phase === 'playing'
+      ? 'Leaving mid-round returns your cards to the draw pile.'
+      : 'You can rejoin with this code while your seat is still open.';
+
+  return (
+    <PaperBackground>
+      <SafeAreaView
+        edges={['top', 'bottom', 'left', 'right']}
+        style={styles.safeArea}
+      >
+        <View style={styles.topBar}>
+          <View style={styles.menuWrap}>
+            <View
+              pointerEvents="none"
+              style={[
+                styles.menuShadow,
+                {
+                  transform: [
+                    { translateX: shadows.button.dx },
+                    { translateY: shadows.button.dy },
+                  ],
+                },
+              ]}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Menu"
+              onPress={() => setMenuOpen(true)}
+              style={({ pressed }) => [
+                styles.menuButton,
+                pressed
+                  ? {
+                      transform: [
+                        { translateX: shadows.button.dx },
+                        { translateY: shadows.button.dy },
+                      ],
+                    }
+                  : null,
+              ]}
+            >
+              <Text style={styles.menuGlyph}>⋯</Text>
+            </Pressable>
+          </View>
+        </View>
+
+        <View style={styles.seatArea}>
+          {seatSlots.map((slot) => (
+            <View
+              key={slot.player.id}
+              style={[styles.seatSlot, SEAT_SLOT_STYLES[slot.position]]}
+            >
+              <Seat
+                player={slot.player}
+                tintIndex={slot.tintIndex}
+                isCurrent={game?.currentPlayerId === slot.player.id}
+                unoWindowOpen={game?.unoWindow?.playerId === slot.player.id}
+                canCatchUno={game?.you.canCatchUno ?? false}
+                autoPlayInMs={view.autoPlayInMs}
+                disabled={!connected}
+                onCatchUno={handleCatchUno}
+              />
+            </View>
+          ))}
+        </View>
+
+        {penaltyBanner !== null ? (
+          <View style={styles.bannerWrap}>
+            <PenaltyBanner text={penaltyBanner} />
+          </View>
+        ) : null}
+
+        <View style={styles.tableArea}>
+          <TableCenter
+            topCard={game?.topCard ?? null}
+            drawPileCount={game?.drawPileCount ?? 0}
+            activeColor={game?.activeColor ?? null}
+            direction={game?.direction ?? 1}
+            canDraw={(game?.you.canDraw ?? false) && connected}
+            disabled={!connected}
+            onDraw={handleDraw}
+          />
+        </View>
+
+        <View style={styles.bottomArea}>
+          <PromptBar text={promptText} />
+          {pendingPenalty !== null ? (
+            <PenaltyTray
+              count={pendingPenalty.count}
+              challengeable={pendingPenalty.challengeable}
+              canStack={(game?.you.stackableCardIds.length ?? 0) > 0}
+              disabled={!connected}
+              onAccept={handleAcceptPenalty}
+              onChallenge={handleChallenge}
+            />
+          ) : null}
+          {unoMode !== 'hidden' ? (
+            <View style={styles.unoRow}>
+              <UnoButton
+                mode={unoMode}
+                disabled={!connected}
+                onPress={handleUno}
+              />
+            </View>
+          ) : null}
+          <Hand
+            hand={hand}
+            playableIds={playableIds}
+            selectedCardId={handUi.selectedCardId}
+            drawnCardId={game?.you.drawnCardId ?? null}
+            canPass={canPass}
+            disabled={!connected}
+            onTapCard={(cardId) =>
+              dispatchHandEvent({ type: 'tapCard', cardId })
+            }
+            onPassTurn={handlePassTurn}
+          />
+        </View>
+      </SafeAreaView>
+
+      <MenuSheet
+        visible={menuOpen && view.phase === 'playing'}
+        view={view}
+        onCopyCode={handleCopyCode}
+        onRemovePlayer={handleMenuRemove}
+        onBackToLobby={() => {
+          setMenuOpen(false);
+          store.getState().backToLobby();
+        }}
+        onLeave={() => {
+          setMenuOpen(false);
+          setConfirmLeave(true);
+        }}
+        onCloseRoom={() => {
+          setMenuOpen(false);
+          setConfirmClose(true);
+        }}
+        onDismiss={() => setMenuOpen(false)}
+      />
+
+      <ColorPickerSheet
+        visible={view.phase === 'playing' && sheet?.kind === 'color'}
+        onPick={(color) => dispatchHandEvent({ type: 'pickColor', color })}
+        onDismiss={handleDismissSheet}
+      />
+
+      <SwapTargetSheet
+        visible={view.phase === 'playing' && sheet?.kind === 'swapTarget'}
+        targets={swapTargets}
+        onPick={(playerId) =>
+          dispatchHandEvent({ type: 'pickSwapTarget', playerId })
+        }
+        onDismiss={handleDismissSheet}
+      />
+
+      <ChallengeRevealModal
+        reveal={reveal}
+        sourceName={revealSourceName}
+        onClose={() => store.getState().dismissReveal()}
+      />
+
+      {view.phase === 'roundOver' && summary !== null ? (
+        <RoundResultSheet
+          summary={summary}
+          isHost={view.you.isHost}
+          onNextRound={() => store.getState().startNextRound()}
+          onBackToLobby={() => store.getState().backToLobby()}
+        />
+      ) : null}
+
+      {view.phase === 'matchOver' && summary !== null ? (
+        <MatchResultSheet
+          summary={summary}
+          isHost={view.you.isHost}
+          onRematch={() => store.getState().rematch()}
+          onBackToLobby={() => store.getState().backToLobby()}
+        />
+      ) : null}
+
+      <ConfirmDialog
+        confirmLabel="Leave"
+        destructive
+        message={leaveMessage}
+        onCancel={() => setConfirmLeave(false)}
+        onConfirm={handleConfirmLeave}
+        title="Leave the room?"
+        visible={confirmLeave}
+      />
+
+      <ConfirmDialog
+        confirmLabel="Close room"
+        destructive
+        message="Everyone will be disconnected and the room code is freed."
+        onCancel={() => setConfirmClose(false)}
+        onConfirm={handleConfirmClose}
+        title="Close the room?"
+        visible={confirmClose}
+      />
+
+      <ConfirmDialog
+        confirmLabel="Remove"
+        destructive
+        message="They will be removed from the room."
+        onCancel={() => setPendingRemove(null)}
+        onConfirm={handleConfirmRemove}
+        title={
+          pendingRemove !== null ? `Remove ${pendingRemove.name}?` : ''
+        }
+        visible={pendingRemove !== null}
+      />
+
+      {!connected && shouldShowReconnectScrim(elapsed) ? (
+        <View testID="reconnect-scrim" style={styles.scrim}>
+          <PaperPanel style={styles.scrimPanel}>
+            <View style={styles.scrimBody}>
+              <Text accessibilityLiveRegion="polite" style={styles.scrimText}>
+                {reconnectPrompt(elapsed)}
+              </Text>
+            </View>
+          </PaperPanel>
+        </View>
+      ) : null}
+    </PaperBackground>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+  },
+  topBar: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    paddingHorizontal: 12,
+    paddingTop: 4,
+    minHeight: 48,
+  },
+  menuWrap: {
+    position: 'relative',
+  },
+  menuShadow: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: radii.pill,
+    backgroundColor: palette.yellowOffset,
+  },
+  menuButton: {
+    width: 44,
+    height: 44,
+    borderRadius: radii.pill,
+    borderWidth: 2,
+    borderColor: palette.ink,
+    backgroundColor: palette.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  menuGlyph: {
+    fontFamily: fonts.display,
+    fontSize: 22,
+    lineHeight: 24,
+    color: palette.cream,
+  },
+  seatArea: {
+    position: 'relative',
+    height: 190,
+    marginHorizontal: 8,
+  },
+  seatSlot: {
+    position: 'absolute',
+  },
+  bannerWrap: {
+    paddingHorizontal: 12,
+    paddingBottom: 6,
+  },
+  tableArea: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  bottomArea: {
+    paddingHorizontal: 12,
+    paddingBottom: 8,
+    gap: 8,
+  },
+  unoRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+  },
+  scrim: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+    backgroundColor: 'rgba(23,23,23,0.45)',
+  },
+  scrimPanel: {
+    width: '100%',
+    maxWidth: 340,
+  },
+  scrimBody: {
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+  },
+  scrimText: {
+    fontFamily: fonts.bodyBold,
+    fontSize: fontSizes.body,
+    color: palette.ink,
+    textAlign: 'center',
+  },
+});
