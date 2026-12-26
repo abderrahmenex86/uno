@@ -155,7 +155,9 @@ pnpm exec wrangler deploy
 No secrets or bindings beyond the Durable Object are needed. Verify
 `GET https://uno-server.<subdomain>.workers.dev/health` returns `{ "ok": true }`.
 Then set `EXPO_PUBLIC_SERVER_URL` in `apps/mobile/.env` to that `https://` URL
-(and keep it set for any APK build) and restart Metro.
+and restart Metro. `.env` is for local/Metro development only; cloud EAS builds
+need the URL in `eas.json` env or as an EAS environment variable (see the APK
+section below).
 
 ## Android preview APK
 
@@ -252,8 +254,8 @@ final manual acceptance gate from the design):
    update on both devices.
 8. **Room expiry / closed:** close the room from the host menu and verify the
    other device shows "This room has ended" and returns Home; verify room
-   expiry message after the 24 h inactivity expiry (can be shortened in local
-   dev/testing).
+   expiry message after the 24 h inactivity expiry (the server timings are
+   constants in `apps/server/src/timings.ts`; there is no env override).
 9. **TalkBack pass:** navigate Home, Lobby, Game table, sheets, and result
    modals with TalkBack; verify card labels ("Red 7, playable"), seat labels,
    prompt live region, modal focus trapping, and dismiss controls.
@@ -277,6 +279,13 @@ final manual acceptance gate from the design):
   Wrangler started using `--ip 0.0.0.0`, since it binds `localhost` by default),
   and that you restarted Metro after editing `.env` (`expo start -c`). Also
   confirm `curl http://<url>/health` works from your machine.
+- **App can't connect / unreachable server:** if the device cannot reach the
+  server (wrong `EXPO_PUBLIC_SERVER_URL`, missing `adb reverse`, firewall, or
+  wrong LAN IP), the Home buttons show "Connecting…" and then, after about
+  10 s, show the notice `Could not reach the server` and re-enable. Check
+  `EXPO_PUBLIC_SERVER_URL`, run `adb reverse tcp:8787 tcp:8787` for USB
+  devices, verify the laptop IP/firewall for LAN devices, and confirm
+  `curl http://<url>/health` works from your machine.
 - **App stuck on splash:** bundled fonts failed to load or the bundle errored.
   Check Metro logs; `app/_layout.tsx` hides the splash and logs the error even if
   font loading fails. Clear the Metro cache (`expo start -c`) and reinstall if
