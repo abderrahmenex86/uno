@@ -11,13 +11,10 @@ import {
 } from '@/theme/tokens';
 
 describe('theme tokens', () => {
-  it('pins the Paper & Ink palette', () => {
+  it('pins the fixed brand palette', () => {
     expect(palette).toEqual({
-      paper: '#F5EFE2',
       cream: '#FFFDF6',
       ink: '#171717',
-      inkMuted: 'rgba(23,23,23,0.55)',
-      inkDot: 'rgba(23,23,23,0.08)',
       red: '#E33D4A',
       blue: '#2C66E0',
       green: '#1D9A63',
@@ -28,6 +25,13 @@ describe('theme tokens', () => {
       seatSky: '#C9DDF7',
       seatMint: '#C8EBD8',
     });
+  });
+
+  it('keeps fixed brand colors identical across both themes', () => {
+    expect(palette.yellowOffset).toBe(lightTheme.primaryShadow);
+    expect(palette.yellowOffset).toBe(darkTheme.primaryShadow);
+    expect(palette.red).toBe(lightTheme.dangerFill);
+    expect(palette.red).toBe(darkTheme.dangerFill);
   });
 
   it('maps suits to palette colors', () => {

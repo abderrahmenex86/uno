@@ -8,6 +8,21 @@ All game rules are enforced server-side. The app renders `RoomView` /
 `PlayerGameView`, sends intents (`playCard`, `drawCard`, `callUno`, …), and
 never computes legality, hidden hands, or card draws locally.
 
+## Appearance
+
+The app supports **Light**, **Dark**, and **System** appearance, with System as
+the default (it follows the phone's color scheme unless overridden). A shared
+System / Light / Dark toggle appears on Home below the Join panel and in the
+room Menu under "Rules in play", so appearance can change mid-room. The choice
+is saved on device in AsyncStorage under `uno.theme.preference`; unreadable or
+invalid values fall back to System.
+
+Light is the original Paper & Ink look. Dark is inverted Ink & Paper: warm
+charcoal paper (`#161513`), dark panels (`#24211C`), warm cream ink (`#F2EBDD`),
+pure black hard shadows, and a dark splash screen (`assets/splash-icon-dark.png`).
+Cards (Offset Press faces and backs), suit colors, the yellow highlighter, and
+seat tints stay identical in both themes.
+
 ## Stack
 
 | Layer | Choice | Pinned version |
@@ -25,9 +40,10 @@ never computes legality, hidden hands, or card draws locally.
 | Tests | Jest + RNTL | `jest-expo ~58.0.18`, `@testing-library/react-native ^14.1.1`, `jest ^30.5.2` |
 | Language | TypeScript strict | `typescript ~6.0.3` |
 
-Android-only, portrait locked, light theme, English copy. No accounts, analytics,
-or client-side rule logic. Haptics and animations honor the system reduce-motion
-setting (`AccessibilityInfo.isReduceMotionEnabled` / `reduceMotionChanged`).
+Android-only, portrait locked, Light/Dark/System appearance, English copy. No
+accounts, analytics, or client-side rule logic. Haptics and animations honor
+the system reduce-motion setting (`AccessibilityInfo.isReduceMotionEnabled` /
+`reduceMotionChanged`).
 
 ## Environment
 
@@ -130,9 +146,11 @@ pnpm --filter @uno/mobile exec expo export --platform android --output-dir /tmp/
 
 `assets/icon.png` (RGB, 1024×1024), `assets/adaptive-icon.png` (RGBA, 1024×1024,
 transparent with the artwork inside the adaptive safe zone; paper background is
-set in `app.json` to `#F5EFE2`), and `assets/splash-icon.png` (RGBA, 1024×1024,
-transparent; splash plugin uses `#F5EFE2`). They are generated deterministically
-from PIL + the bundled Archivo Black TTF with no runtime dependency:
+set in `app.json` to `#F5EFE2`), `assets/splash-icon.png` (RGBA, 1024×1024,
+transparent; splash plugin uses `#F5EFE2`), and `assets/splash-icon-dark.png`
+(RGBA, 1024×1024, transparent; dark splash plugin variant uses `#161513`). They
+are generated deterministically from PIL + the bundled Archivo Black TTF with no
+runtime dependency:
 
 ```sh
 python3 apps/mobile/scripts/generate_assets.py

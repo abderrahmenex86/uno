@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import type { Card, Color } from '@uno/protocol';
 
 import { TableCenter } from '@/components/TableCenter';
-import { palette, suitColors } from '@/theme/tokens';
+import { lightTheme, palette, suitColors } from '@/theme/tokens';
 
 const red7: Card = { id: 'red-7', kind: 'number', color: 'red', value: 7 };
 
@@ -109,7 +109,9 @@ describe('TableCenter', () => {
     await render(element);
 
     expect(screen.getByText('No color yet')).toBeOnTheScreen();
-    expect(styleOf('active-color-dot').backgroundColor).toBe(palette.paper);
+    expect(styleOf('active-color-dot').backgroundColor).toBe(
+      lightTheme.background,
+    );
   });
 
   it('labels the direction indicator clockwise for direction 1', async () => {

@@ -35,7 +35,7 @@ import {
   type LobbyViewProps,
 } from '@/screens/LobbyScreen';
 import { createSessionStore } from '@/store/session';
-import { palette } from '@/theme/tokens';
+import { lightTheme, palette } from '@/theme/tokens';
 
 jest.mock('expo-clipboard', () => ({
   setStringAsync: jest.fn().mockResolvedValue(true),
@@ -264,7 +264,7 @@ describe('LobbyView', () => {
       borderColor: palette.cream,
     });
     expect(styleOf(presence[1]!)).toMatchObject({
-      borderColor: palette.inkMuted,
+      borderColor: lightTheme.inkMuted,
       borderStyle: 'dashed',
     });
     expect(styleOf(presence[1]!).backgroundColor).not.toBe(palette.ink);

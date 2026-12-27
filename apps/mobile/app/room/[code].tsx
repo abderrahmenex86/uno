@@ -8,11 +8,13 @@ import { GameScreen } from '@/screens/GameScreen';
 import { LobbyScreen } from '@/screens/LobbyScreen';
 import { useSession } from '@/store/session';
 import { PaperBackground } from '@/theme/PaperBackground';
-import { fonts, fontSizes, palette } from '@/theme/tokens';
+import { fonts, fontSizes, type ThemeColors } from '@/theme/tokens';
+import { useThemedStyles } from '@/theme/useTheme';
 
 export default function RoomRoute() {
   useLocalSearchParams<{ code: string }>();
   const router = useRouter();
+  const styles = useThemedStyles(createStyles);
   const view = useSession((state) => state.view);
   const status = useSession((state) => state.status);
   const joining = useSession((state) => state.joining);
@@ -64,19 +66,21 @@ export default function RoomRoute() {
   return <GameScreen />;
 }
 
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-  },
-  joining: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.body,
-    color: palette.inkMuted,
-  },
-});
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    safeArea: {
+      flex: 1,
+    },
+    center: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 20,
+    },
+    joining: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.body,
+      color: colors.inkMuted,
+    },
+  });
+}

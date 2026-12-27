@@ -1,11 +1,8 @@
 import type { Color } from '@uno/protocol';
 
 export const palette = {
-  paper: '#F5EFE2',
   cream: '#FFFDF6',
   ink: '#171717',
-  inkMuted: 'rgba(23,23,23,0.55)',
-  inkDot: 'rgba(23,23,23,0.08)',
   red: '#E33D4A',
   blue: '#2C66E0',
   green: '#1D9A63',
