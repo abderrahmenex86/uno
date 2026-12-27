@@ -1,12 +1,24 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ReactNode } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { HomeView, type HomeViewProps } from '@/screens/HomeScreen';
+import {
+  HomeScreen,
+  HomeView,
+  type HomeViewProps,
+} from '@/screens/HomeScreen';
 import type { SavedRoom } from '@/storage/profile';
+import { useProfile } from '@/store/profile';
+import { useSession } from '@/store/session';
+
+const mockRouter = {
+  push: jest.fn(),
+  replace: jest.fn(),
+};
 
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => mockRouter,
 }));
 
 const INITIAL_METRICS = {
@@ -38,6 +50,7 @@ function makeProps(overrides: Partial<HomeViewProps> = {}): HomeViewProps {
     onCreate: jest.fn(),
     onJoin: jest.fn(),
     onRejoin: jest.fn(),
+    onStartTraining: jest.fn(),
     onDismissNotice: jest.fn(),
     points: 120,
     inventory: { truth: 0, dare: 0 },
@@ -236,6 +249,80 @@ describe('HomeView', () => {
     expect(screen.queryByText('Join room')).toBeNull();
     expect(screen.getByText('Create room')).toBeOnTheScreen();
     expect(screen.getByText('Rejoin K7M2QX')).toBeOnTheScreen();
+  });
+
+  it('renders the Training panel copy and starts training with the normalized name', async () => {
+    const { props } = await renderHome();
+
+    expect(screen.getAllByText('Training')).toHaveLength(2);
+    expect(
+      screen.getByText('Play offline against a bot. No points are earned or lost.'),
+    ).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Create room' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Join room' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Shop' })).toBeOnTheScreen();
+    expect(screen.getByTestId('training-button')).toBeOnTheScreen();
+
+    await fireEvent.changeText(screen.getByLabelText('Your name'), '  Aya   Noor  ');
+    await fireEvent.press(screen.getByRole('button', { name: 'Training' }));
+
+    expect(props.onStartTraining).toHaveBeenCalledWith('Aya Noor');
+    expect(props.onStartTraining).toHaveBeenCalledTimes(1);
+    expect(props.onCreate).not.toHaveBeenCalled();
+    expect(props.onJoin).not.toHaveBeenCalled();
+  });
+
+  it('rejects blank and invalid names for Training without starting', async () => {
+    const { props } = await renderHome();
+
+    await fireEvent.changeText(screen.getByLabelText('Your name'), '   ');
+    await fireEvent.press(screen.getByRole('button', { name: 'Training' }));
+
+    expect(screen.getByText('Enter a name (1–16 characters)')).toBeOnTheScreen();
+    expect(props.onStartTraining).not.toHaveBeenCalled();
+
+    await fireEvent.changeText(
+      screen.getByLabelText('Your name'),
+      'ABCDEFGHIJKLMNOPQ',
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Training' }));
+
+    expect(screen.getByText('Enter a name (1–16 characters)')).toBeOnTheScreen();
+    expect(props.onStartTraining).not.toHaveBeenCalled();
+  });
+
+  it('disables the Training button while joining', async () => {
+    await renderHome({ joining: true });
+
+    expect(screen.getByRole('button', { name: 'Training' })).toBeDisabled();
+  });
+
+  it('saves the profile name and opens /training without touching the online session', async () => {
+    await AsyncStorage.clear();
+    useProfile.setState({ name: '', recent: null, hydrated: false });
+    useSession.getState().reset();
+    mockRouter.push.mockClear();
+    mockRouter.replace.mockClear();
+    const createRoom = jest
+      .spyOn(useSession.getState(), 'createRoom')
+      .mockImplementation(() => {});
+
+    try {
+      await render(<HomeScreen />, { wrapper: SafeAreaWrapper });
+      await act(async () => {});
+
+      await fireEvent.changeText(screen.getByLabelText('Your name'), '  Aya   Noor  ');
+      await fireEvent.press(screen.getByRole('button', { name: 'Training' }));
+
+      expect(useProfile.getState().name).toBe('Aya Noor');
+      expect(mockRouter.push).toHaveBeenCalledWith('/training');
+      expect(createRoom).not.toHaveBeenCalled();
+      expect(useSession.getState().joining).toBe(false);
+      expect(useSession.getState().view).toBeNull();
+    } finally {
+      createRoom.mockRestore();
+      useProfile.setState({ name: '', recent: null, hydrated: false });
+    }
   });
 
   it('shows wallet points and opens the shop sheet', async () => {

@@ -109,6 +109,7 @@ function homeProps(overrides: Partial<HomeViewProps> = {}): HomeViewProps {
     onCreate: jest.fn(),
     onJoin: jest.fn(),
     onRejoin: jest.fn(),
+    onStartTraining: jest.fn(),
     onDismissNotice: jest.fn(),
     points: 120,
     inventory: { truth: 0, dare: 0 },
@@ -312,6 +313,14 @@ describe('dark mode rendering', () => {
     expect(screen.getByText('System')).toBeOnTheScreen();
     expect(screen.getByText('Light')).toBeOnTheScreen();
     expect(screen.getByText('Dark')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Training' })).toBeOnTheScreen();
+    expect(
+      styleOf(
+        screen.getByText(
+          'Play offline against a bot. No points are earned or lost.',
+        ),
+      ),
+    ).toMatchObject({ color: 'rgba(242,235,221,0.62)' });
     expect(
       screen.getByRole('button', { name: 'Dark' }).props.accessibilityState,
     ).toMatchObject({ selected: true });

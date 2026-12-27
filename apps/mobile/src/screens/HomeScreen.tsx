@@ -38,6 +38,7 @@ export interface HomeViewProps {
   onCreate(name: string): void;
   onJoin(code: string, name: string): void;
   onRejoin(room: SavedRoom, name: string): void;
+  onStartTraining(name: string): void;
   onDismissNotice(): void;
   points: number;
   inventory: Record<ItemId, number>;
@@ -63,6 +64,7 @@ export function HomeView({
   onCreate,
   onJoin,
   onRejoin,
+  onStartTraining,
   onDismissNotice,
   points,
   inventory,
@@ -96,6 +98,16 @@ export function HomeView({
     setNameError(null);
     setBusy(action);
     run(normalized);
+  };
+
+  const startTraining = () => {
+    const normalized = normalizeDisplayName(name);
+    if (normalized === null) {
+      setNameError(NAME_ERROR);
+      return;
+    }
+    setNameError(null);
+    onStartTraining(normalized);
   };
 
   const createLabel = joining && busy === 'create' ? 'Connecting…' : 'Create room';
@@ -201,6 +213,23 @@ export function HomeView({
               </PaperPanel>
 
               <PaperPanel>
+                <View style={styles.panelBody}>
+                  <Text style={styles.fieldLabel}>Training</Text>
+                  <Text style={styles.trainingHint}>
+                    Play offline against a bot. No points are earned or lost.
+                  </Text>
+                  <InkButton
+                    accessibilityLabel="Training"
+                    disabled={joining}
+                    label="Training"
+                    onPress={startTraining}
+                    testID="training-button"
+                    variant="secondary"
+                  />
+                </View>
+              </PaperPanel>
+
+              <PaperPanel>
                 <View style={styles.walletRow}>
                   <View style={styles.walletInfo}>
                     <Text style={styles.walletLabel}>Wallet</Text>
@@ -294,6 +323,11 @@ export function HomeScreen() {
     useSession.getState().rejoinRoom(room.code, room.token, name);
   };
 
+  const handleStartTraining = (name: string) => {
+    void useProfile.getState().setName(name);
+    router.push('/training');
+  };
+
   const handleDismissNotice = () => {
     useSession.getState().clearNotice();
   };
@@ -314,6 +348,7 @@ export function HomeScreen() {
       onCreate={handleCreate}
       onJoin={handleJoin}
       onRejoin={handleRejoin}
+      onStartTraining={handleStartTraining}
       onDismissNotice={handleDismissNotice}
       onBuyItem={handleBuyItem}
     />
@@ -391,6 +426,11 @@ function createStyles(colors: ThemeColors) {
     fieldLabel: {
       fontFamily: fonts.bodySemi,
       fontSize: fontSizes.secondary,
+      color: colors.inkMuted,
+    },
+    trainingHint: {
+      fontFamily: fonts.body,
+      fontSize: fontSizes.body,
       color: colors.inkMuted,
     },
     nameInput: {
