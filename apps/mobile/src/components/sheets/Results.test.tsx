@@ -1,5 +1,5 @@
 import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { RoomView } from '@uno/protocol';
 
 import { ChallengeRevealModal } from '@/components/sheets/ChallengeRevealModal';
@@ -34,12 +34,6 @@ const wild = {
   id: 'wild1',
   kind: 'wild' as const,
   color: null,
-  value: null,
-};
-const blueSkip = {
-  id: 'blueSkip',
-  kind: 'skip' as const,
-  color: 'blue' as const,
   value: null,
 };
 
@@ -185,7 +179,7 @@ describe('ChallengeRevealModal', () => {
 });
 
 describe('MatchResultSheet', () => {
-  it('shows single-round headline and round points per row', async () => {
+  it('shows single-round headline and awarded points per row', async () => {
     const summary = makeSummary({
       roundPoints: 55,
       rows: [
@@ -195,15 +189,15 @@ describe('MatchResultSheet', () => {
           isWinner: true,
           remainingCards: [],
           handPoints: 0,
-          totalScore: 900,
+          totalScore: 55,
         },
         {
           playerId: 'p2',
           name: 'Yacine',
           isWinner: false,
-          remainingCards: [blueSkip],
-          handPoints: 20,
-          totalScore: 400,
+          remainingCards: [red5, wild],
+          handPoints: 55,
+          totalScore: 0,
         },
       ],
     });
@@ -220,10 +214,13 @@ describe('MatchResultSheet', () => {
     );
 
     expect(screen.getByText('Aya wins!')).toBeOnTheScreen();
-    expect(screen.getByText('55 pts')).toBeOnTheScreen();
-    expect(screen.getByText('20 pts')).toBeOnTheScreen();
-    expect(screen.queryByText('900 pts')).toBeNull();
-    expect(screen.queryByText('400 pts')).toBeNull();
+    expect(
+      within(screen.getByTestId('match-row-p1')).getByText('55 pts'),
+    ).toBeOnTheScreen();
+    expect(
+      within(screen.getByTestId('match-row-p2')).getByText('0 pts'),
+    ).toBeOnTheScreen();
+    expect(screen.getAllByText('55 pts')).toHaveLength(1);
     expect(screen.queryByText('Aya wins the match!')).toBeNull();
     expect(screen.queryByText('First to 500')).toBeNull();
   });

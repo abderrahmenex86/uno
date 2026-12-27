@@ -3,7 +3,7 @@ import Animated, { FadeInDown, SlideInDown } from 'react-native-reanimated';
 
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
-import type { ResultRow, ResultSummary } from '@/game/results';
+import type { ResultSummary } from '@/game/results';
 import { durations } from '@/theme/motion';
 import {
   fonts,
@@ -24,10 +24,6 @@ export interface MatchResultSheetProps {
   onRequestLeave(): void;
   onRematch(): void;
   onBackToLobby(): void;
-}
-
-function scoreForRow(row: ResultRow, summary: ResultSummary): number {
-  return row.isWinner ? summary.roundPoints : row.handPoints;
 }
 
 export function MatchResultSheet({
@@ -95,9 +91,7 @@ export function MatchResultSheet({
                     style={[styles.row, row.isWinner && styles.winnerRow]}
                   >
                     <Text style={styles.name}>{row.name}</Text>
-                    <Text style={styles.score}>
-                      {scoreForRow(row, summary)} pts
-                    </Text>
+                    <Text style={styles.score}>{row.totalScore} pts</Text>
                   </Animated.View>
                 ))}
               </View>

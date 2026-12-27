@@ -695,6 +695,13 @@ describe('GameScreen', () => {
     const { socket } = await renderGame(view);
 
     expect(screen.getByText('A wins!')).toBeOnTheScreen();
+    expect(
+      within(screen.getByTestId('match-row-p1')).getByText('55 pts'),
+    ).toBeOnTheScreen();
+    expect(
+      within(screen.getByTestId('match-row-p2')).getByText('0 pts'),
+    ).toBeOnTheScreen();
+    expect(screen.getAllByText('55 pts')).toHaveLength(1);
 
     await fireEvent.press(screen.getByRole('button', { name: 'Rematch' }));
     await fireEvent.press(
