@@ -4,9 +4,11 @@ Android client for the private UNO table: a portrait Expo app rendered in the
 Paper & Ink / Offset Press visual language, talking to the Cloudflare Worker +
 Durable Object server in `apps/server` over a single WebSocket per room.
 
-All game rules are enforced server-side. The app renders `RoomView` /
+Online room rules are enforced server-side: the app renders `RoomView` /
 `PlayerGameView`, sends intents (`playCard`, `drawCard`, `callUno`, …), and
-never computes legality, hidden hands, or card draws locally.
+never computes legality, hidden hands, or card draws locally. Offline
+**Training** is the exception — it runs the shared `@uno/engine` reducer
+on-device against one bot (see Training (offline) below).
 
 ## Appearance
 
@@ -84,6 +86,32 @@ below 0, and a purchase is only allowed when points cover the price.
   game are dropped without penalty, and items involving a player who leaves or
   is removed are dropped too (forfeiting that seat's extra-card penalty).
 
+## Training (offline)
+
+The Home `Training` panel starts a single-round match against one bot named
+`Bot` on the phone, using the Home name field (same 1–16 character validation
+as Create/Join). No network or Worker is needed, so it works offline or with
+the server down. Rules are always the official defaults from `@uno/engine`
+(`OFFICIAL_RULES`) and use the same engine reducer and `autoPlayActions` bot
+policy as auto-play online: lowest legal play, most common color for wilds,
+calls UNO when playing to one card, draws/passes when it cannot play, and
+accepts penalties. The bot takes its turns after a short (~800 ms) pause.
+
+Training reuses the Game table, animations, sheets, haptics, dark mode, and the
+result sheet:
+
+- **Online-only controls are hidden:** no room code, no offline/remove-player
+  rows, no `Back to lobby`, no `Close room`, and no shop/items.
+- **Result sheet:** shows `X wins!`, scores, and the muted note
+  `Training match — no points are earned.`; `Rematch` starts a fresh
+  single-round match against the bot.
+- **Leaving:** Menu → `Leave training` confirms with `Leave training?` /
+  `Return to Home? Training progress is not saved.` and returns to Home.
+- **Wallet and saved room untouched:** no points are earned or lost, no
+  inventory or penalties change, no wallet toasts appear, and the recent room
+  is not written or cleared. The training store is a separate in-memory
+  session with wallet sync disabled.
+
 ## Play animations
 
 Card movement reads clearly on the table: a played card flies from the tapped
@@ -112,7 +140,8 @@ and hand reflow remain. With system reduce motion on, flights are skipped.
 | Language | TypeScript strict | `typescript ~6.0.3` |
 
 Android-only, portrait locked, Light/Dark/System appearance, English copy. No
-accounts, analytics, or client-side rule logic. Haptics and animations honor
+accounts or analytics. Online rooms enforce rules server-side; offline training
+runs the shared `@uno/engine` reducer on-device. Haptics and animations honor
 the system reduce-motion setting (`AccessibilityInfo.isReduceMotionEnabled` /
 `reduceMotionChanged`).
 
@@ -384,6 +413,14 @@ final manual acceptance gate from the design):
     fly from the draw pile on draws and accepted penalties (sequentially for
     multi-card draws, up to four); then enable system reduce motion and verify
     flights are skipped.
+15. **Training (offline):** note the Home wallet balance and recent room;
+    enable airplane mode (with the dev Worker stopped or unreachable), enter a
+    name, and press `Training`. Play a full single-round match against `Bot`:
+    observe bot plays, wild color choice, penalty acceptance, UNO calls, and
+    draw/pass turns after the short pause. Verify the result sheet shows
+    `Training match — no points are earned.`, press `Rematch`, and confirm a
+    fresh match starts. Open Menu → `Leave training`, confirm the dialog, and
+    verify it returns Home with the wallet balance and recent room unchanged.
 
 ## Troubleshooting
 
