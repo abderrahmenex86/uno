@@ -204,27 +204,6 @@ function flightTargetForSeat(
   return { x: centerX - miniWidth / 2, y: centerY - miniHeight / 2 };
 }
 
-function fallbackHighlightRect(position: SeatPosition, width: number): Rect {
-  const seatWidth = 108;
-  const seatHeight = 84;
-  let x = width / 2 - seatWidth / 2;
-  let y = 52;
-  if (position === 'topLeft') {
-    x = 8;
-    y = 68;
-  } else if (position === 'topRight') {
-    x = width - 8 - seatWidth;
-    y = 68;
-  } else if (position === 'left') {
-    x = 4;
-    y = 144;
-  } else if (position === 'right') {
-    x = width - 4 - seatWidth;
-    y = 144;
-  }
-  return { x, y, width: seatWidth, height: seatHeight };
-}
-
 function PlayFlight({
   flight,
   reducedMotion,
@@ -382,13 +361,14 @@ function TurnHighlight({
   const height = useSharedValue(rect !== null ? rect.height : 0);
   const pulse = useSharedValue(1);
   const positionedRef = useRef(false);
+  const hasRect = rect !== null;
   const rectX = rect !== null ? rect.x : null;
   const rectY = rect !== null ? rect.y : null;
   const rectWidth = rect !== null ? rect.width : null;
   const rectHeight = rect !== null ? rect.height : null;
 
   useEffect(() => {
-    if (reducedMotion) {
+    if (!hasRect || reducedMotion) {
       cancelAnimation(pulse);
       pulse.value = 1;
       return undefined;
@@ -405,7 +385,7 @@ function TurnHighlight({
     return () => {
       cancelAnimation(pulse);
     };
-  }, [pulse, reducedMotion]);
+  }, [hasRect, pulse, reducedMotion]);
 
   useEffect(() => {
     cancelAnimation(x);
@@ -491,6 +471,7 @@ function SeatSlotView({
 }) {
   const ref = useRef<HostInstance>(null);
   const onMeasureRef = useRef(onMeasure);
+  const generationRef = useRef(0);
 
   useEffect(() => {
     onMeasureRef.current = onMeasure;
@@ -501,8 +482,12 @@ function SeatSlotView({
     if (node === null || typeof node.measureInWindow !== 'function') {
       return;
     }
+    const generation = generationRef.current;
     try {
       node.measureInWindow((x, y, width, height) => {
+        if (generationRef.current !== generation) {
+          return;
+        }
         if (width > 0 && height > 0) {
           onMeasureRef.current(playerId, { x, y, width, height });
         }
@@ -514,6 +499,7 @@ function SeatSlotView({
 
   useEffect(() => {
     return () => {
+      generationRef.current += 1;
       onMeasureRef.current(playerId, null);
     };
   }, [playerId]);
@@ -568,6 +554,7 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
     cardId: string;
     rect: Rect | null;
   } | null>(null);
+  const roundKeyRef = useRef<string | null>(null);
 
   const connected = status === 'open' && synced;
   const active = view !== null && view.phase !== 'lobby';
@@ -661,10 +648,23 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
   }, [connected, eventKey, events, reducedMotion, terminal, view]);
 
   useEffect(() => {
+    const nextKey =
+      view !== null && view.phase === 'playing' && view.game !== null
+        ? `${view.code}:${view.game.round}`
+        : null;
+    if (nextKey === null || nextKey !== roundKeyRef.current) {
+      cardRectsRef.current = {};
+      pendingSelfPlayRef.current = null;
+    }
+    roundKeyRef.current = nextKey;
+  }, [view]);
+
+  useEffect(() => {
     if (view === null || view.phase === 'lobby' || view.game === null) {
       setPlayFlight(null);
       setFlight(null);
       pendingSelfPlayRef.current = null;
+      cardRectsRef.current = {};
       return;
     }
     if (eventKey === animationEventKeyRef.current) {
@@ -1065,25 +1065,15 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
   const activePlayerId = game?.currentPlayerId ?? null;
   const activeSeatWindowRect =
     activePlayerId !== null ? (seatRects[activePlayerId] ?? null) : null;
-  const activeSeatPosition =
-    activePlayerId === null
-      ? null
-      : (seatSlots.find((slot) => slot.player.id === activePlayerId)
-          ?.position ?? null);
-  const canvasWidth = rootMetrics.width > 0 ? rootMetrics.width : windowWidth;
-  let turnHighlightRect: Rect | null = null;
-  if (activePlayerId !== null) {
-    if (activeSeatWindowRect !== null) {
-      turnHighlightRect = {
-        x: activeSeatWindowRect.x - rootMetrics.originX - 8,
-        y: activeSeatWindowRect.y - rootMetrics.originY - 4,
-        width: activeSeatWindowRect.width + 16,
-        height: activeSeatWindowRect.height + 8,
-      };
-    } else if (activeSeatPosition !== null) {
-      turnHighlightRect = fallbackHighlightRect(activeSeatPosition, canvasWidth);
-    }
-  }
+  const turnHighlightRect: Rect | null =
+    activeSeatWindowRect !== null
+      ? {
+          x: activeSeatWindowRect.x - rootMetrics.originX - 8,
+          y: activeSeatWindowRect.y - rootMetrics.originY - 4,
+          width: activeSeatWindowRect.width + 16,
+          height: activeSeatWindowRect.height + 8,
+        }
+      : null;
 
   return (
     <PaperBackground>
@@ -1316,6 +1306,7 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
 
         {playFlight !== null ? (
           <PlayFlight
+            key={playFlight.id}
             flight={playFlight}
             reducedMotion={reducedMotion}
             onDone={handlePlayFlightDone}
@@ -1324,6 +1315,7 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
 
         {flight !== null ? (
           <CardFlight
+            key={flight.id}
             flight={flight}
             reducedMotion={reducedMotion}
             onDone={handleFlightDone}
