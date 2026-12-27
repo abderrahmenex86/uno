@@ -37,6 +37,7 @@ export function dealRound(input: DealRoundInput): { state: GameState; events: En
   }
 
   const extraCardsByPlayer = input.extraCardsByPlayer;
+  let totalExtras = 0;
   if (extraCardsByPlayer !== undefined) {
     for (const [playerId, count] of Object.entries(extraCardsByPlayer)) {
       if (!players.some((player) => player.id === playerId)) {
@@ -45,7 +46,13 @@ export function dealRound(input: DealRoundInput): { state: GameState; events: En
       if (!Number.isInteger(count) || count < 0) {
         throw new Error(`Invalid extra card count for ${playerId}`);
       }
+      totalExtras += count;
     }
+  }
+
+  const baseCards = players.length * 7;
+  if (baseCards + totalExtras > input.deck.length - 5) {
+    throw new Error('Extra cards exceed available deck capacity');
   }
 
   let piles: Piles = {
@@ -72,12 +79,19 @@ export function dealRound(input: DealRoundInput): { state: GameState; events: En
   }
 
   for (const player of players) {
-    const count = extraCardsByPlayer?.[player.id] ?? 0;
+    const count =
+      extraCardsByPlayer !== undefined && Object.hasOwn(extraCardsByPlayer, player.id)
+        ? extraCardsByPlayer[player.id]
+        : 0;
     if (count > 0) {
       const { piles: nextPiles, cards } = takeCards(piles, count);
       piles = nextPiles;
       player.hand.push(...cards);
     }
+  }
+
+  if (!piles.drawPile.some((card) => card.kind !== 'wild4')) {
+    throw new Error('Deck has no valid initial card');
   }
 
   let initial: Card | undefined;

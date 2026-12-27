@@ -8,7 +8,7 @@ import {
   reduce,
   startNextRound,
 } from '../src/index';
-import type { Card, DealRoundInput, GameState, Player } from '../src/index';
+import type { Card, Color, DealRoundInput, GameState, Pending, Player } from '../src/index';
 import { card, makeTable } from './helpers';
 
 const BASE_DECK = createDeck();
@@ -207,6 +207,71 @@ describe('createMatch extra starting cards', () => {
       createMatch({ ...base, extraCardsByPlayer: { p1: Number.NaN } }),
     ).toThrow('Invalid extra card count for p1');
   });
+
+  it('enforces the deck-capacity boundary across 2, 3, and 4 players', () => {
+    const four = createMatch({
+      players: matchPlayers(['p1', 'p2', 'p3', 'p4']),
+      config: makeConfig(),
+      seed: 12345,
+      extraCardsByPlayer: { p1: 7, p2: 28, p4: 40 },
+    });
+    expect(four.phase).toBe('playing');
+    expectAll108(four);
+
+    const two = createMatch({
+      players: matchPlayers(['p1', 'p2']),
+      config: makeConfig(),
+      seed: 12345,
+      extraCardsByPlayer: { p1: 89 },
+    });
+    expect(two.phase).toBe('playing');
+    expectAll108(two);
+
+    const three = createMatch({
+      players: matchPlayers(['a', 'b', 'c']),
+      config: makeConfig(),
+      seed: 12345,
+      extraCardsByPlayer: { a: 40, c: 42 },
+    });
+    expect(three.phase).toBe('playing');
+    expectAll108(three);
+  });
+
+  it('rejects extras beyond available deck capacity', () => {
+    const four = {
+      players: matchPlayers(['p1', 'p2', 'p3', 'p4']),
+      config: makeConfig(),
+      seed: 12345,
+    };
+    expect(() =>
+      createMatch({
+        ...four,
+        extraCardsByPlayer: { p1: 7, p2: 28, p4: 41 },
+      }),
+    ).toThrow('Extra cards exceed available deck capacity');
+    // 12 stacked refusals (12 × 7 = 84 extra cards) in a 4-player match.
+    expect(() =>
+      createMatch({ ...four, extraCardsByPlayer: { p4: 84 } }),
+    ).toThrow('Extra cards exceed available deck capacity');
+
+    const two = {
+      players: matchPlayers(['p1', 'p2']),
+      config: makeConfig(),
+      seed: 12345,
+    };
+    expect(() =>
+      createMatch({ ...two, extraCardsByPlayer: { p1: 90 } }),
+    ).toThrow('Extra cards exceed available deck capacity');
+
+    const three = {
+      players: matchPlayers(['a', 'b', 'c']),
+      config: makeConfig(),
+      seed: 12345,
+    };
+    expect(() =>
+      createMatch({ ...three, extraCardsByPlayer: { a: 40, c: 43 } }),
+    ).toThrow('Extra cards exceed available deck capacity');
+  });
 });
 
 describe('dealRound extra cards with initial-card rules', () => {
@@ -240,6 +305,77 @@ describe('dealRound extra cards with initial-card rules', () => {
         extraCardsByPlayer: { p1: -2 },
       }),
     ).toThrow('Invalid extra card count for p1');
+  });
+
+  it('deals up to the exact deck-capacity boundary and conserves all 108 cards', () => {
+    const four = dealRigged({
+      ids: ['p1', 'p2', 'p3', 'p4'],
+      dealerId: 'p1',
+      extras: { p1: 7, p2: 28, p4: 40 },
+      initial: findCard('red:number:5:a'),
+    }).state;
+    expect(four.players.map((p) => p.hand.length)).toEqual([14, 35, 7, 47]);
+    expect(four.currentPlayerId).toBe('p2');
+    expect(four.activeColor).toBe('red');
+    expectAll108(four);
+
+    const two = dealRigged({
+      ids: ['p1', 'p2'],
+      dealerId: 'p1',
+      extras: { p1: 89 },
+      initial: findCard('red:number:5:a'),
+    }).state;
+    expect(two.players.map((p) => p.hand.length)).toEqual([96, 7]);
+    expectAll108(two);
+
+    const three = dealRigged({
+      ids: ['a', 'b', 'c'],
+      dealerId: 'a',
+      extras: { a: 40, c: 42 },
+      initial: findCard('red:number:5:a'),
+    }).state;
+    expect(three.players.map((p) => p.hand.length)).toEqual([47, 7, 49]);
+    expectAll108(three);
+  });
+
+  it('rejects a deck with no non-wild4 initial card instead of looping', () => {
+    const players = playersFromIds(['p1', 'p2']);
+    const wild4Deck = Array.from({ length: 19 }, () => card(null, 'wild4'));
+
+    expect(() =>
+      dealRound({
+        players,
+        config: makeConfig(),
+        round: 1,
+        dealerId: 'p1',
+        deck: wild4Deck,
+        rngState: 0,
+      }),
+    ).toThrow('Deck has no valid initial card');
+  });
+
+  it('deals extras in player order using card identities', () => {
+    const initial = findCard('red:number:5:a');
+    const { state, deck } = dealRigged({
+      ids: ['a', 'b', 'c'],
+      dealerId: 'a',
+      extras: { c: 3, a: 7 },
+      initial,
+    });
+
+    const popOrder = [...deck].reverse();
+    // 3 players × 7 base cards = 21; extras follow in player order:
+    // a gets 7, b gets 0, c gets 3.
+    expect(state.players[0].hand.slice(7).map((c) => c.id)).toEqual(
+      popOrder.slice(21, 28).map((c) => c.id),
+    );
+    expect(state.players[1].hand).toHaveLength(7);
+    expect(state.players[2].hand.slice(7).map((c) => c.id)).toEqual(
+      popOrder.slice(28, 31).map((c) => c.id),
+    );
+    expect(state.players.map((p) => p.hand.length)).toEqual([14, 7, 10]);
+    expect(state.discardPile[0].id).toBe(initial.id);
+    expectAll108(state);
   });
 
   it('keeps the initial number-card turn setup with extras', () => {
@@ -341,12 +477,47 @@ describe('dealRound extra cards with initial-card rules', () => {
 
     expect(state.phase).toBe('playing');
     expect(state.players[0].hand).toHaveLength(14);
-    const expectedP2 = state.discardPile[0].kind === 'draw2' ? 9 : 7;
-    expect(state.players[1].hand).toHaveLength(expectedP2);
     expect(state.discardPile).toHaveLength(1);
-    expect(state.discardPile[0].kind).not.toBe('wild4');
+    const initial = state.discardPile[0];
+    expect(initial.kind).not.toBe('wild4');
     expect(state.drawPile.some((c) => c.id === wild4.id)).toBe(true);
     expect(state.rngState).not.toBe(11);
+
+    const dealerId = 'p1';
+    const firstPlayer = 'p2';
+    let expectedP2Cards = 7;
+    let expectedCurrentPlayerId = firstPlayer;
+    let expectedDirection: 1 | -1 = 1;
+    let expectedPending: Pending | null = null;
+    let expectedActiveColor: Color | null = initial.color;
+    switch (initial.kind) {
+      case 'wild':
+        expectedActiveColor = null;
+        expectedPending = { kind: 'chooseColor', playerId: firstPlayer };
+        break;
+      case 'skip':
+        expectedCurrentPlayerId = dealerId;
+        break;
+      case 'reverse':
+        expectedDirection = -1;
+        expectedCurrentPlayerId = dealerId;
+        break;
+      case 'draw2':
+        expectedP2Cards = 9;
+        expectedCurrentPlayerId = dealerId;
+        break;
+      case 'number':
+        break;
+      case 'wild4':
+        throw new Error('wild4 must not be the initial card');
+    }
+
+    expect(state.players[1].hand).toHaveLength(expectedP2Cards);
+    expect(state.currentPlayerId).toBe(expectedCurrentPlayerId);
+    expect(state.direction).toBe(expectedDirection);
+    expect(state.activeColor).toBe(expectedActiveColor);
+    expect(state.pending).toEqual(expectedPending);
+    expect(state.turn).toEqual({ hasDrawn: false, drawnCardId: null });
     expectAll108(state);
   });
 });
