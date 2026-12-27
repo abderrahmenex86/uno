@@ -20,6 +20,7 @@ export interface DealRoundInput {
   dealerId: string;
   deck: Card[];
   rngState: number;
+  extraCardsByPlayer?: Record<string, number>;
 }
 
 export function dealRound(input: DealRoundInput): { state: GameState; events: EngineEvent[] } {
@@ -33,6 +34,18 @@ export function dealRound(input: DealRoundInput): { state: GameState; events: En
   const dealerIndex = players.findIndex((player) => player.id === dealerId);
   if (dealerIndex === -1) {
     throw new Error(`Unknown dealer: ${dealerId}`);
+  }
+
+  const extraCardsByPlayer = input.extraCardsByPlayer;
+  if (extraCardsByPlayer !== undefined) {
+    for (const [playerId, count] of Object.entries(extraCardsByPlayer)) {
+      if (!players.some((player) => player.id === playerId)) {
+        throw new Error(`Unknown player in extraCardsByPlayer: ${playerId}`);
+      }
+      if (!Number.isInteger(count) || count < 0) {
+        throw new Error(`Invalid extra card count for ${playerId}`);
+      }
+    }
   }
 
   let piles: Piles = {
@@ -55,6 +68,15 @@ export function dealRound(input: DealRoundInput): { state: GameState; events: En
         throw new Error('Deck exhausted while dealing');
       }
       players[playerIndex].hand.push(card);
+    }
+  }
+
+  for (const player of players) {
+    const count = extraCardsByPlayer?.[player.id] ?? 0;
+    if (count > 0) {
+      const { piles: nextPiles, cards } = takeCards(piles, count);
+      piles = nextPiles;
+      player.hand.push(...cards);
     }
   }
 
@@ -145,6 +167,7 @@ export interface CreateMatchInput {
   config: RulesConfig;
   seed: number;
   dealerId?: string;
+  extraCardsByPlayer?: Record<string, number>;
 }
 
 export function createMatch(input: CreateMatchInput): GameState {
@@ -180,6 +203,7 @@ export function createMatch(input: CreateMatchInput): GameState {
     dealerId,
     deck: items,
     rngState,
+    extraCardsByPlayer: input.extraCardsByPlayer,
   });
 
   return state;
