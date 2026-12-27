@@ -34,7 +34,7 @@ Success looks like: two people on different phones, one hosting a room and the o
 - Public matchmaking, friend lists, chat, voice, emoji reactions, spectators.
 - Accounts, persistent stats, profiles, cross-device identity.
 - Bots or fill-in AI players (auto-play only covers disconnects).
-- Sounds/music (haptics only), dark theme, localization (English copy only).
+- Sounds/music (haptics only), localization (English copy only). Dark appearance is covered by the 2026-12-27 dark-mode amendment (`2026-12-27-uno-dark-mode-design.md`).
 - UNO variants (Flip, Spin wheel, teams/2v2, 6–10 players) and the modern extra wild cards (Wild Swap Hands, Wild Shuffle Hands, Wild Customizable, Wild Overtake).
 - In-app purchases, ads, leaderboards, analytics.
 
@@ -229,6 +229,8 @@ Seat avatar discs use distinct tinted fills (blush, yellow, sky, mint) with ink 
 - Cards are built in code (Views + `react-native-svg` for oval/halftone/icons/pinwheel) so they scale crisply; no bitmap card assets. Memoize card components; avoid per-frame layout work in the halftone layer.
 
 **Accessibility:** playable state is signaled by lift + shadow + brightness (not color alone); active color chip includes the color name; TalkBack labels for cards ("Red 7, playable", "Wild, playable"), seats ("Aya, 4 cards, online, host, their turn"), and actions; touch targets ≥ 44–48 dp (cards get extra hit area via padding/hitSlop, even when overlapped); sheets and modals trap focus and are dismissible by back/escape; contrast: ink on paper/cream ≥ 12:1, cream on red/blue/green suit fills used for large bold numerals only (≥ 3:1 for large text), ink on yellow.
+
+**Dark appearance (added 2026-12-27):** a Light / Dark / System preference (default System, persisted) selects between the light Paper & Ink tokens above and an inverted Ink & Paper dark set — deep warm charcoal paper, dark warm panels, cream chalk ink/outlines, black hard shadows, unchanged suit/highlighter colors and cards. Full tokens, toggle placement (Home + room Menu) and behavior live in `docs/superpowers/specs/2026-12-27-uno-dark-mode-design.md`, which amends this section.
 
 ## 6. Rules specification
 
