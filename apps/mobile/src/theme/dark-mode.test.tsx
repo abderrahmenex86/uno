@@ -18,7 +18,10 @@ import type { RoomView } from '@uno/protocol';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
+import { ShopSheet } from '@/components/sheets/ShopSheet';
+import { UseItemSheet } from '@/components/sheets/UseItemSheet';
 import { OFFICIAL_RULES } from '@/game/rules';
+import { shopItem } from '@/game/shop';
 import { HomeView, type HomeViewProps } from '@/screens/HomeScreen';
 import { LobbyView, type LobbyViewProps } from '@/screens/LobbyScreen';
 import { useThemeStore } from '@/store/theme';
@@ -107,6 +110,9 @@ function homeProps(overrides: Partial<HomeViewProps> = {}): HomeViewProps {
     onJoin: jest.fn(),
     onRejoin: jest.fn(),
     onDismissNotice: jest.fn(),
+    points: 120,
+    inventory: { truth: 0, dare: 0 },
+    onBuyItem: jest.fn(),
     ...overrides,
   };
 }
@@ -152,6 +158,11 @@ function lobbyProps(overrides: Partial<LobbyViewProps> = {}): LobbyViewProps {
     onRemovePlayer: jest.fn(),
     onStartGame: jest.fn(),
     onLeave: jest.fn(),
+    points: 120,
+    inventory: { truth: 0, dare: 0 },
+    onBuyItem: jest.fn(),
+    onUseItem: jest.fn(),
+    onRespondItem: jest.fn(),
     ...overrides,
   };
 }
@@ -355,5 +366,100 @@ describe('dark mode rendering', () => {
     });
     expect(screen.queryByRole('button', { name: 'Single round' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'First to 500' })).toBeNull();
+  });
+
+  it('themes the lobby wallet row, pending cards, and extra-cards hint in dark', async () => {
+    useThemeStore.setState({ preference: 'dark' });
+    const base = lobbyView();
+    const view: RoomView = {
+      ...base,
+      players: base.players.map((player) =>
+        player.id === 'p2' ? { ...player, nextRoundExtraCards: 7 } : player,
+      ),
+      pendingItems: [
+        {
+          id: 'pi-1',
+          itemId: 'dare',
+          buyerId: 'p1',
+          targetId: 'p2',
+          prompt: 'Sing a song',
+        },
+      ],
+    };
+
+    await render(<LobbyView {...lobbyProps({ view })} />, {
+      wrapper: SafeAreaWrapper,
+    });
+
+    expect(styleOf(screen.getByTestId('wallet-points'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+    expect(styleOf(screen.getByText('Aya → Yacine · Dare'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+    expect(styleOf(screen.getByText('Sing a song'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+    expect(styleOf(screen.getByText('Starts next round with 14 cards'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+  });
+
+  it('themes ShopSheet and UseItemSheet with dark tokens', async () => {
+    useThemeStore.setState({ preference: 'dark' });
+
+    const shop = await render(
+      <ShopSheet
+        visible
+        canUse
+        points={500}
+        inventory={{ truth: 1, dare: 0 }}
+        onBuy={noop}
+        onUse={noop}
+        onClose={noop}
+      />,
+    );
+    expect(styleOf(screen.getByText('Shop'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+    expect(styleOf(screen.getByTestId('wallet-points'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+    expect(styleOf(screen.getByTestId('shop-item-truth'))).toMatchObject({
+      backgroundColor: '#161513',
+      borderColor: '#F2EBDD',
+    });
+    const backdrop = findNode(screen.getByTestId('shop-modal'), (node) =>
+      styleOf(node).backgroundColor === 'rgba(0,0,0,0.6)',
+    );
+    expect(backdrop).not.toBeNull();
+    await shop.unmount();
+
+    await render(
+      <UseItemSheet
+        visible
+        item={shopItem('dare')}
+        targets={[
+          {
+            id: 'p2',
+            name: 'Yacine',
+            isHost: false,
+            online: true,
+            cardCount: 0,
+            score: 0,
+          },
+        ]}
+        onSend={noop}
+        onClose={noop}
+      />,
+    );
+    expect(styleOf(screen.getByText('Use Dare'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+    expect(styleOf(screen.getByLabelText('Prompt'))).toMatchObject({
+      backgroundColor: '#161513',
+      borderColor: '#F2EBDD',
+      color: '#F2EBDD',
+    });
   });
 });

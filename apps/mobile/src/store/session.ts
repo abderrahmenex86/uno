@@ -4,6 +4,7 @@ import type {
   ClientMessage,
   ClosedReason,
   ErrorCode,
+  ItemId,
   PublicEvent,
   RoomView,
   RulesConfigPatch,
@@ -70,6 +71,8 @@ export interface SessionState {
   backToLobby(): void;
   removePlayer(playerId: string): void;
   sendAction(action: Action): void;
+  useItem(itemId: ItemId, targetId: string, prompt: string): boolean;
+  respondItem(pendingItemId: string, done: boolean): boolean;
   setForeground(foreground: boolean): void;
   toast(message: string): void;
   dismissToast(id: number): void;
@@ -253,12 +256,12 @@ export function createSessionStore(
       created.connect();
     }
 
-    function sendCommand(message: ClientMessage): void {
+    function sendCommand(message: ClientMessage): boolean {
       const state = get();
       if (socket === null || state.status !== 'open' || !state.synced) {
-        return;
+        return false;
       }
-      socket.send(message);
+      return socket.send(message);
     }
 
     function failJoin(code: ErrorCode): void {
@@ -395,6 +398,12 @@ export function createSessionStore(
       sendAction: (action) => {
         sendCommand({ t: 'action', action });
       },
+
+      useItem: (itemId, targetId, prompt) =>
+        sendCommand({ t: 'useItem', itemId, targetId, prompt }),
+
+      respondItem: (pendingItemId, done) =>
+        sendCommand({ t: 'respondItem', pendingItemId, done }),
 
       setForeground: (foreground) => {
         socket?.setForeground(foreground);

@@ -891,6 +891,58 @@ describe('session store', () => {
       expect(runAllCommands).not.toThrow();
       expect(socket.sent).toEqual([{ t: 'sync' }]);
     });
+
+    it('sends exact useItem and respondItem messages and returns true when open and synced', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      const state = h.store.getState();
+
+      expect(state.useItem('dare', 'p2', 'Do a dance')).toBe(true);
+      expect(state.respondItem('pi-1', false)).toBe(true);
+      expect(state.respondItem('pi-2', true)).toBe(true);
+
+      expect(socket.sent).toEqual([
+        { t: 'useItem', itemId: 'dare', targetId: 'p2', prompt: 'Do a dance' },
+        { t: 'respondItem', pendingItemId: 'pi-1', done: false },
+        { t: 'respondItem', pendingItemId: 'pi-2', done: true },
+      ]);
+    });
+
+    it('returns false and sends nothing for item commands when not open and synced', () => {
+      const h = createHarness();
+
+      expect(h.store.getState().useItem('truth', 'p2', 'Question?')).toBe(false);
+      expect(h.store.getState().respondItem('pi-1', true)).toBe(false);
+      expect(h.sockets).toHaveLength(0);
+
+      h.store.getState().joinRoom('K7M2QX', 'Aya');
+      const socket = h.lastSocket();
+      expect(h.store.getState().useItem('truth', 'p2', 'Question?')).toBe(false);
+      expect(h.store.getState().respondItem('pi-1', true)).toBe(false);
+
+      socket.open();
+      expect(h.store.getState().useItem('truth', 'p2', 'Question?')).toBe(false);
+      expect(h.store.getState().respondItem('pi-1', true)).toBe(false);
+      expect(socket.sent).toEqual([]);
+
+      socket.emitMessage({
+        t: 'joined',
+        token: 'tok1',
+        seq: 1,
+        view: makeView(),
+      });
+      socket.emitStatus('reconnecting');
+      expect(h.store.getState().useItem('truth', 'p2', 'Question?')).toBe(false);
+      expect(h.store.getState().respondItem('pi-1', true)).toBe(false);
+      socket.emitStatus('open');
+      expect(h.store.getState().useItem('truth', 'p2', 'Question?')).toBe(false);
+      expect(h.store.getState().respondItem('pi-1', true)).toBe(false);
+      expect(socket.sent).toEqual([]);
+
+      h.store.getState().leaveRoom();
+      expect(h.store.getState().useItem('truth', 'p2', 'Question?')).toBe(false);
+      expect(h.store.getState().respondItem('pi-1', true)).toBe(false);
+    });
   });
 
   describe('reconnect join-handshake errors', () => {

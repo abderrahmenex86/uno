@@ -13,10 +13,12 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type {
   ClientMessage,
+  PendingItemInfo,
   RoomPlayerInfo,
   RoomView,
   RulesConfig,
@@ -35,6 +37,7 @@ import {
   type LobbyViewProps,
 } from '@/screens/LobbyScreen';
 import { createSessionStore } from '@/store/session';
+import { useWalletStore } from '@/store/wallet';
 import { lightTheme, palette } from '@/theme/tokens';
 
 jest.mock('expo-clipboard', () => ({
@@ -70,12 +73,30 @@ function makePlayer(
   };
 }
 
+const PENDING_ITEMS: PendingItemInfo[] = [
+  {
+    id: 'pi-1',
+    itemId: 'dare',
+    buyerId: 'p1',
+    targetId: 'p2',
+    prompt: 'Sing a song',
+  },
+  {
+    id: 'pi-2',
+    itemId: 'truth',
+    buyerId: 'p2',
+    targetId: 'p1',
+    prompt: 'Favourite color?',
+  },
+];
+
 interface LobbyViewFixture {
   players?: RoomPlayerInfo[];
   settings?: RulesConfig;
   youId?: string;
   code?: string;
   phase?: RoomView['phase'];
+  pendingItems?: PendingItemInfo[];
 }
 
 function lobbyView({
@@ -87,6 +108,7 @@ function lobbyView({
   youId = 'p1',
   code = 'K7M2QX',
   phase = 'lobby',
+  pendingItems = [],
 }: LobbyViewFixture = {}): RoomView {
   const host = players.find((player) => player.isHost) ?? players[0];
   const you = players.find((player) => player.id === youId) ?? players[0];
@@ -102,6 +124,7 @@ function lobbyView({
     you: { id: you.id, name: you.name, isHost: you.isHost },
     game: null,
     autoPlayInMs: null,
+    pendingItems,
   };
 }
 
@@ -118,6 +141,11 @@ function makeProps(
     onRemovePlayer: jest.fn(),
     onStartGame: jest.fn(),
     onLeave: jest.fn(),
+    points: 120,
+    inventory: { truth: 0, dare: 0 },
+    onBuyItem: jest.fn(),
+    onUseItem: jest.fn(),
+    onRespondItem: jest.fn(),
     ...overrides,
   };
 }
@@ -144,6 +172,7 @@ class FakeSocket implements RoomSocketLike {
   disposed = 0;
   closed = 0;
   connectCalls = 0;
+  sendSucceeds = true;
 
   constructor(options: RoomSocketOptions) {
     this.options = options;
@@ -154,6 +183,9 @@ class FakeSocket implements RoomSocketLike {
   }
 
   send(message: ClientMessage): boolean {
+    if (!this.sendSucceeds) {
+      return false;
+    }
     this.sent.push(message);
     this.log.push(`send:${message.t}`);
     return true;
@@ -475,11 +507,154 @@ describe('LobbyView', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Leave' }));
     expect(props.onLeave).toHaveBeenCalledTimes(1);
   });
+
+  it('shows wallet points and runs the buy and use flow from the lobby shop', async () => {
+    const { props } = await renderLobby(lobbyView(), {
+      points: 800,
+      inventory: { truth: 1, dare: 0 },
+    });
+
+    expect(screen.getByTestId('wallet-points')).toHaveTextContent('800 pts');
+    await fireEvent.press(screen.getByRole('button', { name: 'Shop' }));
+    expect(screen.getByTestId('shop-item-truth')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Use Dare' })).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Buy Dare' }));
+    expect(props.onBuyItem).toHaveBeenCalledWith('dare');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Use Truth' }));
+    expect(screen.queryByTestId('shop-item-truth')).toBeNull();
+    expect(screen.getByText('Use Truth')).toBeOnTheScreen();
+
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Target Yacine' }),
+    );
+    await fireEvent.changeText(
+      screen.getByLabelText('Prompt'),
+      '  Share a secret  ',
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
+
+    expect(props.onUseItem).toHaveBeenCalledWith(
+      'truth',
+      'p2',
+      'Share a secret',
+    );
+    expect(screen.queryByText('Use Truth')).toBeNull();
+  });
+
+  it("renders pending item cards with buyer-only Done and Didn't do it actions", async () => {
+    const { props } = await renderLobby(
+      lobbyView({ pendingItems: PENDING_ITEMS }),
+    );
+
+    const buyerCard = screen.getByTestId('pending-item-pi-1');
+    expect(
+      within(buyerCard).getByText('Aya → Yacine · Dare'),
+    ).toBeOnTheScreen();
+    expect(within(buyerCard).getByText('Sing a song')).toBeOnTheScreen();
+
+    await fireEvent.press(
+      within(buyerCard).getByRole('button', { name: 'Done' }),
+    );
+    expect(props.onRespondItem).toHaveBeenLastCalledWith('pi-1', true);
+
+    await fireEvent.press(
+      within(buyerCard).getByRole('button', { name: "Didn't do it" }),
+    );
+    expect(props.onRespondItem).toHaveBeenLastCalledWith('pi-1', false);
+
+    const otherCard = screen.getByTestId('pending-item-pi-2');
+    expect(
+      within(otherCard).getByText('Yacine → Aya · Truth'),
+    ).toBeOnTheScreen();
+    expect(
+      within(otherCard).getByText('Favourite color?'),
+    ).toBeOnTheScreen();
+    expect(
+      within(otherCard).queryByRole('button', { name: 'Done' }),
+    ).toBeNull();
+    expect(
+      within(otherCard).queryByRole('button', { name: "Didn't do it" }),
+    ).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Done' })).toHaveLength(1);
+  });
+
+  it('shows pending cards without response buttons for non-buyers', async () => {
+    await renderLobby(
+      lobbyView({
+        youId: 'p2',
+        pendingItems: [PENDING_ITEMS[0]!],
+      }),
+    );
+
+    expect(screen.getByTestId('pending-item-pi-1')).toBeOnTheScreen();
+    expect(screen.getByText('Sing a song')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    expect(screen.queryByRole('button', { name: "Didn't do it" })).toBeNull();
+  });
+
+  it('shows the next round extra cards hint on penalized players', async () => {
+    const players = [
+      makePlayer('p1', 'Aya', { isHost: true }),
+      makePlayer('p2', 'Yacine', { nextRoundExtraCards: 7 }),
+      makePlayer('p3', 'Nora', { nextRoundExtraCards: 0 }),
+    ];
+    await renderLobby(lobbyView({ players }));
+
+    expect(screen.getAllByText('Starts next round with 14 cards')).toHaveLength(
+      1,
+    );
+  });
+
+  it('disables shop and pending response controls while disconnected', async () => {
+    const { props } = await renderLobby(
+      lobbyView({ pendingItems: [PENDING_ITEMS[0]!] }),
+      {
+        points: 500,
+        inventory: { truth: 1, dare: 0 },
+        disconnectedText: 'Reconnecting…',
+      },
+    );
+
+    const shop = screen.getByRole('button', { name: 'Shop' });
+    const done = screen.getByRole('button', { name: 'Done' });
+    const refused = screen.getByRole('button', { name: "Didn't do it" });
+    expect(shop).toBeDisabled();
+    expect(done).toBeDisabled();
+    expect(refused).toBeDisabled();
+
+    await fireEvent.press(shop);
+    await fireEvent.press(done);
+    await fireEvent.press(refused);
+
+    expect(screen.queryByTestId('shop-item-truth')).toBeNull();
+    expect(props.onBuyItem).not.toHaveBeenCalled();
+    expect(props.onUseItem).not.toHaveBeenCalled();
+    expect(props.onRespondItem).not.toHaveBeenCalled();
+  });
+
+  it('closes an open shop when the lobby connection drops', async () => {
+    const view = lobbyView();
+    const { props, rerender } = await renderLobby(view, {
+      points: 500,
+      inventory: { truth: 1, dare: 0 },
+    });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Shop' }));
+    expect(screen.getByTestId('shop-item-truth')).toBeOnTheScreen();
+
+    await rerender(
+      <LobbyView {...props} disconnectedText="Reconnecting…" />,
+    );
+    expect(screen.queryByTestId('shop-item-truth')).toBeNull();
+  });
 });
 
 describe('LobbyScreen (connected)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    useWalletStore.getState().reset();
     jest.mocked(Clipboard.setStringAsync).mockResolvedValue(true);
     jest.spyOn(Share, 'share').mockResolvedValue({
       action: Share.sharedAction,
@@ -636,5 +811,100 @@ describe('LobbyScreen (connected)', () => {
     const { store } = createConnectedStore(lobbyView({ phase: 'playing' }));
     const second = await render(<LobbyScreen store={store} />);
     expect(second.toJSON()).toBeNull();
+  });
+
+  it('buys items from the lobby shop and deducts points from the wallet', async () => {
+    useWalletStore.setState({
+      points: 300,
+      inventory: { truth: 0, dare: 0 },
+    });
+    const { socket } = await renderConnectedLobby(lobbyView());
+
+    expect(screen.getByTestId('wallet-points')).toHaveTextContent('300 pts');
+    await fireEvent.press(screen.getByRole('button', { name: 'Shop' }));
+    expect(screen.getByRole('button', { name: 'Buy Dare' })).toBeDisabled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Buy Truth' }));
+
+    expect(socket.sent).toEqual([]);
+    expect(useWalletStore.getState()).toMatchObject({
+      points: 100,
+      inventory: { truth: 1, dare: 0 },
+    });
+    expect(screen.getByText('Owned: 1')).toBeOnTheScreen();
+  });
+
+  it('sends useItem from the use sheet and consumes the item on success', async () => {
+    useWalletStore.setState({
+      points: 0,
+      inventory: { truth: 1, dare: 0 },
+    });
+    const { socket } = await renderConnectedLobby(lobbyView());
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Shop' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Use Truth' }));
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Target Yacine' }),
+    );
+    await fireEvent.changeText(
+      screen.getByLabelText('Prompt'),
+      '  What is your secret?  ',
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
+
+    expect(socket.sent).toEqual([
+      {
+        t: 'useItem',
+        itemId: 'truth',
+        targetId: 'p2',
+        prompt: 'What is your secret?',
+      },
+    ]);
+    expect(useWalletStore.getState().inventory).toEqual({
+      truth: 0,
+      dare: 0,
+    });
+    expect(screen.queryByText('Use Truth')).toBeNull();
+  });
+
+  it('keeps the item when the useItem frame cannot be sent', async () => {
+    useWalletStore.setState({
+      points: 0,
+      inventory: { truth: 1, dare: 0 },
+    });
+    const { socket } = await renderConnectedLobby(lobbyView());
+    socket.sendSucceeds = false;
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Shop' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Use Truth' }));
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Target Yacine' }),
+    );
+    await fireEvent.changeText(screen.getByLabelText('Prompt'), 'Say hi');
+    await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
+
+    expect(socket.sent).toEqual([]);
+    expect(useWalletStore.getState().inventory).toEqual({
+      truth: 1,
+      dare: 0,
+    });
+  });
+
+  it('sends respondItem done and not done from pending cards', async () => {
+    const { socket } = await renderConnectedLobby(
+      lobbyView({ pendingItems: [PENDING_ITEMS[0]!] }),
+    );
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+    expect(socket.sent).toEqual([
+      { t: 'respondItem', pendingItemId: 'pi-1', done: true },
+    ]);
+
+    await fireEvent.press(
+      screen.getByRole('button', { name: "Didn't do it" }),
+    );
+    expect(socket.sent).toEqual([
+      { t: 'respondItem', pendingItemId: 'pi-1', done: true },
+      { t: 'respondItem', pendingItemId: 'pi-1', done: false },
+    ]);
   });
 });

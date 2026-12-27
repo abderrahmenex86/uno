@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   MAX_PLAYERS,
   MIN_PLAYERS,
+  type ItemId,
   type RoomPlayerInfo,
   type RoomView,
   type RulesConfigPatch,
@@ -24,9 +25,13 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
 import { RulesPanel } from '@/components/RulesPanel';
-import { officialRulesPatch } from '@/game/rules';
+import { ShopSheet } from '@/components/sheets/ShopSheet';
+import { UseItemSheet } from '@/components/sheets/UseItemSheet';
 import { reconnectPrompt } from '@/game/derive';
+import { officialRulesPatch } from '@/game/rules';
+import { shopItem, type ShopItemDef } from '@/game/shop';
 import { useSession, type SessionStore } from '@/store/session';
+import { useWalletStore } from '@/store/wallet';
 import { PaperBackground } from '@/theme/PaperBackground';
 import {
   fonts,
@@ -48,6 +53,11 @@ export interface LobbyViewProps {
   onStartGame(): void;
   onLeave(): void;
   disconnectedText?: string | null;
+  points: number;
+  inventory: Record<ItemId, number>;
+  onBuyItem(itemId: ItemId): void;
+  onUseItem(itemId: ItemId, targetId: string, prompt: string): void;
+  onRespondItem(pendingItemId: string, done: boolean): void;
 }
 
 interface HeaderActionProps {
@@ -121,13 +131,27 @@ export function LobbyView({
   onStartGame,
   onLeave,
   disconnectedText = null,
+  points,
+  inventory,
+  onBuyItem,
+  onUseItem,
+  onRespondItem,
 }: LobbyViewProps) {
   const styles = useThemedStyles(createStyles);
   const [pendingRemove, setPendingRemove] = useState<RoomPlayerInfo | null>(
     null,
   );
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [shopOpen, setShopOpen] = useState(false);
+  const [useItem, setUseItem] = useState<ShopItemDef | null>(null);
   const disconnected = disconnectedText != null;
+
+  useEffect(() => {
+    if (disconnected) {
+      setShopOpen(false);
+      setUseItem(null);
+    }
+  }, [disconnected]);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
@@ -141,6 +165,10 @@ export function LobbyView({
       subscription.remove();
     };
   }, []);
+
+  const pendingItems = view.pendingItems ?? [];
+  const playerName = (playerId: string): string =>
+    view.players.find((player) => player.id === playerId)?.name ?? 'Player';
 
   const canStart =
     view.players.length >= MIN_PLAYERS &&
@@ -209,6 +237,20 @@ export function LobbyView({
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
         >
+          <View style={styles.walletRow}>
+            <Text style={styles.walletPoints} testID="wallet-points">
+              {points} pts
+            </Text>
+            <InkButton
+              accessibilityLabel="Shop"
+              disabled={disconnected}
+              label="Shop"
+              onPress={() => setShopOpen(true)}
+              style={styles.shopButton}
+              variant="secondary"
+            />
+          </View>
+
           <PaperPanel>
             <View style={styles.playerList}>
               {view.players.map((player, index) => {
@@ -218,6 +260,7 @@ export function LobbyView({
                   styles.playerRow,
                   !player.online && styles.offlineRow,
                 ];
+                const extraCards = player.nextRoundExtraCards ?? 0;
                 const content = (
                   <>
                     <AvatarDisc
@@ -240,6 +283,13 @@ export function LobbyView({
                       <Text style={styles.presenceText}>
                         {player.online ? 'online' : 'offline'}
                       </Text>
+                      {extraCards > 0 ? (
+                        <View style={styles.extraCardsTag}>
+                          <Text style={styles.extraCardsHint}>
+                            Starts next round with {7 + extraCards} cards
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
                   </>
                 );
@@ -287,6 +337,50 @@ export function LobbyView({
               ))}
             </View>
           </PaperPanel>
+
+          {pendingItems.length > 0 ? (
+            <View style={styles.pendingSection}>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>
+                Pending items
+              </Text>
+              {pendingItems.map((pending) => {
+                const item = shopItem(pending.itemId);
+                const isBuyer = pending.buyerId === view.you.id;
+                return (
+                  <PaperPanel
+                    key={pending.id}
+                    testID={`pending-item-${pending.id}`}
+                  >
+                    <View style={styles.pendingBody}>
+                      <Text style={styles.pendingTitle}>
+                        {`${playerName(pending.buyerId)} → ${playerName(
+                          pending.targetId,
+                        )} · ${item.name}`}
+                      </Text>
+                      <Text style={styles.pendingPrompt}>
+                        {pending.prompt}
+                      </Text>
+                      {isBuyer ? (
+                        <View style={styles.pendingActions}>
+                          <InkButton
+                            disabled={disconnected}
+                            label="Done"
+                            onPress={() => onRespondItem(pending.id, true)}
+                          />
+                          <InkButton
+                            disabled={disconnected}
+                            label="Didn't do it"
+                            onPress={() => onRespondItem(pending.id, false)}
+                            variant="secondary"
+                          />
+                        </View>
+                      ) : null}
+                    </View>
+                  </PaperPanel>
+                );
+              })}
+            </View>
+          ) : null}
 
           <RulesPanel
             settings={view.settings}
@@ -343,6 +437,38 @@ export function LobbyView({
         title="Leave the room?"
         visible={confirmLeave}
       />
+
+      <ShopSheet
+        canUse={!disconnected}
+        inventory={inventory}
+        onBuy={(itemId) => {
+          if (!disconnected) {
+            onBuyItem(itemId);
+          }
+        }}
+        onClose={() => setShopOpen(false)}
+        onUse={(itemId) => {
+          if (!disconnected) {
+            setShopOpen(false);
+            setUseItem(shopItem(itemId));
+          }
+        }}
+        points={points}
+        visible={shopOpen}
+      />
+
+      <UseItemSheet
+        item={useItem}
+        onClose={() => setUseItem(null)}
+        onSend={(targetId, prompt) => {
+          if (useItem && !disconnected) {
+            onUseItem(useItem.id, targetId, prompt);
+          }
+          setUseItem(null);
+        }}
+        targets={view.players.filter((player) => player.id !== view.you.id)}
+        visible={useItem !== null}
+      />
     </PaperBackground>
   );
 }
@@ -356,6 +482,8 @@ export function LobbyScreen({
   const status = useStore(store, (state) => state.status);
   const synced = useStore(store, (state) => state.synced);
   const statusSince = useStore(store, (state) => state.statusSince);
+  const points = useWalletStore((state) => state.points);
+  const inventory = useWalletStore((state) => state.inventory);
   const [now, setNow] = useState(() => Date.now());
   const connected = status === 'open' && synced;
 
@@ -393,10 +521,31 @@ export function LobbyScreen({
     }).catch(() => {});
   };
 
+  const handleBuyItem = (itemId: ItemId) => {
+    useWalletStore.getState().buyItem(itemId);
+  };
+
+  const handleUseItem = (
+    itemId: ItemId,
+    targetId: string,
+    prompt: string,
+  ) => {
+    const sent = store.getState().useItem(itemId, targetId, prompt);
+    if (sent) {
+      useWalletStore.getState().consumeItem(itemId);
+    }
+  };
+
+  const handleRespondItem = (pendingItemId: string, done: boolean) => {
+    store.getState().respondItem(pendingItemId, done);
+  };
+
   return (
     <LobbyView
       view={view}
       disconnectedText={disconnectedText}
+      points={points}
+      inventory={inventory}
       onCopyCode={handleCopyCode}
       onShare={handleShare}
       onUpdateSettings={(patch) => store.getState().updateSettings(patch)}
@@ -406,6 +555,9 @@ export function LobbyScreen({
       onRemovePlayer={(playerId) => store.getState().removePlayer(playerId)}
       onStartGame={() => store.getState().startGame()}
       onLeave={() => store.getState().leaveRoom()}
+      onBuyItem={handleBuyItem}
+      onUseItem={handleUseItem}
+      onRespondItem={handleRespondItem}
     />
   );
 }
@@ -477,6 +629,27 @@ function createStyles(colors: ThemeColors) {
       paddingBottom: 20,
       gap: 16,
     },
+    walletRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      borderRadius: radii.card,
+      backgroundColor: colors.surface,
+    },
+    walletPoints: {
+      fontFamily: fonts.bodyBold,
+      fontSize: 16,
+      color: colors.ink,
+    },
+    shopButton: {
+      flexShrink: 0,
+      minWidth: 96,
+    },
     reconnectBanner: {
       marginHorizontal: 16,
       marginBottom: 10,
@@ -547,6 +720,47 @@ function createStyles(colors: ThemeColors) {
       fontFamily: fonts.body,
       fontSize: fontSizes.micro,
       color: colors.inkMuted,
+    },
+    extraCardsTag: {
+      alignSelf: 'flex-start',
+      marginTop: 2,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: radii.pill,
+      borderWidth: 2,
+      borderColor: palette.red,
+      backgroundColor: colors.surface,
+    },
+    extraCardsHint: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.body,
+      color: colors.ink,
+    },
+    pendingSection: {
+      gap: 10,
+    },
+    sectionTitle: {
+      fontFamily: fonts.bodyBold,
+      fontSize: 16,
+      color: colors.ink,
+    },
+    pendingBody: {
+      padding: 12,
+      gap: 8,
+    },
+    pendingTitle: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.body,
+      color: colors.ink,
+    },
+    pendingPrompt: {
+      fontFamily: fonts.body,
+      fontSize: fontSizes.body,
+      color: colors.ink,
+    },
+    pendingActions: {
+      gap: 8,
+      marginTop: 2,
     },
     emptySlot: {
       minHeight: 56,

@@ -39,6 +39,9 @@ function makeProps(overrides: Partial<HomeViewProps> = {}): HomeViewProps {
     onJoin: jest.fn(),
     onRejoin: jest.fn(),
     onDismissNotice: jest.fn(),
+    points: 120,
+    inventory: { truth: 0, dare: 0 },
+    onBuyItem: jest.fn(),
     ...overrides,
   };
 }
@@ -233,5 +236,36 @@ describe('HomeView', () => {
     expect(screen.queryByText('Join room')).toBeNull();
     expect(screen.getByText('Create room')).toBeOnTheScreen();
     expect(screen.getByText('Rejoin K7M2QX')).toBeOnTheScreen();
+  });
+
+  it('shows wallet points and opens the shop sheet', async () => {
+    await renderHome({
+      points: 250,
+      inventory: { truth: 2, dare: 0 },
+    });
+
+    expect(screen.getByTestId('wallet-points')).toHaveTextContent('250 pts');
+    expect(screen.queryByTestId('shop-item-truth')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Shop' }));
+
+    expect(screen.getByTestId('shop-item-truth')).toBeOnTheScreen();
+    expect(screen.getByTestId('shop-item-dare')).toBeOnTheScreen();
+    expect(screen.getByText('Owned: 2')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Use Truth' })).toBeNull();
+  });
+
+  it('calls onBuyItem when buying from the home shop', async () => {
+    const { props } = await renderHome({
+      points: 250,
+      inventory: { truth: 0, dare: 0 },
+    });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Shop' }));
+    expect(screen.getByRole('button', { name: 'Buy Truth' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Buy Dare' })).toBeDisabled();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Buy Truth' }));
+    expect(props.onBuyItem).toHaveBeenCalledWith('truth');
   });
 });

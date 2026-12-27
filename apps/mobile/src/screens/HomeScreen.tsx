@@ -3,6 +3,7 @@ import {
   normalizeDisplayName,
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
+  type ItemId,
 } from '@uno/protocol';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
@@ -19,10 +20,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
+import { ShopSheet } from '@/components/sheets/ShopSheet';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import type { SavedRoom } from '@/storage/profile';
 import { useProfile } from '@/store/profile';
 import { useSession } from '@/store/session';
+import { useWalletStore } from '@/store/wallet';
 import { PaperBackground } from '@/theme/PaperBackground';
 import { fonts, fontSizes, palette, radii, type ThemeColors } from '@/theme/tokens';
 import { useTheme, useThemedStyles } from '@/theme/useTheme';
@@ -36,6 +39,9 @@ export interface HomeViewProps {
   onJoin(code: string, name: string): void;
   onRejoin(room: SavedRoom, name: string): void;
   onDismissNotice(): void;
+  points: number;
+  inventory: Record<ItemId, number>;
+  onBuyItem(itemId: ItemId): void;
 }
 
 const NAME_ERROR = 'Enter a name (1–16 characters)';
@@ -58,6 +64,9 @@ export function HomeView({
   onJoin,
   onRejoin,
   onDismissNotice,
+  points,
+  inventory,
+  onBuyItem,
 }: HomeViewProps) {
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
@@ -65,6 +74,7 @@ export function HomeView({
   const [code, setCode] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
   const [busy, setBusy] = useState<BusyAction>(null);
+  const [shopOpen, setShopOpen] = useState(false);
 
   useEffect(() => {
     if (!joining) {
@@ -190,6 +200,24 @@ export function HomeView({
                 </View>
               </PaperPanel>
 
+              <PaperPanel>
+                <View style={styles.walletRow}>
+                  <View style={styles.walletInfo}>
+                    <Text style={styles.walletLabel}>Wallet</Text>
+                    <Text style={styles.walletPoints} testID="wallet-points">
+                      {points} pts
+                    </Text>
+                  </View>
+                  <InkButton
+                    accessibilityLabel="Shop"
+                    label="Shop"
+                    onPress={() => setShopOpen(true)}
+                    style={styles.shopButton}
+                    variant="secondary"
+                  />
+                </View>
+              </PaperPanel>
+
               <ThemeToggle />
 
               {recentRoom !== null ? (
@@ -208,6 +236,16 @@ export function HomeView({
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
+
+      <ShopSheet
+        canUse={false}
+        inventory={inventory}
+        onBuy={onBuyItem}
+        onClose={() => setShopOpen(false)}
+        onUse={() => {}}
+        points={points}
+        visible={shopOpen}
+      />
     </PaperBackground>
   );
 }
@@ -221,6 +259,8 @@ export function HomeScreen() {
   const notice = useSession((state) => state.notice);
   const view = useSession((state) => state.view);
   const code = useSession((state) => state.code);
+  const points = useWalletStore((state) => state.points);
+  const inventory = useWalletStore((state) => state.inventory);
   const pushedCode = useRef<string | null>(null);
 
   useEffect(() => {
@@ -258,6 +298,10 @@ export function HomeScreen() {
     useSession.getState().clearNotice();
   };
 
+  const handleBuyItem = (itemId: ItemId) => {
+    useWalletStore.getState().buyItem(itemId);
+  };
+
   return (
     <HomeView
       key={hydrated ? 'ready' : 'initial'}
@@ -265,10 +309,13 @@ export function HomeScreen() {
       recentRoom={profileRecent}
       joining={joining}
       notice={notice}
+      points={points}
+      inventory={inventory}
       onCreate={handleCreate}
       onJoin={handleJoin}
       onRejoin={handleRejoin}
       onDismissNotice={handleDismissNotice}
+      onBuyItem={handleBuyItem}
     />
   );
 }
@@ -315,6 +362,31 @@ function createStyles(colors: ThemeColors) {
     panelBody: {
       padding: 16,
       gap: 10,
+    },
+    walletRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      padding: 14,
+    },
+    walletInfo: {
+      flex: 1,
+      gap: 2,
+    },
+    walletLabel: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.body,
+      color: colors.inkMuted,
+    },
+    walletPoints: {
+      fontFamily: fonts.bodyBold,
+      fontSize: 18,
+      color: colors.ink,
+    },
+    shopButton: {
+      flexShrink: 0,
+      minWidth: 96,
     },
     fieldLabel: {
       fontFamily: fonts.bodySemi,
