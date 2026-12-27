@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type {
   Card,
   ClientMessage,
@@ -21,6 +22,7 @@ import {
   JOIN_TIMEOUT_MS,
   type SessionStore,
 } from '@/store/session';
+import { useWalletStore } from '@/store/wallet';
 
 class FakeSocket implements RoomSocketLike {
   readonly options: RoomSocketOptions;
@@ -225,6 +227,24 @@ function basicPlayingView(overrides: Partial<RoomView> = {}): RoomView {
       { id: 'p2', name: 'Yacine', isHost: false, online: true, cardCount: 5, score: 0 },
     ],
     ...overrides,
+  });
+}
+
+function roundOverView(
+  roundPoints: number,
+  winnerId = 'p1',
+): RoomView {
+  return basicPlayingView({
+    phase: 'roundOver',
+    game: basicGameView({
+      roundResult: {
+        round: 1,
+        winnerId,
+        roundPoints,
+        scores: { p1: 0, p2: 0 },
+        hands: { p1: [], p2: [] },
+      },
+    }),
   });
 }
 
@@ -1194,6 +1214,131 @@ describe('session store', () => {
       expect(state.code).toBe('BBBBBB');
       expect(state.notice).toBeNull();
       expect(state.joining).toBe(true);
+    });
+  });
+
+  describe('wallet sync', () => {
+    beforeEach(async () => {
+      jest.restoreAllMocks();
+      await AsyncStorage.clear();
+      jest.clearAllMocks();
+      useWalletStore.getState().reset();
+    });
+
+    afterEach(() => {
+      useWalletStore.getState().reset();
+    });
+
+    it('credits a self-won round once across repeated state frames', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+
+      socket.emitMessage({
+        t: 'state',
+        seq: 2,
+        view: roundOverView(40),
+        events: [],
+      });
+
+      expect(useWalletStore.getState()).toMatchObject({
+        points: 40,
+        creditedRounds: ['K7M2QX:1'],
+      });
+
+      socket.emitMessage({
+        t: 'state',
+        seq: 3,
+        view: roundOverView(40),
+        events: [],
+      });
+
+      expect(useWalletStore.getState()).toMatchObject({
+        points: 40,
+        creditedRounds: ['K7M2QX:1'],
+      });
+      expect(h.store.getState().toasts).toHaveLength(0);
+    });
+
+    it('does not credit a round won by another player', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+
+      socket.emitMessage({
+        t: 'state',
+        seq: 2,
+        view: roundOverView(40, 'p2'),
+        events: [],
+      });
+
+      expect(useWalletStore.getState()).toMatchObject({
+        points: 0,
+        creditedRounds: [],
+      });
+      expect(h.store.getState().toasts).toHaveLength(0);
+    });
+
+    it('applies a self penalty once and pushes the exact toast once', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      useWalletStore.setState({ points: 150 });
+      const view = basicPlayingView({
+        walletPenalties: [{ id: 'pen-1', playerId: 'p1', points: -100 }],
+      });
+
+      socket.emitMessage({ t: 'state', seq: 2, view, events: [] });
+
+      let state = h.store.getState();
+      expect(useWalletStore.getState()).toMatchObject({
+        points: 50,
+        appliedPenaltyIds: ['pen-1'],
+      });
+      expect(state.toasts.map((item) => item.message)).toEqual([
+        '−100 points — you start the next round with extra cards',
+      ]);
+
+      socket.emitMessage({ t: 'state', seq: 3, view, events: [] });
+
+      state = h.store.getState();
+      expect(useWalletStore.getState()).toMatchObject({
+        points: 50,
+        appliedPenaltyIds: ['pen-1'],
+      });
+      expect(state.toasts).toHaveLength(1);
+    });
+
+    it('applies existing self penalties on joined', () => {
+      const h = createHarness();
+      h.store.getState().joinRoom('K7M2QX', 'Aya');
+      const socket = h.lastSocket();
+      const view = makeView({
+        walletPenalties: [{ id: 'pen-join', playerId: 'p1', points: -100 }],
+      });
+
+      socket.emitMessage({ t: 'joined', token: 'tok1', seq: 1, view });
+
+      expect(useWalletStore.getState()).toMatchObject({
+        points: 0,
+        appliedPenaltyIds: ['pen-join'],
+      });
+      expect(h.store.getState().toasts.map((item) => item.message)).toEqual([
+        '−100 points — you start the next round with extra cards',
+      ]);
+    });
+
+    it('ignores penalties addressed to other players', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      const view = basicPlayingView({
+        walletPenalties: [{ id: 'pen-other', playerId: 'p2', points: -100 }],
+      });
+
+      socket.emitMessage({ t: 'state', seq: 2, view, events: [] });
+
+      expect(useWalletStore.getState()).toMatchObject({
+        points: 0,
+        appliedPenaltyIds: [],
+      });
+      expect(h.store.getState().toasts).toHaveLength(0);
     });
   });
 

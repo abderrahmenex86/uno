@@ -14,6 +14,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ToastHost } from '@/components/ToastHost';
 import { useThemeStore } from '@/store/theme';
+import { useWalletStore } from '@/store/wallet';
 import { useTheme } from '@/theme/useTheme';
 
 void SplashScreen.preventAutoHideAsync();
@@ -27,12 +28,16 @@ export default function RootLayout() {
   });
   const themeHydrated = useThemeStore((state) => state.hydrated);
   const hydrateTheme = useThemeStore((state) => state.hydrate);
+  const walletHydrated = useWalletStore((state) => state.hydrated);
+  const hydrateWallet = useWalletStore((state) => state.hydrate);
   const { mode, colors } = useTheme();
-  const ready = (loaded || fontError !== null) && themeHydrated;
+  const ready =
+    (loaded || fontError !== null) && themeHydrated && walletHydrated;
 
   useEffect(() => {
     void hydrateTheme();
-  }, [hydrateTheme]);
+    void hydrateWallet();
+  }, [hydrateTheme, hydrateWallet]);
 
   useEffect(() => {
     if (fontError !== null) {

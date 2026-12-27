@@ -27,6 +27,7 @@ import {
   type SavedRoom,
 } from '@/storage/profile';
 import { useProfile } from '@/store/profile';
+import { syncWalletFromView } from '@/store/wallet';
 
 export type SessionStatus = 'idle' | ConnectionStatus;
 
@@ -456,6 +457,12 @@ export function createSessionStore(
             events: [],
             eventKey: state.eventKey + 1,
           }));
+          const penalized = syncWalletFromView(message.view);
+          if (penalized > 0) {
+            get().toast(
+              `−${penalized} points — you start the next round with extra cards`,
+            );
+          }
           return;
         }
 
@@ -509,6 +516,12 @@ export function createSessionStore(
               ? { toasts: [...state.toasts, ...eventToasts] }
               : {}),
           }));
+          const penalized = syncWalletFromView(message.view);
+          if (penalized > 0) {
+            get().toast(
+              `−${penalized} points — you start the next round with extra cards`,
+            );
+          }
           return;
         }
 
