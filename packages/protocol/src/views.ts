@@ -1,7 +1,21 @@
 import type { PlayerGameView, PublicEvent, RulesConfig } from '@uno/engine';
-import type { ClosedReason, ErrorCode } from './constants';
+import type { ClosedReason, ErrorCode, ItemId } from './constants';
 
 export type RoomPhase = 'lobby' | 'playing' | 'roundOver' | 'matchOver';
+
+export interface PendingItemInfo {
+  id: string;
+  itemId: ItemId;
+  buyerId: string;
+  targetId: string;
+  prompt: string;
+}
+
+export interface WalletPenaltyInfo {
+  id: string;
+  playerId: string;
+  points: number;
+}
 
 export interface RoomPlayerInfo {
   id: string;
@@ -10,6 +24,8 @@ export interface RoomPlayerInfo {
   online: boolean;
   cardCount: number;
   score: number;
+  /** Server always sends this field; optional for backward-compatible fixtures and older snapshots. */
+  nextRoundExtraCards?: number;
 }
 
 export interface RoomView {
@@ -21,6 +37,10 @@ export interface RoomView {
   you: { id: string; name: string; isHost: boolean };
   game: PlayerGameView | null;
   autoPlayInMs: number | null;
+  /** Server always sends this field; optional for backward-compatible fixtures and older snapshots. */
+  pendingItems?: PendingItemInfo[];
+  /** Server always sends this field; optional for backward-compatible fixtures and older snapshots. */
+  walletPenalties?: WalletPenaltyInfo[];
 }
 
 export interface JoinedMessage {

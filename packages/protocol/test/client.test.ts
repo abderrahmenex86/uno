@@ -1,7 +1,14 @@
-import type { Action } from '@uno/engine';
+import type { Action, RulesConfig } from '@uno/engine';
 import { describe, expect, it } from 'vitest';
-import { parseClientMessage } from '../src/index';
-import type { ClientMessage } from '../src/index';
+import { ITEM_PROMPT_MAX_LENGTH, parseClientMessage } from '../src/index';
+import type {
+  ClientMessage,
+  ItemId,
+  PendingItemInfo,
+  RoomPlayerInfo,
+  RoomView,
+  WalletPenaltyInfo,
+} from '../src/index';
 
 describe('parseClientMessage valid messages', () => {
   const valid: ClientMessage[] = [
@@ -27,6 +34,10 @@ describe('parseClientMessage valid messages', () => {
     { t: 'removePlayer', playerId: 'p2' },
     { t: 'leaveRoom' },
     { t: 'closeRoom' },
+    { t: 'useItem', itemId: 'truth', targetId: 'p2', prompt: 'Tell us a secret' },
+    { t: 'useItem', itemId: 'dare', targetId: 'p2', prompt: 'Do ten push-ups' },
+    { t: 'respondItem', pendingItemId: 'item1', done: true },
+    { t: 'respondItem', pendingItemId: 'item1', done: false },
   ];
 
   for (const message of valid) {
@@ -55,6 +66,36 @@ describe('parseClientMessage valid messages', () => {
     const result = parseClientMessage(JSON.stringify({ t: 'updateSettings', patch }));
     expect(result).toEqual({ ok: true, message: { t: 'updateSettings', patch } });
   });
+
+  it('trims surrounding whitespace from useItem prompt', () => {
+    const result = parseClientMessage(
+      JSON.stringify({ t: 'useItem', itemId: 'truth', targetId: 'p2', prompt: '  Tell us a secret  ' }),
+    );
+    expect(result).toEqual({
+      ok: true,
+      message: { t: 'useItem', itemId: 'truth', targetId: 'p2', prompt: 'Tell us a secret' },
+    });
+  });
+
+  it('accepts a useItem prompt of exactly ITEM_PROMPT_MAX_LENGTH characters', () => {
+    const prompt = 'x'.repeat(ITEM_PROMPT_MAX_LENGTH);
+    const result = parseClientMessage(JSON.stringify({ t: 'useItem', itemId: 'dare', targetId: 'p2', prompt }));
+    expect(result).toEqual({
+      ok: true,
+      message: { t: 'useItem', itemId: 'dare', targetId: 'p2', prompt },
+    });
+  });
+
+  it('counts the trimmed prompt towards the maximum length', () => {
+    const prompt = 'x'.repeat(ITEM_PROMPT_MAX_LENGTH);
+    const result = parseClientMessage(
+      JSON.stringify({ t: 'useItem', itemId: 'dare', targetId: 'p2', prompt: `  ${prompt}  ` }),
+    );
+    expect(result).toEqual({
+      ok: true,
+      message: { t: 'useItem', itemId: 'dare', targetId: 'p2', prompt },
+    });
+  });
 });
 
 describe('parseClientMessage rejections', () => {
@@ -81,6 +122,44 @@ describe('parseClientMessage rejections', () => {
     ['extra key on action', JSON.stringify({ t: 'action', action: { type: 'drawCard', extra: 1 } })],
     ['removePlayer missing playerId', JSON.stringify({ t: 'removePlayer' })],
     ['extra key on startGame', JSON.stringify({ t: 'startGame', extra: true })],
+    ['useItem empty prompt', JSON.stringify({ t: 'useItem', itemId: 'truth', targetId: 'p2', prompt: '' })],
+    [
+      'useItem whitespace-only prompt',
+      JSON.stringify({ t: 'useItem', itemId: 'truth', targetId: 'p2', prompt: '   \n\t ' }),
+    ],
+    [
+      'useItem prompt of length 281',
+      JSON.stringify({
+        t: 'useItem',
+        itemId: 'truth',
+        targetId: 'p2',
+        prompt: 'x'.repeat(ITEM_PROMPT_MAX_LENGTH + 1),
+      }),
+    ],
+    ['useItem bad itemId', JSON.stringify({ t: 'useItem', itemId: 'joke', targetId: 'p2', prompt: 'hi' })],
+    ['useItem missing itemId', JSON.stringify({ t: 'useItem', targetId: 'p2', prompt: 'hi' })],
+    ['useItem missing targetId', JSON.stringify({ t: 'useItem', itemId: 'truth', prompt: 'hi' })],
+    ['useItem missing prompt', JSON.stringify({ t: 'useItem', itemId: 'truth', targetId: 'p2' })],
+    [
+      'useItem empty targetId',
+      JSON.stringify({ t: 'useItem', itemId: 'truth', targetId: '', prompt: 'hi' }),
+    ],
+    [
+      'useItem non-string prompt',
+      JSON.stringify({ t: 'useItem', itemId: 'truth', targetId: 'p2', prompt: 5 }),
+    ],
+    [
+      'useItem extra key',
+      JSON.stringify({ t: 'useItem', itemId: 'truth', targetId: 'p2', prompt: 'hi', extra: 1 }),
+    ],
+    ['respondItem missing pendingItemId', JSON.stringify({ t: 'respondItem', done: true })],
+    ['respondItem empty pendingItemId', JSON.stringify({ t: 'respondItem', pendingItemId: '', done: true })],
+    ['respondItem missing done', JSON.stringify({ t: 'respondItem', pendingItemId: 'item1' })],
+    ['respondItem non-boolean done', JSON.stringify({ t: 'respondItem', pendingItemId: 'item1', done: 'yes' })],
+    [
+      'respondItem extra key',
+      JSON.stringify({ t: 'respondItem', pendingItemId: 'item1', done: true, extra: 1 }),
+    ],
   ];
 
   for (const [label, raw] of invalid) {
@@ -109,5 +188,94 @@ describe('ClientMessage action type compatibility', () => {
       const action: Action = message.action;
       expect(action).toEqual({ type: 'drawCard' });
     }
+  });
+});
+
+describe('item message and view type compatibility', () => {
+  it('narrows useItem and respondItem through the ClientMessage union', () => {
+    const messages: ClientMessage[] = [
+      { t: 'useItem', itemId: 'truth', targetId: 'p2', prompt: 'hi' },
+      { t: 'respondItem', pendingItemId: 'item1', done: true },
+    ];
+    const useItem = messages[0];
+    const respondItem = messages[1];
+    if (useItem?.t === 'useItem') {
+      const itemId: ItemId = useItem.itemId;
+      const prompt: string = useItem.prompt;
+      expect(itemId).toBe('truth');
+      expect(prompt).toBe('hi');
+    }
+    if (respondItem?.t === 'respondItem') {
+      const done: boolean = respondItem.done;
+      expect(done).toBe(true);
+    }
+  });
+
+  it('constructs RoomPlayerInfo with and without nextRoundExtraCards', () => {
+    const base: RoomPlayerInfo = {
+      id: 'p1',
+      name: 'Aya',
+      isHost: true,
+      online: true,
+      cardCount: 0,
+      score: 0,
+    };
+    const withExtra: RoomPlayerInfo = { ...base, nextRoundExtraCards: 7 };
+    expect(base.nextRoundExtraCards).toBeUndefined();
+    expect(withExtra.nextRoundExtraCards).toBe(7);
+  });
+
+  it('constructs RoomView with and without pendingItems and walletPenalties', () => {
+    const settings: RulesConfig = {
+      stackDraw2: false,
+      stackDraw4: false,
+      stackDraw4OnDraw2: false,
+      stackDraw2OnDraw4: false,
+      sevenZero: false,
+      jumpIn: false,
+      drawUntilPlayable: false,
+      challengeWild4: false,
+      callUno: false,
+      matchMode: 'single',
+    };
+    const player: RoomPlayerInfo = {
+      id: 'p1',
+      name: 'Aya',
+      isHost: true,
+      online: true,
+      cardCount: 0,
+      score: 0,
+    };
+    const viewWithoutExtras: RoomView = {
+      code: 'ABCDEF',
+      phase: 'lobby',
+      hostId: 'p1',
+      settings,
+      players: [player],
+      you: { id: 'p1', name: 'Aya', isHost: true },
+      game: null,
+      autoPlayInMs: null,
+    };
+    const pendingItem: PendingItemInfo = {
+      id: 'item1',
+      itemId: 'dare',
+      buyerId: 'p1',
+      targetId: 'p2',
+      prompt: 'Do a dance',
+    };
+    const walletPenalty: WalletPenaltyInfo = {
+      id: 'pen1',
+      playerId: 'p2',
+      points: -100,
+    };
+    const viewWithExtras: RoomView = {
+      ...viewWithoutExtras,
+      pendingItems: [pendingItem],
+      walletPenalties: [walletPenalty],
+    };
+    expect(viewWithoutExtras.pendingItems).toBeUndefined();
+    expect(viewWithoutExtras.walletPenalties).toBeUndefined();
+    expect(viewWithExtras.pendingItems).toEqual([pendingItem]);
+    expect(viewWithExtras.walletPenalties).toEqual([walletPenalty]);
   });
 });

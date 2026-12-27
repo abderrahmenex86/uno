@@ -59,3 +59,9 @@ export type ErrorCode = (typeof ERROR_CODES)[number];
 
 export const CLOSED_REASONS = ['left', 'removed', 'host_closed', 'expired', 'replaced'] as const;
 export type ClosedReason = (typeof CLOSED_REASONS)[number];
+
+export const ITEM_IDS = ['truth', 'dare'] as const;
+export type ItemId = (typeof ITEM_IDS)[number];
+export const ITEM_PROMPT_MAX_LENGTH = 280;
+export const ITEM_REFUSAL_POINTS = 100;
+export const ITEM_REFUSAL_EXTRA_CARDS = 7;

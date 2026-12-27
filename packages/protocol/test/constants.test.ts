@@ -4,6 +4,10 @@ import {
   CLOSED_REASONS,
   ERROR_CODES,
   HEARTBEAT_INTERVAL_MS,
+  ITEM_IDS,
+  ITEM_PROMPT_MAX_LENGTH,
+  ITEM_REFUSAL_EXTRA_CARDS,
+  ITEM_REFUSAL_POINTS,
   MAX_FRAME_BYTES,
   MAX_PLAYERS,
   MIN_PLAYERS,
@@ -14,6 +18,7 @@ import {
   normalizeDisplayName,
   normalizeRoomCode,
 } from '../src/index';
+import type { ItemId } from '../src/index';
 
 describe('room code alphabet and validation', () => {
   it('uses 31 unambiguous characters', () => {
@@ -114,5 +119,19 @@ describe('constants', () => {
   it('lists closed reasons and socket close codes', () => {
     expect(CLOSED_REASONS).toEqual(['left', 'removed', 'host_closed', 'expired', 'replaced']);
     expect(CLOSE_CODES).toEqual({ left: 1000, hostClosed: 4000, expired: 4000, replaced: 4001, removed: 4002 });
+  });
+});
+
+describe('item constants', () => {
+  it('pins item ids and values', () => {
+    expect(ITEM_IDS).toEqual(['truth', 'dare']);
+    expect(ITEM_PROMPT_MAX_LENGTH).toBe(280);
+    expect(ITEM_REFUSAL_POINTS).toBe(100);
+    expect(ITEM_REFUSAL_EXTRA_CARDS).toBe(7);
+  });
+
+  it('derives ItemId from ITEM_IDS', () => {
+    const itemIds: ItemId[] = [...ITEM_IDS];
+    expect(itemIds).toEqual(['truth', 'dare']);
   });
 });

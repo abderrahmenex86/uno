@@ -1,5 +1,6 @@
 import type { Action } from '@uno/engine';
 import { z } from 'zod';
+import { ITEM_IDS, ITEM_PROMPT_MAX_LENGTH } from './constants';
 
 export const colorSchema = z.enum(['red', 'yellow', 'green', 'blue']);
 
@@ -57,6 +58,15 @@ export const clientMessageSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('removePlayer'), playerId: z.string().min(1) }).strict(),
   z.object({ t: z.literal('leaveRoom') }).strict(),
   z.object({ t: z.literal('closeRoom') }).strict(),
+  z
+    .object({
+      t: z.literal('useItem'),
+      itemId: z.enum(ITEM_IDS),
+      targetId: z.string().min(1),
+      prompt: z.string().trim().min(1).max(ITEM_PROMPT_MAX_LENGTH),
+    })
+    .strict(),
+  z.object({ t: z.literal('respondItem'), pendingItemId: z.string().min(1), done: z.boolean() }).strict(),
 ]);
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
 
