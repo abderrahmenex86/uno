@@ -8,11 +8,13 @@ import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
+import * as SystemUI from 'expo-system-ui';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ToastHost } from '@/components/ToastHost';
-import { palette } from '@/theme/tokens';
+import { useThemeStore } from '@/store/theme';
+import { useTheme } from '@/theme/useTheme';
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -23,7 +25,14 @@ export default function RootLayout() {
     SpaceGrotesk_600SemiBold,
     SpaceGrotesk_700Bold,
   });
-  const ready = loaded || fontError !== null;
+  const themeHydrated = useThemeStore((state) => state.hydrated);
+  const hydrateTheme = useThemeStore((state) => state.hydrate);
+  const { mode, colors } = useTheme();
+  const ready = (loaded || fontError !== null) && themeHydrated;
+
+  useEffect(() => {
+    void hydrateTheme();
+  }, [hydrateTheme]);
 
   useEffect(() => {
     if (fontError !== null) {
@@ -37,17 +46,21 @@ export default function RootLayout() {
     }
   }, [ready]);
 
+  useEffect(() => {
+    SystemUI.setBackgroundColorAsync(colors.background).catch(() => {});
+  }, [colors.background]);
+
   if (!ready) {
     return null;
   }
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="dark" />
+      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
       <Stack
         screenOptions={{
           headerShown: false,
-          contentStyle: { backgroundColor: palette.paper },
+          contentStyle: { backgroundColor: colors.background },
         }}
       />
       <ToastHost />

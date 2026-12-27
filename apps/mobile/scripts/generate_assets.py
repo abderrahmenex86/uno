@@ -23,6 +23,7 @@ FONT_PATH = (
 SIZE = 1024
 PAPER = (245, 239, 226)
 INK = (23, 23, 23)
+CREAM = (242, 235, 221)
 YELLOW = (255, 199, 31)
 DOT_ALPHA = 20  # ~8% ink
 GRID = 9
@@ -36,12 +37,14 @@ def load_font(size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(str(FONT_PATH), size)
 
 
-def make_wordmark(target_width: int) -> Image.Image:
+def make_wordmark(
+    target_width: int, color: tuple[int, int, int] = INK
+) -> Image.Image:
     """Render 'UNO' in Archivo Black, cropped to ink and scaled to target width."""
     font = load_font(420)
     scratch = Image.new("RGBA", (2600, 1400), (0, 0, 0, 0))
     draw = ImageDraw.Draw(scratch)
-    draw.text((80, 80), "UNO", font=font, fill=(*INK, 255))
+    draw.text((80, 80), "UNO", font=font, fill=(*color, 255))
     bbox = scratch.getbbox()
     if bbox is None:
         raise RuntimeError("Failed to render UNO wordmark")
@@ -87,6 +90,7 @@ def compose(
     wordmark_width: int,
     with_paper: bool,
     rgb: bool,
+    wordmark_color: tuple[int, int, int] = INK,
 ) -> Image.Image:
     base = Image.new(
         "RGBA",
@@ -96,7 +100,7 @@ def compose(
     if with_paper:
         base = Image.alpha_composite(base, make_dot_grid())
 
-    wordmark = make_wordmark(wordmark_width)
+    wordmark = make_wordmark(wordmark_width, wordmark_color)
     wx = (SIZE - wordmark.width) // 2
     wy = (SIZE - wordmark.height) // 2
 
@@ -139,6 +143,16 @@ def main() -> None:
         (
             "splash-icon.png",
             compose(wordmark_width=680, with_paper=False, rgb=False),
+            "RGBA",
+        ),
+        (
+            "splash-icon-dark.png",
+            compose(
+                wordmark_width=680,
+                with_paper=False,
+                rgb=False,
+                wordmark_color=CREAM,
+            ),
             "RGBA",
         ),
     ]

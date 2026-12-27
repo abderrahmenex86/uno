@@ -65,3 +65,68 @@ export const fontSizes = {
   secondary: 13,
   micro: 12,
 } as const;
+
+export type ThemeMode = 'light' | 'dark';
+
+export interface ThemeColors {
+  background: string;
+  backgroundDot: string;
+  surface: string;
+  ink: string;
+  inkMuted: string;
+  shadow: string;
+  scrim: string;
+  primaryFill: string;
+  primaryLabel: string;
+  primaryShadow: string;
+  secondaryFill: string;
+  secondaryBorder: string;
+  secondaryLabel: string;
+  secondaryShadow: string;
+  ghostLabel: string;
+  dangerFill: string;
+  dangerLabel: string;
+  dangerShadow: string;
+}
+
+export const lightTheme: ThemeColors = Object.freeze({
+  background: '#F5EFE2',
+  backgroundDot: 'rgba(23,23,23,0.08)',
+  surface: '#FFFDF6',
+  ink: '#171717',
+  inkMuted: 'rgba(23,23,23,0.55)',
+  shadow: '#171717',
+  scrim: 'rgba(23,23,23,0.45)',
+  primaryFill: '#171717',
+  primaryLabel: '#FFFDF6',
+  primaryShadow: '#F0A000',
+  secondaryFill: '#FFFDF6',
+  secondaryBorder: '#171717',
+  secondaryLabel: '#171717',
+  secondaryShadow: '#171717',
+  ghostLabel: '#171717',
+  dangerFill: '#E33D4A',
+  dangerLabel: '#FFFDF6',
+  dangerShadow: '#171717',
+});
+
+export const darkTheme: ThemeColors = Object.freeze({
+  background: '#161513',
+  backgroundDot: 'rgba(242,235,221,0.07)',
+  surface: '#24211C',
+  ink: '#F2EBDD',
+  inkMuted: 'rgba(242,235,221,0.62)',
+  shadow: '#000000',
+  scrim: 'rgba(0,0,0,0.6)',
+  primaryFill: '#F2EBDD',
+  primaryLabel: '#171717',
+  primaryShadow: '#F0A000',
+  secondaryFill: '#24211C',
+  secondaryBorder: '#F2EBDD',
+  secondaryLabel: '#F2EBDD',
+  secondaryShadow: '#000000',
+  ghostLabel: '#F2EBDD',
+  dangerFill: '#E33D4A',
+  dangerLabel: '#FFFDF6',
+  dangerShadow: '#000000',
+});
