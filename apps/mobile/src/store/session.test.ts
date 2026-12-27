@@ -89,6 +89,7 @@ interface Harness {
 interface HarnessOptions {
   codes?: string[];
   now?: () => number;
+  walletSync?: (view: RoomView) => number;
 }
 
 const openStores: SessionStore[] = [];
@@ -123,6 +124,9 @@ function createHarness(options: HarnessOptions = {}): Harness {
     now,
     saveRecentRoom,
     clearRecentRoom,
+    ...(options.walletSync !== undefined
+      ? { walletSync: options.walletSync }
+      : {}),
   });
   openStores.push(store);
 
@@ -1429,6 +1433,32 @@ describe('session store', () => {
 
       expect(useWalletStore.getState()).toMatchObject({
         points: 0,
+        appliedPenaltyIds: [],
+      });
+      expect(h.store.getState().toasts).toHaveLength(0);
+    });
+
+    it('uses the injected wallet sync instead of crediting or penalizing the local wallet', () => {
+      const h = createHarness({ walletSync: () => 0 });
+      const socket = openRoom(h);
+      socket.emitMessage({
+        t: 'state',
+        seq: 2,
+        view: roundOverView(40),
+        events: [],
+      });
+      socket.emitMessage({
+        t: 'state',
+        seq: 3,
+        view: basicPlayingView({
+          walletPenalties: [{ id: 'pen-1', playerId: 'p1', points: -100 }],
+        }),
+        events: [],
+      });
+      expect(useWalletStore.getState()).toMatchObject({
+        points: 0,
+        inventory: { truth: 0, dare: 0 },
+        creditedRounds: [],
         appliedPenaltyIds: [],
       });
       expect(h.store.getState().toasts).toHaveLength(0);

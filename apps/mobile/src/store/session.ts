@@ -89,6 +89,7 @@ export interface SessionDeps {
   now: () => number;
   saveRecentRoom: (room: SavedRoom) => Promise<void> | void;
   clearRecentRoom: () => Promise<void> | void;
+  walletSync: (view: RoomView) => number;
 }
 
 export type SessionStore = UseBoundStore<StoreApi<SessionState>>;
@@ -150,6 +151,7 @@ export function createSessionStore(
     now: overrides.now ?? Date.now,
     saveRecentRoom: overrides.saveRecentRoom ?? defaultSaveRecentRoom,
     clearRecentRoom: overrides.clearRecentRoom ?? defaultClearRecentRoom,
+    walletSync: overrides.walletSync ?? syncWalletFromView,
   };
 
   return create<SessionState>()((set, get) => {
@@ -466,7 +468,7 @@ export function createSessionStore(
             events: [],
             eventKey: state.eventKey + 1,
           }));
-          const penalized = syncWalletFromView(message.view);
+          const penalized = deps.walletSync(message.view);
           if (penalized > 0) {
             get().toast(
               `−${penalized} points — you start the next round with extra cards`,
@@ -525,7 +527,7 @@ export function createSessionStore(
               ? { toasts: [...state.toasts, ...eventToasts] }
               : {}),
           }));
-          const penalized = syncWalletFromView(message.view);
+          const penalized = deps.walletSync(message.view);
           if (penalized > 0) {
             get().toast(
               `−${penalized} points — you start the next round with extra cards`,
