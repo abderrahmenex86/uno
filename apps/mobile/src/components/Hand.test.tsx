@@ -137,22 +137,22 @@ describe('Hand', () => {
     const { element } = renderHand();
     await render(element);
 
-    // Fallback width is 360: step = min(72, (360 - 64) / 2) = 72.
+    // Fallback width is 360: step = min(84, (360 - 76) / 2) = 84.
     expect(styleOf('hand-card-red5').marginLeft).toBe(0);
     expect(styleOf('hand-card-wild').marginLeft).toBe(8);
     expect(styleOf('hand-card-blueSkip').marginLeft).toBe(8);
 
     await fireEvent(screen.getByTestId('hand-row'), 'layout', {
-      nativeEvent: { layout: { width: 200, height: 90, x: 0, y: 0 } },
+      nativeEvent: { layout: { width: 200, height: 106, x: 0, y: 0 } },
     });
 
-    // Width 200: step = min(72, (200 - 64) / 2) = 68 -> marginLeft = 4.
+    // Width 200: step = min(84, (200 - 76) / 2) = 62 -> marginLeft = -14.
     expect(styleOf('hand-card-red5').marginLeft).toBe(0);
-    expect(styleOf('hand-card-wild').marginLeft).toBe(4);
-    expect(styleOf('hand-card-blueSkip').marginLeft).toBe(4);
+    expect(styleOf('hand-card-wild').marginLeft).toBe(-14);
+    expect(styleOf('hand-card-blueSkip').marginLeft).toBe(-14);
   });
 
-  it('caps the overlap step at 72 for narrow hands', async () => {
+  it('caps the hand step at card width plus the 8dp gap on wide layouts', async () => {
     const cards: Card[] = Array.from({ length: 6 }, (_, index) => ({
       id: `c${index}`,
       kind: 'number',
@@ -166,7 +166,7 @@ describe('Hand', () => {
     await render(element);
 
     await fireEvent(screen.getByTestId('hand-row'), 'layout', {
-      nativeEvent: { layout: { width: 1000, height: 90, x: 0, y: 0 } },
+      nativeEvent: { layout: { width: 1000, height: 106, x: 0, y: 0 } },
     });
 
     expect(styleOf('hand-card-c0').marginLeft).toBe(0);

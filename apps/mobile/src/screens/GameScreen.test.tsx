@@ -272,6 +272,13 @@ describe('GameScreen', () => {
     jest.restoreAllMocks();
   });
 
+  it('renders the game table without direction arrows or a seat highlight banner', async () => {
+    await renderGame(makeView({ gameOverride: { currentPlayerId: 'p2' } }));
+
+    expect(screen.queryByTestId('direction-indicator')).toBeNull();
+    expect(screen.queryByTestId('seat-highlight')).toBeNull();
+  });
+
   it('renders the prompt and hand labels, and double-tap plays a red 5 exactly once', async () => {
     const { socket } = await renderGame(makeView());
 

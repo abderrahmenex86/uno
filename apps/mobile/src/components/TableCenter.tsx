@@ -16,7 +16,6 @@ import Animated, {
 import type { Card, Color } from '@uno/protocol';
 
 import { CardBack, CardView } from '@/components/CardView';
-import { ReverseGlyph } from '@/components/icons';
 import type { Rect } from '@/game/animation';
 import { COLOR_NAMES } from '@/game/cards';
 import { durations } from '@/theme/motion';
@@ -36,7 +35,6 @@ export interface TableCenterProps {
   topCard: Card | null;
   drawPileCount: number;
   activeColor: Color | null;
-  direction: 1 | -1;
   canDraw: boolean;
   disabled?: boolean;
   onDiscardRect?(rect: Rect | null): void;
@@ -45,6 +43,7 @@ export interface TableCenterProps {
 }
 
 const discardSize = cardSizes.discard;
+const drawSize = cardSizes.draw;
 
 function measureInWindow(
   node: HostInstance | null,
@@ -74,7 +73,6 @@ export function TableCenter({
   topCard,
   drawPileCount,
   activeColor,
-  direction,
   canDraw,
   disabled = false,
   onDiscardRect,
@@ -103,8 +101,6 @@ export function TableCenter({
   }, []);
   const colorName =
     activeColor === null ? 'No color yet' : COLOR_NAMES[activeColor];
-  const directionLabel =
-    direction === 1 ? 'Direction clockwise' : 'Direction counter-clockwise';
   const topCardId = topCard === null ? null : topCard.id;
 
   const settle = useSharedValue(1);
@@ -123,21 +119,6 @@ export function TableCenter({
       { rotate: `${-8 + settle.value * 8}deg` },
       { scale: 0.94 + settle.value * 0.06 },
     ],
-  }));
-
-  const directionTurn = useSharedValue(direction === 1 ? 180 : 0);
-  useEffect(() => {
-    const target = direction === 1 ? 180 : 0;
-    if (reducedMotion) {
-      cancelAnimation(directionTurn);
-      directionTurn.value = target;
-      return undefined;
-    }
-    directionTurn.value = withTiming(target, { duration: durations.normal });
-    return undefined;
-  }, [direction, directionTurn, reducedMotion]);
-  const directionStyle = useAnimatedStyle(() => ({
-    transform: [{ perspective: 400 }, { rotateY: `${directionTurn.value}deg` }],
   }));
 
   const drawPress = useSharedValue(0);
@@ -192,19 +173,19 @@ export function TableCenter({
               style={styles.drawStack}
             >
               <CardBack
-                size="discard"
+                size="draw"
                 accessible={false}
                 testID="draw-pile-back-2"
                 style={[styles.backLayer, styles.backLayerFar]}
               />
               <CardBack
-                size="discard"
+                size="draw"
                 accessible={false}
                 testID="draw-pile-back-1"
                 style={[styles.backLayer, styles.backLayerNear]}
               />
               <CardBack
-                size="discard"
+                size="draw"
                 accessible={false}
                 testID="draw-pile-back-0"
                 style={styles.backLayerFront}
@@ -214,18 +195,6 @@ export function TableCenter({
           </Animated.View>
         </Pressable>
         <Text style={styles.countText}>{drawPileCount} cards</Text>
-      </View>
-
-      <View
-        accessible
-        accessibilityRole="image"
-        accessibilityLabel={directionLabel}
-        testID="direction-indicator"
-        style={styles.direction}
-      >
-        <Animated.View style={directionStyle}>
-          <ReverseGlyph color={colors.ink} size={28} />
-        </Animated.View>
       </View>
 
       <View style={styles.column}>
@@ -300,20 +269,20 @@ function createStyles(colors: ThemeColors) {
       opacity: 0.45,
     },
     drawStack: {
-      width: discardSize.width + 8,
-      height: discardSize.height + 8,
+      width: drawSize.width + 6,
+      height: drawSize.height + 6,
     },
     backLayer: {
       position: 'absolute',
     },
     backLayerFar: {
-      top: 8,
-      left: 8,
+      top: 6,
+      left: 6,
       transform: [{ rotate: '4deg' }],
     },
     backLayerNear: {
-      top: 4,
-      left: 4,
+      top: 3,
+      left: 3,
       transform: [{ rotate: '2deg' }],
     },
     backLayerFront: {
@@ -337,16 +306,6 @@ function createStyles(colors: ThemeColors) {
       fontFamily: fonts.body,
       fontSize: fontSizes.micro,
       color: colors.inkMuted,
-    },
-    direction: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      borderWidth: 2,
-      borderColor: colors.ink,
-      backgroundColor: colors.surface,
-      alignItems: 'center',
-      justifyContent: 'center',
     },
     discardWrap: {
       width: discardSize.width,

@@ -3,7 +3,6 @@ import type { Card, PublicEvent } from '@uno/protocol';
 import {
   DRAW_FLIGHT_MS,
   DRAW_FLIGHT_STAGGER_MS,
-  HIGHLIGHT_SLIDE_MS,
   MAX_DRAW_FLIGHT_CARDS,
   PLAY_FLIGHT_MS,
   arcPoint,
@@ -27,7 +26,6 @@ describe('animation constants', () => {
   it('exposes the pinned flight and highlight durations', () => {
     expect(PLAY_FLIGHT_MS).toBe(280);
     expect(DRAW_FLIGHT_MS).toBe(240);
-    expect(HIGHLIGHT_SLIDE_MS).toBe(220);
     expect(MAX_DRAW_FLIGHT_CARDS).toBe(4);
     expect(DRAW_FLIGHT_STAGGER_MS).toBe(90);
   });

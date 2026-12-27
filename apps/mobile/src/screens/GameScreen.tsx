@@ -25,8 +25,6 @@ import Animated, {
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
-  withRepeat,
-  withSequence,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
@@ -60,7 +58,6 @@ import {
 import {
   DRAW_FLIGHT_MS,
   DRAW_FLIGHT_STAGGER_MS,
-  HIGHLIGHT_SLIDE_MS,
   PLAY_FLIGHT_MS,
   drawFlightTiming,
   findDrawEvent,
@@ -86,7 +83,6 @@ import {
   cardSizes,
   fonts,
   fontSizes,
-  palette,
   radii,
   shadows,
   type ThemeColors,
@@ -386,117 +382,6 @@ function CardFlight({
         />
       ))}
     </View>
-  );
-}
-
-function TurnHighlight({
-  rect,
-  reducedMotion,
-}: {
-  rect: Rect | null;
-  reducedMotion: boolean;
-}) {
-  const styles = useThemedStyles(createStyles);
-  const x = useSharedValue(rect !== null ? rect.x : 0);
-  const y = useSharedValue(rect !== null ? rect.y : 0);
-  const width = useSharedValue(rect !== null ? rect.width : 0);
-  const height = useSharedValue(rect !== null ? rect.height : 0);
-  const pulse = useSharedValue(1);
-  const positionedRef = useRef(false);
-  const hasRect = rect !== null;
-  const rectX = rect !== null ? rect.x : null;
-  const rectY = rect !== null ? rect.y : null;
-  const rectWidth = rect !== null ? rect.width : null;
-  const rectHeight = rect !== null ? rect.height : null;
-
-  useEffect(() => {
-    if (!hasRect || reducedMotion) {
-      cancelAnimation(pulse);
-      pulse.value = 1;
-      return undefined;
-    }
-    pulse.value = 1;
-    pulse.value = withRepeat(
-      withSequence(
-        withTiming(1.03, { duration: durations.normal }),
-        withTiming(1, { duration: durations.normal }),
-      ),
-      -1,
-      true,
-    );
-    return () => {
-      cancelAnimation(pulse);
-    };
-  }, [hasRect, pulse, reducedMotion]);
-
-  useEffect(() => {
-    cancelAnimation(x);
-    cancelAnimation(y);
-    cancelAnimation(width);
-    cancelAnimation(height);
-    if (
-      rectX === null ||
-      rectY === null ||
-      rectWidth === null ||
-      rectHeight === null
-    ) {
-      positionedRef.current = false;
-      return undefined;
-    }
-    if (!positionedRef.current || reducedMotion) {
-      x.value = rectX;
-      y.value = rectY;
-      width.value = rectWidth;
-      height.value = rectHeight;
-      positionedRef.current = true;
-      return undefined;
-    }
-    x.value = withTiming(rectX, { duration: HIGHLIGHT_SLIDE_MS });
-    y.value = withTiming(rectY, { duration: HIGHLIGHT_SLIDE_MS });
-    width.value = withTiming(rectWidth, { duration: HIGHLIGHT_SLIDE_MS });
-    height.value = withTiming(rectHeight, { duration: HIGHLIGHT_SLIDE_MS });
-    return () => {
-      cancelAnimation(x);
-      cancelAnimation(y);
-      cancelAnimation(width);
-      cancelAnimation(height);
-    };
-  }, [
-    height,
-    rectHeight,
-    rectWidth,
-    rectX,
-    rectY,
-    reducedMotion,
-    width,
-    x,
-    y,
-  ]);
-
-  const style = useAnimatedStyle(() => ({
-    width: width.value,
-    height: height.value,
-    transform: [
-      { translateX: x.value },
-      { translateY: y.value },
-      { rotate: '-2deg' },
-      { scale: pulse.value },
-    ],
-  }));
-
-  if (rect === null) {
-    return null;
-  }
-
-  return (
-    <Animated.View
-      pointerEvents="none"
-      testID="seat-highlight"
-      accessible={false}
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={[styles.turnHighlight, style]}
-    />
   );
 }
 
@@ -1144,19 +1029,6 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
       ? 'Leaving mid-round returns your cards to the draw pile.'
       : 'You can rejoin with this code while your seat is still open.';
 
-  const activePlayerId = game?.currentPlayerId ?? null;
-  const activeSeatWindowRect =
-    activePlayerId !== null ? (seatRects[activePlayerId] ?? null) : null;
-  const turnHighlightRect: Rect | null =
-    activeSeatWindowRect !== null
-      ? {
-          x: activeSeatWindowRect.x - rootMetrics.originX - 8,
-          y: activeSeatWindowRect.y - rootMetrics.originY - 4,
-          width: activeSeatWindowRect.width + 16,
-          height: activeSeatWindowRect.height + 8,
-        }
-      : null;
-
   return (
     <PaperBackground>
       <View
@@ -1165,7 +1037,6 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
         onLayout={handleRootLayout}
         style={styles.root}
       >
-        <TurnHighlight rect={turnHighlightRect} reducedMotion={reducedMotion} />
         <SafeAreaView
           edges={['top', 'bottom', 'left', 'right']}
           style={styles.safeArea}
@@ -1226,7 +1097,6 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
                       ? flight.id
                       : null
                   }
-                  showHighlight={false}
                   onCatchUno={handleCatchUno}
                 />
               </SeatSlotView>
@@ -1244,7 +1114,6 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
               topCard={displayedTopCard}
               drawPileCount={game?.drawPileCount ?? 0}
               activeColor={game?.activeColor ?? null}
-              direction={game?.direction ?? 1}
               canDraw={(game?.you.canDraw ?? false) && connected}
               disabled={!connected}
               onDiscardRect={handleDiscardRect}
@@ -1517,14 +1386,6 @@ function createStyles(colors: ThemeColors) {
       fontSize: fontSizes.body,
       color: colors.ink,
       textAlign: 'center',
-    },
-    turnHighlight: {
-      position: 'absolute',
-      top: 0,
-      left: 0,
-      zIndex: 0,
-      borderRadius: radii.panel,
-      backgroundColor: palette.yellow,
     },
     playFlight: {
       position: 'absolute',

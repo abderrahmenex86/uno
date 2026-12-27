@@ -75,8 +75,8 @@ describe('CardView', () => {
       </View>,
     );
 
-    expect(styleOf('hand')).toMatchObject({ width: 64, height: 90 });
-    expect(styleOf('discard')).toMatchObject({ width: 76, height: 106 });
+    expect(styleOf('hand')).toMatchObject({ width: 76, height: 106 });
+    expect(styleOf('discard')).toMatchObject({ width: 92, height: 128 });
     expect(styleOf('mini')).toMatchObject({ width: 22, height: 31 });
   });
 
@@ -182,6 +182,13 @@ describe('CardBack', () => {
     await render(<CardBack size="mini" testID="back-mini" />);
 
     expect(styleOf('back-mini')).toMatchObject({ width: 22, height: 31 });
+    expect(screen.getByText('UNO')).toBeOnTheScreen();
+  });
+
+  it('renders the compact draw-pile card back size', async () => {
+    await render(<CardBack size="draw" testID="back-draw" />);
+
+    expect(styleOf('back-draw')).toMatchObject({ width: 60, height: 84 });
     expect(screen.getByText('UNO')).toBeOnTheScreen();
   });
 });

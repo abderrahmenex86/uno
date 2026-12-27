@@ -382,7 +382,6 @@ describe('dark mode game table, sheets, and GameScreen', () => {
         topCard={red7}
         drawPileCount={42}
         activeColor="red"
-        direction={1}
         canDraw
         onDraw={noop}
       />,
@@ -397,10 +396,6 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     });
     expect(styleOf(screen.getByTestId('active-color-dot'))).toMatchObject({
       backgroundColor: '#E33D4A',
-      borderColor: '#F2EBDD',
-    });
-    expect(styleOf(screen.getByTestId('direction-indicator'))).toMatchObject({
-      backgroundColor: '#24211C',
       borderColor: '#F2EBDD',
     });
     expect(styleOf(screen.getByText('42 cards'))).toMatchObject({
@@ -525,7 +520,7 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     });
   });
 
-  it('keeps the current-seat name in fixed ink on the yellow highlight in dark', async () => {
+  it('keeps the current-seat text in themed ink without a yellow highlight in dark', async () => {
     useThemeStore.setState({ preference: 'dark' });
 
     await render(
@@ -540,17 +535,15 @@ describe('dark mode game table, sheets, and GameScreen', () => {
       />,
     );
 
-    expect(styleOf(screen.getByTestId('seat-highlight'))).toMatchObject({
-      backgroundColor: '#FFC71F',
-    });
+    expect(screen.queryByTestId('seat-highlight')).toBeNull();
     expect(styleOf(screen.getByText('Aya'))).toMatchObject({
-      color: '#171717',
+      color: '#F2EBDD',
     });
     expect(styleOf(screen.getByTestId('host-star'))).toMatchObject({
-      color: '#171717',
+      color: '#F2EBDD',
     });
     expect(styleOf(screen.getByText('offline'))).toMatchObject({
-      color: '#171717',
+      color: 'rgba(242,235,221,0.62)',
     });
   });
 

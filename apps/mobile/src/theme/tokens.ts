@@ -50,8 +50,9 @@ export const radii = {
 } as const;
 
 export const cardSizes = {
-  hand: { width: 64, height: 90 },
-  discard: { width: 76, height: 106 },
+  hand: { width: 76, height: 106 },
+  discard: { width: 92, height: 128 },
+  draw: { width: 60, height: 84 },
   mini: { width: 22, height: 31 },
 } as const;
 

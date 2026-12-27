@@ -4,7 +4,6 @@ import Animated, {
   cancelAnimation,
   useAnimatedStyle,
   useSharedValue,
-  withRepeat,
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
@@ -33,7 +32,6 @@ export interface SeatProps {
   autoPlayInMs: number | null;
   disabled?: boolean;
   countPulseKey?: number | null;
-  showHighlight?: boolean;
   onCatchUno(playerId: string): void;
 }
 
@@ -46,7 +44,6 @@ export function Seat({
   autoPlayInMs,
   disabled = false,
   countPulseKey = null,
-  showHighlight = true,
   onCatchUno,
 }: SeatProps) {
   const { mode, colors } = useTheme();
@@ -54,30 +51,6 @@ export function Seat({
   const reducedMotion = useReducedMotion();
   const showCatch = unoWindowOpen && canCatchUno;
   const showSticker = player.cardCount === 1 && !showCatch;
-  const highlightVisible = showHighlight && isCurrent;
-
-  const highlightPulse = useSharedValue(1);
-  useEffect(() => {
-    if (!highlightVisible || reducedMotion) {
-      cancelAnimation(highlightPulse);
-      highlightPulse.value = 1;
-      return undefined;
-    }
-    highlightPulse.value = withRepeat(
-      withSequence(
-        withTiming(1.03, { duration: durations.normal }),
-        withTiming(1, { duration: durations.normal }),
-      ),
-      -1,
-      true,
-    );
-    return () => {
-      cancelAnimation(highlightPulse);
-    };
-  }, [highlightPulse, highlightVisible, reducedMotion]);
-  const highlightStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: '-2deg' }, { scale: highlightPulse.value }],
-  }));
 
   const stickerScale = useSharedValue(1);
   useEffect(() => {
@@ -137,14 +110,6 @@ export function Seat({
       testID={`seat-${player.id}`}
       style={[styles.root, !player.online && styles.offline]}
     >
-      {highlightVisible ? (
-        <Animated.View
-          pointerEvents="none"
-          testID="seat-highlight"
-          style={[styles.highlight, highlightStyle]}
-        />
-      ) : null}
-
       <View
         accessible
         accessibilityLabel={seatLabel}
@@ -159,17 +124,11 @@ export function Seat({
           showPresence
         />
         <View style={styles.nameRow}>
-          <Text
-            numberOfLines={1}
-            style={[styles.name, isCurrent && styles.onYellowText]}
-          >
+          <Text numberOfLines={1} style={styles.name}>
             {player.name}
           </Text>
           {player.isHost ? (
-            <Text
-              testID="host-star"
-              style={[styles.hostStar, isCurrent && styles.onYellowText]}
-            >
+            <Text testID="host-star" style={styles.hostStar}>
               ★
             </Text>
           ) : null}
@@ -184,14 +143,7 @@ export function Seat({
             <Text style={styles.countText}>{player.cardCount}</Text>
           </Animated.View>
           {!player.online ? (
-            <Text
-              style={[
-                styles.offlineText,
-                isCurrent && mode === 'dark' && styles.onYellowText,
-              ]}
-            >
-              offline
-            </Text>
+            <Text style={styles.offlineText}>offline</Text>
           ) : null}
         </View>
         {showCountdown ? (
@@ -279,16 +231,6 @@ function createStyles(colors: ThemeColors) {
     offline: {
       opacity: 0.55,
     },
-    highlight: {
-      position: 'absolute',
-      top: -4,
-      left: -8,
-      right: -8,
-      bottom: -4,
-      borderRadius: radii.panel,
-      backgroundColor: palette.yellow,
-      transform: [{ rotate: '-2deg' }],
-    },
     info: {
       alignItems: 'center',
       gap: 4,
@@ -311,9 +253,6 @@ function createStyles(colors: ThemeColors) {
       fontFamily: fonts.bodyBold,
       fontSize: fontSizes.micro,
       color: colors.ink,
-    },
-    onYellowText: {
-      color: palette.ink,
     },
     statusRow: {
       flexDirection: 'row',

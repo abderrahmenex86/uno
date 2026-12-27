@@ -99,14 +99,10 @@ describe('Seat', () => {
     expect(screen.queryByTestId('host-star')).toBeNull();
   });
 
-  it('shows the current-turn highlight only when it is their turn', async () => {
+  it('never renders a yellow turn highlight banner behind the current seat', async () => {
     const currentView = renderSeat({ isCurrent: true });
-    const current = await render(currentView.element);
-    expect(screen.getByTestId('seat-highlight')).toBeOnTheScreen();
-    await current.unmount();
+    await render(currentView.element);
 
-    const idleView = renderSeat({ isCurrent: false });
-    await render(idleView.element);
     expect(screen.queryByTestId('seat-highlight')).toBeNull();
   });
 

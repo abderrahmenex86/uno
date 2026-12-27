@@ -53,8 +53,9 @@ describe('theme tokens', () => {
   });
 
   it('pins card sizes', () => {
-    expect(cardSizes.hand).toEqual({ width: 64, height: 90 });
-    expect(cardSizes.discard).toEqual({ width: 76, height: 106 });
+    expect(cardSizes.hand).toEqual({ width: 76, height: 106 });
+    expect(cardSizes.discard).toEqual({ width: 92, height: 128 });
+    expect(cardSizes.draw).toEqual({ width: 60, height: 84 });
     expect(cardSizes.mini).toEqual({ width: 22, height: 31 });
   });
 

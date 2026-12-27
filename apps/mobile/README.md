@@ -91,10 +91,8 @@ hand card (or the opponent's seat) to the discard pile with a slight arc,
 rotation and scale settling into the pile's tilt (the top card swaps in when
 the flight lands); cards drawn or taken as a penalty fly from the draw pile to
 the acting player's hand/seat one after another, up to four card backs per draw
-event; and the turn highlight slides between seats instead of popping (the
-first render is instant). Existing UNO sticker pop, catch shake, direction
-flip, sheet slide-ups, result stagger, and hand reflow remain. With system
-reduce motion on, flights and the highlight slide are skipped.
+event. Existing UNO sticker pop, catch shake, sheet slide-ups, result stagger,
+and hand reflow remain. With system reduce motion on, flights are skipped.
 
 ## Stack
 
@@ -382,11 +380,10 @@ final manual acceptance gate from the design):
     row, Lobby wallet/Shop row, `Shop` and `Use item` sheets, pending item
     cards, and the extra-cards hint for readable contrast and focus states.
 14. **Play animations:** observe a played card fly from the hand/seat to the
-    discard pile (the top card swaps in when the flight lands), card backs fly
-    from the draw pile on draws and accepted penalties (sequentially for
-    multi-card draws, up to four), and the turn highlight slides between seats;
-    then enable system reduce motion and verify flights and the highlight slide
-    are skipped.
+    discard pile (the top card swaps in when the flight lands) and card backs
+    fly from the draw pile on draws and accepted penalties (sequentially for
+    multi-card draws, up to four); then enable system reduce motion and verify
+    flights are skipped.
 
 ## Troubleshooting
 

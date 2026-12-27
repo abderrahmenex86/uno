@@ -41,8 +41,8 @@ export interface HandProps {
 }
 
 const FALLBACK_WIDTH = 360;
-const MIN_STEP_CAP = 72;
 const CARD_WIDTH = cardSizes.hand.width;
+const MAX_STEP = CARD_WIDTH + 8;
 // Leaves room for the selected card ring and drawn "+" marker at both ends.
 const EDGE_PADDING = 12;
 
@@ -187,10 +187,7 @@ export function Hand({
   const step =
     count <= 1
       ? 0
-      : Math.min(
-          MIN_STEP_CAP,
-          (layoutWidth - CARD_WIDTH) / (count - 1),
-        );
+      : Math.min(MAX_STEP, (layoutWidth - CARD_WIDTH) / (count - 1));
 
   return (
     <View testID="hand" style={styles.root}>

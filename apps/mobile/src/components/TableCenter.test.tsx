@@ -25,7 +25,6 @@ function renderTable(
       topCard={red7}
       drawPileCount={42}
       activeColor="red"
-      direction={1}
       canDraw
       onDraw={onDraw}
       {...overrides}
@@ -114,24 +113,25 @@ describe('TableCenter', () => {
     );
   });
 
-  it('labels the direction indicator clockwise for direction 1', async () => {
-    const { element } = renderTable({ direction: 1 });
+  it('omits the direction indicator arrows from the table center', async () => {
+    const { element } = renderTable();
     await render(element);
 
-    expect(screen.getByLabelText('Direction clockwise')).toBeOnTheScreen();
-    expect(
-      screen.queryByLabelText('Direction counter-clockwise'),
-    ).toBeNull();
+    expect(screen.queryByTestId('direction-indicator')).toBeNull();
+    expect(screen.queryByLabelText(/^Direction /)).toBeNull();
   });
 
-  it('labels the direction indicator counter-clockwise for direction -1', async () => {
-    const { element } = renderTable({ direction: -1 });
+  it('renders a compact draw pile with the draw card size', async () => {
+    const { element } = renderTable();
     await render(element);
 
-    expect(
-      screen.getByLabelText('Direction counter-clockwise'),
-    ).toBeOnTheScreen();
-    expect(screen.queryByLabelText('Direction clockwise')).toBeNull();
+    for (const id of [
+      'draw-pile-back-0',
+      'draw-pile-back-1',
+      'draw-pile-back-2',
+    ]) {
+      expect(styleOf(id)).toMatchObject({ width: 60, height: 84 });
+    }
   });
 
   it('maps every active color to its name and suit color', async () => {

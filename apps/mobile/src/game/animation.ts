@@ -14,7 +14,6 @@ export interface Rect {
 
 export const PLAY_FLIGHT_MS = 280;
 export const DRAW_FLIGHT_MS = 240;
-export const HIGHLIGHT_SLIDE_MS = 220;
 export const MAX_DRAW_FLIGHT_CARDS = 4;
 export const DRAW_FLIGHT_STAGGER_MS = 90;
 
