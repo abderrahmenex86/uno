@@ -20,6 +20,7 @@ export interface MatchResultSheetProps {
   isHost: boolean;
   disabled?: boolean;
   reconnectText?: string | null;
+  training?: boolean;
   onMenu(): void;
   onRequestLeave(): void;
   onRematch(): void;
@@ -31,6 +32,7 @@ export function MatchResultSheet({
   isHost,
   disabled = false,
   reconnectText = null,
+  training = false,
   onMenu,
   onRequestLeave,
   onRematch,
@@ -96,6 +98,12 @@ export function MatchResultSheet({
                 ))}
               </View>
 
+              {training ? (
+                <Text testID="training-note" style={styles.trainingNote}>
+                  Training match — no points are earned.
+                </Text>
+              ) : null}
+
               {reconnectText != null ? (
                 <View testID="result-reconnect-banner" style={styles.reconnectBanner}>
                   <Text
@@ -113,7 +121,7 @@ export function MatchResultSheet({
                   onPress={onRematch}
                   disabled={disabled}
                 />
-                {isHost ? (
+                {isHost && !training ? (
                   <InkButton
                     label="Back to lobby"
                     onPress={onBackToLobby}
@@ -192,6 +200,11 @@ function createStyles(colors: ThemeColors) {
     },
     table: {
       gap: 8,
+    },
+    trainingNote: {
+      fontFamily: fonts.body,
+      fontSize: fontSizes.body,
+      color: colors.inkMuted,
     },
     row: {
       flexDirection: 'row',

@@ -259,6 +259,27 @@ describe('MatchResultSheet', () => {
     expect(screen.queryByRole('button', { name: 'Back to lobby' })).toBeNull();
   });
 
+  it('shows the training note and hides Back to lobby on the result sheet', async () => {
+    await render(
+      <MatchResultSheet
+        summary={makeSummary()}
+        isHost
+        training
+        onMenu={() => {}}
+        onRequestLeave={() => {}}
+        onRematch={() => {}}
+        onBackToLobby={() => {}}
+      />,
+    );
+
+    expect(
+      screen.getByText('Training match — no points are earned.'),
+    ).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Back to lobby' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Rematch' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Menu' })).toBeOnTheScreen();
+  });
+
   it('opens the menu, requests leave on Modal requestClose, and shows a reconnect banner', async () => {
     const onMenu = jest.fn();
     const onRequestLeave = jest.fn();
@@ -458,6 +479,45 @@ describe('MenuSheet', () => {
       />,
     );
     expect(screen.getByRole('button', { name: 'Back to lobby' })).toBeOnTheScreen();
+  });
+
+  it('hides online-only menu controls and shows Leave training in training mode', async () => {
+    const onLeave = jest.fn();
+    const view = makeView({
+      phase: 'matchOver',
+      players: [
+        makePlayer('p1', 'Aya', { isHost: true }),
+        makePlayer('p2', 'Yacine', { online: false }),
+      ],
+    });
+    await render(
+      <MenuSheet
+        visible
+        view={view}
+        training
+        onCopyCode={() => {}}
+        onRemovePlayer={() => {}}
+        onBackToLobby={() => {}}
+        onLeave={onLeave}
+        onCloseRoom={() => {}}
+        onDismiss={() => {}}
+      />,
+    );
+
+    expect(screen.queryByText('K7M2QX')).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Copy room code K7M2QX' }),
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove Yacine' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Close room' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back to lobby' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Leave room' })).toBeNull();
+    expect(screen.getByText('Rules in play')).toBeOnTheScreen();
+    expect(screen.getByText('Appearance')).toBeOnTheScreen();
+    const leaveButton = screen.getByRole('button', { name: 'Leave training' });
+    expect(leaveButton).toBeOnTheScreen();
+    await fireEvent.press(leaveButton);
+    expect(onLeave).toHaveBeenCalledTimes(1);
   });
 
   it('hides Back to lobby during play and Remove rows for online players', async () => {

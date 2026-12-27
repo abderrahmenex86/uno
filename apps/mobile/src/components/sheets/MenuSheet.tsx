@@ -34,6 +34,7 @@ export interface MenuSheetProps {
   onCloseRoom(): void;
   onDismiss(): void;
   disabled?: boolean;
+  training?: boolean;
 }
 
 const REMOVABLE_PHASES: readonly RoomPhase[] = [
@@ -52,6 +53,7 @@ export function MenuSheet({
   onCloseRoom,
   onDismiss,
   disabled = false,
+  training = false,
 }: MenuSheetProps) {
   const reducedMotion = useReducedMotion();
   const styles = useThemedStyles(createStyles);
@@ -97,32 +99,34 @@ export function MenuSheet({
                 Menu
               </Text>
 
-              <View style={styles.codeSection}>
-                <Text style={styles.codeLabel}>Room code</Text>
-                <View style={styles.codeWrap}>
-                  <View
-                    pointerEvents="none"
-                    style={[
-                      styles.codeShadow,
-                      {
-                        transform: [
-                          { translateX: shadows.button.dx },
-                          { translateY: shadows.button.dy },
-                        ],
-                      },
-                    ]}
-                  />
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Copy room code ${view.code}`}
-                    onPress={onCopyCode}
-                    style={styles.codeButton}
-                  >
-                    <Text style={styles.codeText}>{view.code}</Text>
-                    <Text style={styles.codeHint}>Tap to copy</Text>
-                  </Pressable>
+              {training ? null : (
+                <View style={styles.codeSection}>
+                  <Text style={styles.codeLabel}>Room code</Text>
+                  <View style={styles.codeWrap}>
+                    <View
+                      pointerEvents="none"
+                      style={[
+                        styles.codeShadow,
+                        {
+                          transform: [
+                            { translateX: shadows.button.dx },
+                            { translateY: shadows.button.dy },
+                          ],
+                        },
+                      ]}
+                    />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Copy room code ${view.code}`}
+                      onPress={onCopyCode}
+                      style={styles.codeButton}
+                    >
+                      <Text style={styles.codeText}>{view.code}</Text>
+                      <Text style={styles.codeHint}>Tap to copy</Text>
+                    </Pressable>
+                  </View>
                 </View>
-              </View>
+              )}
 
               <View style={styles.section}>
                 <Text style={styles.sectionTitle}>Rules in play</Text>
@@ -140,7 +144,7 @@ export function MenuSheet({
                 <ThemeToggle />
               </View>
 
-              {showRemoveRows && offlinePlayers.length > 0 ? (
+              {!training && showRemoveRows && offlinePlayers.length > 0 ? (
                 <View style={styles.section}>
                   <Text style={styles.sectionTitle}>Offline players</Text>
                   <View style={styles.actionList}>
@@ -158,7 +162,7 @@ export function MenuSheet({
               ) : null}
 
               <View style={styles.actionList}>
-                {showBackToLobby ? (
+                {!training && showBackToLobby ? (
                   <InkButton
                     label="Back to lobby"
                     onPress={onBackToLobby}
@@ -167,12 +171,12 @@ export function MenuSheet({
                   />
                 ) : null}
                 <InkButton
-                  label="Leave room"
+                  label={training ? 'Leave training' : 'Leave room'}
                   onPress={onLeave}
                   variant="secondary"
                   disabled={disabled}
                 />
-                {view.you.isHost ? (
+                {!training && view.you.isHost ? (
                   <InkButton
                     label="Close room"
                     onPress={onCloseRoom}

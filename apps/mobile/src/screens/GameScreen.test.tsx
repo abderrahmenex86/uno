@@ -236,11 +236,17 @@ function createConnectedStore(view: RoomView): Harness {
   };
 }
 
-async function renderGame(view: RoomView) {
+async function renderGame(
+  view: RoomView,
+  options: { training?: boolean } = {},
+) {
   const harness = createConnectedStore(view);
-  const result = await render(<GameScreen store={harness.store} />, {
-    wrapper: SafeAreaWrapper,
-  });
+  const result = await render(
+    <GameScreen store={harness.store} training={options.training} />,
+    {
+      wrapper: SafeAreaWrapper,
+    },
+  );
   return { ...harness, ...result };
 }
 
@@ -846,6 +852,50 @@ describe('GameScreen', () => {
     expect(third.socket.sent).toEqual([
       { t: 'removePlayer', playerId: 'p2' },
     ]);
+  });
+
+  it('uses training menu, leave-confirm, and result copy without online controls', async () => {
+    const view = makeView({
+      phase: 'matchOver',
+      players: [
+        makePlayer('p1', 'A', { isHost: true, cardCount: 0 }),
+        makePlayer('p2', 'Bot', { cardCount: 2 }),
+      ],
+      gameOverride: {
+        phase: 'matchOver',
+        roundResult: {
+          round: 1,
+          winnerId: 'p1',
+          roundPoints: 55,
+          scores: { p1: 55, p2: 0 },
+          hands: { p1: [], p2: [red5, wild] },
+          matchWinnerId: 'p1',
+        },
+      },
+    });
+    const { socket } = await renderGame(view, { training: true });
+
+    expect(
+      screen.getByText('Training match — no points are earned.'),
+    ).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Back to lobby' })).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('result-menu-button'));
+    expect(screen.getByText('Rules in play')).toBeOnTheScreen();
+    expect(screen.queryByText('K7M2QX')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Close room' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back to lobby' })).toBeNull();
+
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Leave training' }),
+    );
+    expect(screen.getByText('Leave training?')).toBeOnTheScreen();
+    expect(
+      screen.getByText('Return to Home? Training progress is not saved.'),
+    ).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Leave' }));
+    expect(socket.sent).toEqual([{ t: 'leaveRoom' }]);
   });
 
   it('opens the results menu at matchOver and confirms leave via requestClose', async () => {

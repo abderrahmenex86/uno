@@ -92,6 +92,7 @@ import { useThemedStyles } from '@/theme/useTheme';
 
 export interface GameScreenProps {
   store?: SessionStore;
+  training?: boolean;
 }
 
 const SEAT_SLOT_STYLES: Record<SeatPosition, ViewStyle> = {
@@ -438,7 +439,10 @@ function SeatSlotView({
   );
 }
 
-export function GameScreen({ store = useSession }: GameScreenProps) {
+export function GameScreen({
+  store = useSession,
+  training = false,
+}: GameScreenProps) {
   const view = useStore(store, (state) => state.view);
   const status = useStore(store, (state) => state.status);
   const statusSince = useStore(store, (state) => state.statusSince);
@@ -1024,8 +1028,9 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
     store.getState().removePlayer(playerId);
   };
 
-  const leaveMessage =
-    view.phase === 'playing'
+  const leaveMessage = training
+    ? 'Return to Home? Training progress is not saved.'
+    : view.phase === 'playing'
       ? 'Leaving mid-round returns your cards to the draw pile.'
       : 'You can rejoin with this code while your seat is still open.';
 
@@ -1193,6 +1198,7 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
           <MatchResultSheet
             summary={summary}
             isHost={view.you.isHost}
+            training={training}
             disabled={!connected}
             reconnectText={connected ? null : reconnectPrompt(elapsed)}
             onMenu={() => setMenuOpen(true)}
@@ -1221,6 +1227,7 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
           }}
           onDismiss={() => setMenuOpen(false)}
           disabled={!connected}
+          training={training}
         />
 
         <ConfirmDialog
@@ -1229,7 +1236,7 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
           message={leaveMessage}
           onCancel={() => setConfirmLeave(false)}
           onConfirm={handleConfirmLeave}
-          title="Leave the room?"
+          title={training ? 'Leave training?' : 'Leave the room?'}
           visible={confirmLeave}
         />
 
