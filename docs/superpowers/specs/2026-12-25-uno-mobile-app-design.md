@@ -113,6 +113,8 @@ Chosen in the lobby by the host; visible read-only to everyone else; changing se
 
 Cross-stack switches are independent: "Allow +4 on +2" works even if "Stack +2 on +2" is off. The lobby shows a small "Official rules" indicator when all switches are at official defaults (match length is not a rule switch) and a host-only "Reset to official" link.
 
+**2026-12-27 app amendment:** the mobile app no longer exposes the 7-0 rule or the First to 500 match length — matches are always single round with eight rule switches (no 7-0, no match-length control). It adds a device-local points wallet, lobby Truth/Dare shop items (refusal penalty: −100 points and 14-card start next round), and improved card play animations. See `2026-12-27-uno-shop-and-polish-design.md`. Engine/server sections below retain dormant 7-0 and `to500` support.
+
 ### 5.4 Screens and interaction
 
 All screens use the Paper & Ink system (§5.5), safe-area aware, portrait. Android back: Home exits; Lobby/Room opens leave confirmation.
@@ -512,7 +514,7 @@ GameState = {
 
 ### 7.5 Wire protocol (summary)
 
-All frames are JSON objects with a `t` discriminator; every schema is strict (unknown keys rejected). Full schemas and inferred types live in `packages/protocol`.
+All frames are JSON objects with a `t` discriminator; every schema is strict (unknown keys rejected). Full schemas and inferred types live in `packages/protocol`. The 2026-12-27 amendment adds `useItem` / `respondItem` client messages and `pendingItems`, `walletPenalties`, `players[].nextRoundExtraCards` to `RoomView` (see `2026-12-27-uno-shop-and-polish-design.md` §5).
 
 - **Client → server:**
   - `{ t: 'join', name?: string, token?: string, create?: boolean }`
