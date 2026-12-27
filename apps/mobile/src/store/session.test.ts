@@ -813,7 +813,6 @@ describe('session store', () => {
       state.sync();
       state.updateSettings({ stackDraw2: true });
       state.startGame();
-      state.startNextRound();
       state.rematch();
       state.backToLobby();
       state.removePlayer('p2');
@@ -823,7 +822,6 @@ describe('session store', () => {
         { t: 'sync' },
         { t: 'updateSettings', patch: { stackDraw2: true } },
         { t: 'startGame' },
-        { t: 'startNextRound' },
         { t: 'rematch' },
         { t: 'backToLobby' },
         { t: 'removePlayer', playerId: 'p2' },
@@ -839,7 +837,6 @@ describe('session store', () => {
         state.sync();
         state.updateSettings({ stackDraw2: true });
         state.startGame();
-        state.startNextRound();
         state.rematch();
         state.backToLobby();
         state.removePlayer('p2');

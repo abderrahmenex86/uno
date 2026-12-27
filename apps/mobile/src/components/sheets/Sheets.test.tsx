@@ -3,7 +3,6 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import type { Color } from '@uno/protocol';
 
 import { ColorPickerSheet } from '@/components/sheets/ColorPickerSheet';
-import { SwapTargetSheet } from '@/components/sheets/SwapTargetSheet';
 import { suitColors } from '@/theme/tokens';
 
 function styleOf(testID: string): ViewStyle {
@@ -106,91 +105,3 @@ describe('ColorPickerSheet', () => {
   });
 });
 
-describe('SwapTargetSheet', () => {
-  const targets = [
-    { id: 'p2', name: 'Aya', cardCount: 4 },
-    { id: 'p3', name: 'Yacine', cardCount: 2 },
-  ];
-
-  it('renders nothing when hidden', async () => {
-    const { toJSON } = await render(
-      <SwapTargetSheet
-        visible={false}
-        targets={targets}
-        onPick={() => {}}
-        onDismiss={() => {}}
-      />,
-    );
-
-    expect(toJSON()).toBeNull();
-    expect(screen.queryByText('Swap hands with…')).toBeNull();
-  });
-
-  it('shows the title and a labeled row per target', async () => {
-    await render(
-      <SwapTargetSheet
-        visible
-        targets={targets}
-        onPick={() => {}}
-        onDismiss={() => {}}
-      />,
-    );
-
-    expect(screen.getByText('Swap hands with…')).toBeOnTheScreen();
-    expect(screen.getByText('Aya')).toBeOnTheScreen();
-    expect(screen.getByText('4 cards')).toBeOnTheScreen();
-    expect(screen.getByText('Yacine')).toBeOnTheScreen();
-    expect(screen.getByText('2 cards')).toBeOnTheScreen();
-
-    expect(
-      screen.getByRole('button', { name: 'Aya, 4 cards' }),
-    ).toBeOnTheScreen();
-    expect(
-      screen.getByRole('button', { name: 'Yacine, 2 cards' }),
-    ).toBeOnTheScreen();
-  });
-
-  it('calls onPick with the chosen target id', async () => {
-    const onPick = jest.fn();
-    const onDismiss = jest.fn();
-    await render(
-      <SwapTargetSheet
-        visible
-        targets={targets}
-        onPick={onPick}
-        onDismiss={onDismiss}
-      />,
-    );
-
-    await fireEvent.press(
-      screen.getByRole('button', { name: 'Aya, 4 cards' }),
-    );
-    expect(onPick).toHaveBeenCalledTimes(1);
-    expect(onPick).toHaveBeenCalledWith('p2');
-
-    await fireEvent.press(
-      screen.getByRole('button', { name: 'Yacine, 2 cards' }),
-    );
-    expect(onPick).toHaveBeenCalledTimes(2);
-    expect(onPick).toHaveBeenLastCalledWith('p3');
-    expect(onDismiss).not.toHaveBeenCalled();
-  });
-
-  it('calls onDismiss from Cancel and the backdrop', async () => {
-    const onDismiss = jest.fn();
-    await render(
-      <SwapTargetSheet
-        visible
-        targets={targets}
-        onPick={() => {}}
-        onDismiss={onDismiss}
-      />,
-    );
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
-    expect(onDismiss).toHaveBeenCalledTimes(1);
-
-    await fireEvent.press(screen.getByTestId('sheet-backdrop'));
-    expect(onDismiss).toHaveBeenCalledTimes(2);
-  });
-});

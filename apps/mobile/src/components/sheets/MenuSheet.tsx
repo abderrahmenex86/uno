@@ -65,9 +65,7 @@ export function MenuSheet({
   const offlinePlayers = view.players.filter(
     (player) => !player.online && player.id !== view.you.id,
   );
-  const showBackToLobby =
-    view.you.isHost &&
-    (view.phase === 'roundOver' || view.phase === 'matchOver');
+  const showBackToLobby = view.you.isHost && view.phase === 'matchOver';
 
   return (
     <Modal

@@ -5,7 +5,6 @@ export type RuleToggleKey =
   | 'stackDraw4'
   | 'stackDraw4OnDraw2'
   | 'stackDraw2OnDraw4'
-  | 'sevenZero'
   | 'jumpIn'
   | 'drawUntilPlayable'
   | 'challengeWild4'
@@ -39,12 +38,6 @@ export const RULE_TOGGLES: readonly RuleToggleDef[] = [
     key: 'stackDraw2OnDraw4',
     label: 'Allow +2 on +4',
     description: 'A +2 may be stacked onto an active +4.',
-  },
-  {
-    key: 'sevenZero',
-    label: '7-0',
-    description:
-      'Playing a 7 swaps hands with a chosen player; playing a 0 rotates all hands in the current direction.',
   },
   {
     key: 'jumpIn',
@@ -83,11 +76,6 @@ export const OFFICIAL_RULES: Readonly<RulesConfig> = Object.freeze({
   matchMode: 'single',
 });
 
-export const MATCH_MODE_OPTIONS = [
-  { value: 'single', label: 'Single round' },
-  { value: 'to500', label: 'First to 500' },
-] as const;
-
 export function isOfficialRules(config: RulesConfig): boolean {
   return RULE_TOGGLES.every(
     (toggle) => config[toggle.key] === OFFICIAL_RULES[toggle.key],
@@ -105,15 +93,12 @@ export function officialRulesPatch(): RulesConfigPatch {
     drawUntilPlayable: OFFICIAL_RULES.drawUntilPlayable,
     challengeWild4: OFFICIAL_RULES.challengeWild4,
     callUno: OFFICIAL_RULES.callUno,
+    matchMode: OFFICIAL_RULES.matchMode,
   };
 }
 
 export function rulesInPlay(config: RulesConfig): string[] {
-  const matchLabel =
-    MATCH_MODE_OPTIONS.find((option) => option.value === config.matchMode)
-      ?.label ?? 'Single round';
-  const enabled = RULE_TOGGLES.filter((toggle) => config[toggle.key]).map(
+  return RULE_TOGGLES.filter((toggle) => config[toggle.key]).map(
     (toggle) => toggle.label,
   );
-  return [matchLabel, ...enabled];
 }

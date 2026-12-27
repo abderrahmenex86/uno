@@ -4,7 +4,6 @@ import type { RulesConfig, RulesConfigPatch } from '@uno/protocol';
 import { PaperPanel } from '@/components/PaperPanel';
 import {
   isOfficialRules,
-  MATCH_MODE_OPTIONS,
   RULE_TOGGLES,
   type RuleToggleDef,
 } from '@/game/rules';
@@ -29,13 +28,6 @@ export function RulesPanel({
   const styles = useThemedStyles(createStyles);
   const official = isOfficialRules(settings);
   const locked = !isHost || disabled;
-
-  const selectMode = (value: (typeof MATCH_MODE_OPTIONS)[number]['value']) => {
-    if (locked || value === settings.matchMode) {
-      return;
-    }
-    onChange({ matchMode: value });
-  };
 
   const toggleRule = (toggle: RuleToggleDef) => {
     if (locked) {
@@ -72,36 +64,6 @@ export function RulesPanel({
             <Text style={styles.resetText}>Reset to official</Text>
           </Pressable>
         ) : null}
-
-        <View style={styles.segmentRow}>
-          {MATCH_MODE_OPTIONS.map((option) => {
-            const selected = settings.matchMode === option.value;
-            return (
-              <Pressable
-                key={option.value}
-                accessibilityRole="button"
-                accessibilityLabel={option.label}
-                accessibilityState={{ selected, disabled: locked }}
-                disabled={locked}
-                onPress={() => selectMode(option.value)}
-                style={[
-                  styles.segment,
-                  selected && styles.segmentSelected,
-                  locked && styles.disabledControl,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.segmentLabel,
-                    selected && styles.segmentLabelSelected,
-                  ]}
-                >
-                  {option.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
 
         {!isHost ? (
           <Text style={styles.hostHint}>
@@ -192,35 +154,6 @@ function createStyles(colors: ThemeColors) {
       fontSize: fontSizes.body,
       color: colors.ink,
       textDecorationLine: 'underline',
-    },
-    segmentRow: {
-      flexDirection: 'row',
-      gap: 8,
-    },
-    segment: {
-      flex: 1,
-      minHeight: 44,
-      paddingHorizontal: 10,
-      paddingVertical: 10,
-      borderRadius: radii.button,
-      borderWidth: 2,
-      borderColor: colors.ink,
-      backgroundColor: colors.surface,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    segmentSelected: {
-      backgroundColor: palette.yellow,
-      borderColor: palette.ink,
-    },
-    segmentLabel: {
-      fontFamily: fonts.bodySemi,
-      fontSize: fontSizes.body,
-      color: colors.ink,
-      textAlign: 'center',
-    },
-    segmentLabelSelected: {
-      color: palette.ink,
     },
     hostHint: {
       fontFamily: fonts.bodySemi,

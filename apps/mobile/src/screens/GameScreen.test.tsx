@@ -653,7 +653,7 @@ describe('GameScreen', () => {
     expect(screen.getByTestId('reconnect-scrim')).toBeOnTheScreen();
   });
 
-  it('shows the round result sheet and starts the next round', async () => {
+  it('renders a legacy roundOver view without a result sheet or next-round action', async () => {
     const view = makeView({
       phase: 'roundOver',
       gameOverride: {
@@ -667,13 +667,14 @@ describe('GameScreen', () => {
         },
       },
     });
-    const { socket } = await renderGame(view);
+    await renderGame(view);
 
-    expect(screen.getByText('A wins the round')).toBeOnTheScreen();
-    expect(screen.getByText('+55 points')).toBeOnTheScreen();
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Next round' }));
-    expect(socket.sent).toEqual([{ t: 'startNextRound' }]);
+    expect(screen.getByTestId('table-center')).toBeOnTheScreen();
+    expect(screen.queryByTestId('round-result-modal')).toBeNull();
+    expect(screen.queryByTestId('match-result-modal')).toBeNull();
+    expect(screen.queryByText('A wins the round')).toBeNull();
+    expect(screen.queryByText('A wins!')).toBeNull();
+    expect(screen.queryByText('Next round')).toBeNull();
   });
 
   it('shows the match result sheet with rematch and host back to lobby', async () => {
@@ -750,7 +751,7 @@ describe('GameScreen', () => {
     });
   });
 
-  it('opens the results menu at roundOver and lets a non-host leave after confirming', async () => {
+  it('opens the legacy roundOver menu from the top bar and lets a non-host leave after confirming', async () => {
     const view = makeView({
       phase: 'roundOver',
       players: [
@@ -771,7 +772,7 @@ describe('GameScreen', () => {
     });
     const { socket } = await renderGame(view);
 
-    await fireEvent.press(screen.getByTestId('result-menu-button'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Menu' }));
     expect(screen.getByText('Rules in play')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Close room' })).toBeNull();
     expect(
@@ -784,22 +785,23 @@ describe('GameScreen', () => {
     expect(socket.sent).toEqual([{ t: 'leaveRoom' }]);
   });
 
-  it('opens the results menu at roundOver for host close, back to lobby, and offline remove', async () => {
+  it('opens the results menu at matchOver for host close, back to lobby, and offline remove', async () => {
     const makeOfflineResultView = () =>
       makeView({
-        phase: 'roundOver',
+        phase: 'matchOver',
         players: [
           makePlayer('p1', 'A', { isHost: true, cardCount: 0 }),
           makePlayer('p2', 'Aya', { cardCount: 2, online: false }),
         ],
         gameOverride: {
-          phase: 'roundOver',
+          phase: 'matchOver',
           roundResult: {
             round: 1,
             winnerId: 'p1',
             roundPoints: 55,
             scores: { p1: 55, p2: 0 },
             hands: { p1: [], p2: [red5, wild] },
+            matchWinnerId: 'p1',
           },
         },
       });
@@ -865,32 +867,7 @@ describe('GameScreen', () => {
     expect(socket.sent).toEqual([{ t: 'leaveRoom' }]);
   });
 
-  it('shows reconnect text inside the result sheets while disconnected', async () => {
-    const roundView = makeView({
-      phase: 'roundOver',
-      gameOverride: {
-        phase: 'roundOver',
-        roundResult: {
-          round: 1,
-          winnerId: 'p1',
-          roundPoints: 55,
-          scores: { p1: 55, p2: 0 },
-          hands: { p1: [], p2: [red5, wild] },
-        },
-      },
-    });
-    const round = await renderGame(roundView);
-    await act(async () => {
-      round.socket.emitStatus('reconnecting');
-    });
-    expect(
-      within(screen.getByTestId('result-reconnect-banner')).getByText(
-        'Reconnecting…',
-      ),
-    ).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Next round' })).toBeDisabled();
-    await round.unmount();
-
+  it('shows reconnect text inside the match result sheet while disconnected', async () => {
     const matchView = makeView({
       phase: 'matchOver',
       gameOverride: {
@@ -917,10 +894,9 @@ describe('GameScreen', () => {
     expect(screen.getByRole('button', { name: 'Rematch' })).toBeDisabled();
   });
 
-  it('picks a 7-0 swap target from the target sheet', async () => {
+  it('plays a 7 directly without a swap target sheet', async () => {
     const red7: Card = { id: 'red7', kind: 'number', color: 'red', value: 7 };
     const view = makeView({
-      settings: { ...OFFICIAL_RULES, sevenZero: true },
       players: [
         makePlayer('p1', 'A', { isHost: true, cardCount: 3 }),
         makePlayer('p2', 'Aya', { cardCount: 4 }),
@@ -939,13 +915,11 @@ describe('GameScreen', () => {
     await fireEvent.press(seven);
     await fireEvent.press(seven);
 
-    expect(screen.getByText('Swap hands with…')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByRole('button', { name: 'Aya, 4 cards' }));
-
+    expect(screen.queryByText('Swap hands with…')).toBeNull();
     expect(socket.sent).toEqual([
       {
         t: 'action',
-        action: { type: 'playCard', cardId: 'red7', swapTargetId: 'p2' },
+        action: { type: 'playCard', cardId: 'red7' },
       },
     ]);
   });

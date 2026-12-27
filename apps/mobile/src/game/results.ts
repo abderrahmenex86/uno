@@ -15,8 +15,6 @@ export interface ResultSummary {
   winnerName: string;
   roundPoints: number;
   rows: ResultRow[];
-  isSingleRound: boolean;
-  matchWinnerId: string | null;
 }
 
 export function summarizeResult(view: RoomView): ResultSummary | null {
@@ -49,7 +47,5 @@ export function summarizeResult(view: RoomView): ResultSummary | null {
     winnerName: winner?.name ?? 'Player',
     roundPoints: roundResult.roundPoints,
     rows,
-    isSingleRound: view.settings.matchMode === 'single',
-    matchWinnerId: roundResult.matchWinnerId ?? null,
   };
 }

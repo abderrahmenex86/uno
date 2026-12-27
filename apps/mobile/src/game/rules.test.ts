@@ -2,7 +2,6 @@ import type { RulesConfig } from '@uno/protocol';
 
 import {
   isOfficialRules,
-  MATCH_MODE_OPTIONS,
   OFFICIAL_RULES,
   officialRulesPatch,
   RULE_TOGGLES,
@@ -31,12 +30,6 @@ const EXPECTED_TOGGLES = [
     key: 'stackDraw2OnDraw4',
     label: 'Allow +2 on +4',
     description: 'A +2 may be stacked onto an active +4.',
-  },
-  {
-    key: 'sevenZero',
-    label: '7-0',
-    description:
-      'Playing a 7 swaps hands with a chosen player; playing a 0 rotates all hands in the current direction.',
   },
   {
     key: 'jumpIn',
@@ -76,7 +69,7 @@ const EXPECTED_OFFICIAL: RulesConfig = {
 };
 
 describe('rules metadata', () => {
-  it('lists the nine rule toggles in design-table order with exact labels and descriptions', () => {
+  it('lists the eight rule toggles in design-table order with exact labels and descriptions', () => {
     expect(
       RULE_TOGGLES.map(({ key, label, description }) => ({
         key,
@@ -86,24 +79,19 @@ describe('rules metadata', () => {
     ).toEqual(EXPECTED_TOGGLES);
   });
 
-  it('defines the official defaults', () => {
+  it('defines the official defaults including hidden legacy fields', () => {
     expect(OFFICIAL_RULES).toEqual(EXPECTED_OFFICIAL);
+    expect(OFFICIAL_RULES.sevenZero).toBe(false);
+    expect(OFFICIAL_RULES.matchMode).toBe('single');
   });
 
-  it('offers the two match length options in order', () => {
-    expect(MATCH_MODE_OPTIONS).toEqual([
-      { value: 'single', label: 'Single round' },
-      { value: 'to500', label: 'First to 500' },
-    ]);
-  });
-
-  it('treats rules as official based only on the nine booleans', () => {
+  it('treats rules as official based only on the eight visible booleans', () => {
     expect(isOfficialRules(OFFICIAL_RULES)).toBe(true);
     expect(isOfficialRules({ ...OFFICIAL_RULES, matchMode: 'to500' })).toBe(
       true,
     );
     expect(isOfficialRules({ ...OFFICIAL_RULES, sevenZero: true })).toBe(
-      false,
+      true,
     );
 
     for (const toggle of RULE_TOGGLES) {
@@ -113,13 +101,16 @@ describe('rules metadata', () => {
     }
   });
 
-  it('builds an official reset patch with all nine booleans and no matchMode', () => {
+  it('builds an official reset patch with the eight visible booleans plus hidden defaults', () => {
     const patch = officialRulesPatch();
 
     expect(Object.keys(patch).sort()).toEqual(
-      RULE_TOGGLES.map((toggle) => toggle.key).sort(),
+      [
+        ...RULE_TOGGLES.map((toggle) => toggle.key),
+        'sevenZero',
+        'matchMode',
+      ].sort(),
     );
-    expect(patch).not.toHaveProperty('matchMode');
     expect(patch).toEqual({
       stackDraw2: false,
       stackDraw4: false,
@@ -130,25 +121,20 @@ describe('rules metadata', () => {
       drawUntilPlayable: false,
       challengeWild4: true,
       callUno: true,
+      matchMode: 'single',
     });
   });
 
-  it('lists rules in play with match length first, then enabled toggles in order', () => {
+  it('lists only enabled toggles in play without a match-length label', () => {
     expect(
       rulesInPlay({
         ...OFFICIAL_RULES,
         matchMode: 'to500',
         sevenZero: true,
       }),
-    ).toEqual([
-      'First to 500',
-      '7-0',
-      'Wild Draw Four challenge',
-      'Call UNO',
-    ]);
+    ).toEqual(['Wild Draw Four challenge', 'Call UNO']);
 
     expect(rulesInPlay(OFFICIAL_RULES)).toEqual([
-      'Single round',
       'Wild Draw Four challenge',
       'Call UNO',
     ]);
@@ -160,7 +146,6 @@ describe('rules metadata', () => {
         jumpIn: true,
       }),
     ).toEqual([
-      'Single round',
       'Stack +2 on +2',
       'Jump-in',
       'Wild Draw Four challenge',

@@ -338,22 +338,22 @@ describe('dark mode rendering', () => {
       color: '#F2EBDD',
     });
 
-    const selected = screen.getByRole('button', { name: 'Single round' });
-    expect(styleOf(selected)).toMatchObject({
+    expect(styleOf(screen.getByText('Rules'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+    const officialPill = screen.getByText('Official rules').parent;
+    expect(officialPill).not.toBeNull();
+    expect(styleOf(officialPill!)).toMatchObject({
       backgroundColor: '#FFC71F',
       borderColor: '#171717',
     });
-    expect(styleOf(screen.getByText('Single round'))).toMatchObject({
+    expect(styleOf(screen.getByText('Official rules'))).toMatchObject({
       color: '#171717',
     });
-
-    const unselected = screen.getByRole('button', { name: 'First to 500' });
-    expect(styleOf(unselected)).toMatchObject({
-      backgroundColor: '#24211C',
-      borderColor: '#F2EBDD',
-    });
-    expect(styleOf(screen.getByText('First to 500'))).toMatchObject({
+    expect(styleOf(screen.getByText('Stack +2 on +2'))).toMatchObject({
       color: '#F2EBDD',
     });
+    expect(screen.queryByRole('button', { name: 'Single round' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'First to 500' })).toBeNull();
   });
 });

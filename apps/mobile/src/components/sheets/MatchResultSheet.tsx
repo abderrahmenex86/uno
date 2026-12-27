@@ -27,9 +27,6 @@ export interface MatchResultSheetProps {
 }
 
 function scoreForRow(row: ResultRow, summary: ResultSummary): number {
-  if (!summary.isSingleRound) {
-    return row.totalScore;
-  }
   return row.isWinner ? summary.roundPoints : row.handPoints;
 }
 
@@ -45,9 +42,7 @@ export function MatchResultSheet({
 }: MatchResultSheetProps) {
   const reducedMotion = useReducedMotion();
   const styles = useThemedStyles(createStyles);
-  const headline = summary.isSingleRound
-    ? `${summary.winnerName} wins!`
-    : `${summary.winnerName} wins the match!`;
+  const headline = `${summary.winnerName} wins!`;
 
   return (
     <Modal

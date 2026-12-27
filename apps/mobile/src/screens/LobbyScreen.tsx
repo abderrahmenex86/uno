@@ -50,9 +50,6 @@ export interface LobbyViewProps {
   disconnectedText?: string | null;
 }
 
-const SCORING_NOTE =
-  'First to 500: the winner of each round scores the cards left in every other hand. First to 500 points wins the match.';
-
 interface HeaderActionProps {
   label: string;
   accessibilityLabel?: string;
@@ -298,10 +295,6 @@ export function LobbyView({
             onChange={onUpdateSettings}
             onReset={onResetRules}
           />
-
-          {view.settings.matchMode === 'to500' ? (
-            <Text style={styles.scoringNote}>{SCORING_NOTE}</Text>
-          ) : null}
         </ScrollView>
 
         <View style={styles.footer}>
@@ -572,12 +565,6 @@ function createStyles(colors: ThemeColors) {
       fontSize: fontSizes.body,
       color: colors.inkMuted,
       textAlign: 'center',
-    },
-    scoringNote: {
-      fontFamily: fonts.body,
-      fontSize: fontSizes.secondary,
-      lineHeight: 18,
-      color: colors.inkMuted,
     },
     footer: {
       paddingHorizontal: 16,

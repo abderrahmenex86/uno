@@ -417,20 +417,23 @@ describe('LobbyView', () => {
     }
   });
 
-  it('shows the scoring note only for First to 500', async () => {
-    const note =
-      'First to 500: the winner of each round scores the cards left in every other hand. First to 500 points wins the match.';
-
-    const single = await renderLobby(
-      lobbyView({ settings: { ...OFFICIAL_RULES, matchMode: 'single' } }),
-    );
-    expect(screen.queryByText(note)).toBeNull();
-    await single.unmount();
-
+  it('shows no match-length control or scoring note for legacy settings', async () => {
     await renderLobby(
-      lobbyView({ settings: { ...OFFICIAL_RULES, matchMode: 'to500' } }),
+      lobbyView({
+        settings: {
+          ...OFFICIAL_RULES,
+          sevenZero: true,
+          matchMode: 'to500',
+        },
+      }),
     );
-    expect(screen.getByText(note)).toBeOnTheScreen();
+
+    expect(screen.queryByRole('button', { name: 'Single round' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'First to 500' })).toBeNull();
+    expect(screen.queryByText('Single round')).toBeNull();
+    expect(screen.queryByText('First to 500')).toBeNull();
+    expect(screen.queryByRole('switch', { name: '7-0' })).toBeNull();
+    expect(screen.queryByText(/winner of each round scores/)).toBeNull();
   });
 
   it('shows a reconnect banner and disables room controls while disconnected', async () => {
@@ -448,20 +451,18 @@ describe('LobbyView', () => {
     const start = screen.getByRole('button', { name: 'Start game' });
     const remove = screen.getByRole('button', { name: 'Remove Yacine' });
     const toggle = screen.getByRole('switch', { name: 'Stack +2 on +2' });
-    const mode = screen.getByRole('button', { name: 'First to 500' });
     expect(copy).toBeDisabled();
     expect(share).toBeDisabled();
     expect(start).toBeDisabled();
     expect(remove).toBeDisabled();
     expect(toggle).toBeDisabled();
-    expect(mode).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'First to 500' })).toBeNull();
 
     await fireEvent.press(copy);
     await fireEvent.press(share);
     await fireEvent.press(start);
     await fireEvent.press(remove);
     await fireEvent.press(toggle);
-    await fireEvent.press(mode);
     expect(props.onCopyCode).not.toHaveBeenCalled();
     expect(props.onShare).not.toHaveBeenCalled();
     expect(props.onStartGame).not.toHaveBeenCalled();
@@ -501,16 +502,18 @@ describe('LobbyScreen (connected)', () => {
   it('sends updateSettings when the host toggles a rule', async () => {
     const { socket } = await renderConnectedLobby(lobbyView());
 
-    await fireEvent.press(screen.getByRole('switch', { name: '7-0' }));
+    await fireEvent.press(
+      screen.getByRole('switch', { name: 'Stack +2 on +2' }),
+    );
 
     expect(socket.sent).toEqual([
-      { t: 'updateSettings', patch: { sevenZero: true } },
+      { t: 'updateSettings', patch: { stackDraw2: true } },
     ]);
   });
 
   it('sends the official reset patch when the host resets non-official rules', async () => {
     const { socket } = await renderConnectedLobby(
-      lobbyView({ settings: { ...OFFICIAL_RULES, sevenZero: true } }),
+      lobbyView({ settings: { ...OFFICIAL_RULES, stackDraw2: true } }),
     );
 
     await fireEvent.press(

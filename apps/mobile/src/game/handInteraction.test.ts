@@ -22,9 +22,6 @@ function context(overrides: Partial<HandContext> = {}): HandContext {
   return {
     hand,
     playableIds: overrides.playableIds ?? hand.map((card) => card.id),
-    sevenZero: false,
-    playerCount: 2,
-    ...overrides,
   };
 }
 
@@ -57,7 +54,6 @@ describe('handInteraction', () => {
 
       expect(second.command).toEqual({ type: 'playCard', cardId: 'red5' });
       expect(second.command).not.toHaveProperty('chosenColor');
-      expect(second.command).not.toHaveProperty('swapTargetId');
       expect(second.state).toEqual({ selectedCardId: null, sheet: null });
     });
 
@@ -130,18 +126,16 @@ describe('handInteraction', () => {
       });
     });
 
-    it('plays a non-7 card directly with sevenZero enabled', () => {
+    it('plays a 7 directly without opening a sheet', () => {
       const ctx = context({
-        hand: [red5],
-        playableIds: ['red5'],
-        sevenZero: true,
-        playerCount: 4,
+        hand: [blue7],
+        playableIds: ['blue7'],
       });
-      const result = doubleTap('red5', ctx);
+      const result = doubleTap('blue7', ctx);
 
       expect(result.second.command).toEqual({
         type: 'playCard',
-        cardId: 'red5',
+        cardId: 'blue7',
       });
       expect(result.second.state).toEqual({
         selectedCardId: null,
@@ -149,79 +143,10 @@ describe('handInteraction', () => {
       });
     });
 
-    it('opens the swap-target sheet for a 7 with 7-0 in a 3-player game', () => {
-      const ctx = context({
-        hand: [blue7],
-        playableIds: ['blue7'],
-        sevenZero: true,
-        playerCount: 3,
-      });
-      const result = doubleTap('blue7', ctx);
-
-      expect(result.second.command).toBeNull();
-      expect(result.second.state.sheet).toEqual({
-        kind: 'swapTarget',
-        cardId: 'blue7',
-      });
-    });
-
-    it('opens the swap-target sheet for a 7 with 7-0 in a 4-player game', () => {
-      const ctx = context({
-        hand: [blue7],
-        playableIds: ['blue7'],
-        sevenZero: true,
-        playerCount: 4,
-      });
-      const result = doubleTap('blue7', ctx);
-
-      expect(result.second.command).toBeNull();
-      expect(result.second.state.sheet).toEqual({
-        kind: 'swapTarget',
-        cardId: 'blue7',
-      });
-    });
-
-    it('plays a 7 directly with no swapTargetId in a 2-player 7-0 game', () => {
-      const ctx = context({
-        hand: [blue7],
-        playableIds: ['blue7'],
-        sevenZero: true,
-        playerCount: 2,
-      });
-      const result = doubleTap('blue7', ctx);
-
-      expect(result.second.command).toEqual({
-        type: 'playCard',
-        cardId: 'blue7',
-      });
-      expect(result.second.command).not.toHaveProperty('swapTargetId');
-      expect(result.second.state).toEqual({
-        selectedCardId: null,
-        sheet: null,
-      });
-    });
-
-    it('plays a 7 directly when 7-0 is off', () => {
-      const ctx = context({
-        hand: [blue7],
-        playableIds: ['blue7'],
-        sevenZero: false,
-        playerCount: 3,
-      });
-      const result = doubleTap('blue7', ctx);
-
-      expect(result.second.command).toEqual({
-        type: 'playCard',
-        cardId: 'blue7',
-      });
-    });
-
-    it('plays a 0 directly even with 7-0 in a 4-player game', () => {
+    it('plays a 0 directly as an ordinary number card', () => {
       const ctx = context({
         hand: [blue0],
         playableIds: ['blue0'],
-        sevenZero: true,
-        playerCount: 4,
       });
       const result = doubleTap('blue0', ctx);
 
@@ -255,12 +180,10 @@ describe('handInteraction', () => {
       expect(result.state).toEqual({ selectedCardId: null, sheet: null });
     });
 
-    it('works through the same color path for a 4-player stacked wild draw four', () => {
+    it('works through the same color path for a stacked wild draw four', () => {
       const ctx = context({
         hand: [red5, wild4, blueSkip],
         playableIds: ['red5', 'wild4'],
-        sevenZero: false,
-        playerCount: 4,
       });
       const opened = doubleTap('wild4', ctx).second;
       expect(opened.command).toBeNull();
@@ -286,8 +209,6 @@ describe('handInteraction', () => {
       const ctx = context({
         hand: [draw2],
         playableIds: ['draw2'],
-        sevenZero: false,
-        playerCount: 3,
       });
       const result = doubleTap('draw2', ctx);
 
@@ -295,30 +216,6 @@ describe('handInteraction', () => {
         type: 'playCard',
         cardId: 'draw2',
       });
-    });
-
-    it('sends swapTargetId when a swap target is picked and clears state', () => {
-      const state: HandUiState = {
-        selectedCardId: 'blue7',
-        sheet: { kind: 'swapTarget', cardId: 'blue7' },
-      };
-      const result = nextHandUi(
-        state,
-        { type: 'pickSwapTarget', playerId: 'p2' },
-        context({
-          hand: [blue7],
-          playableIds: ['blue7'],
-          sevenZero: true,
-          playerCount: 3,
-        }),
-      );
-
-      expect(result.command).toEqual({
-        type: 'playCard',
-        cardId: 'blue7',
-        swapTargetId: 'p2',
-      });
-      expect(result.state).toEqual({ selectedCardId: null, sheet: null });
     });
 
     it('clears sheet and selection on dismissSheet without a command', () => {
@@ -332,43 +229,11 @@ describe('handInteraction', () => {
       expect(result.state).toEqual({ selectedCardId: null, sheet: null });
     });
 
-    it('ignores pickColor when the open sheet is not a color sheet', () => {
-      const state: HandUiState = {
-        selectedCardId: 'blue7',
-        sheet: { kind: 'swapTarget', cardId: 'blue7' },
-      };
-      const result = nextHandUi(
-        state,
-        { type: 'pickColor', color: 'red' },
-        context(),
-      );
-
-      expect(result).toEqual({ state, command: null });
-    });
-
-    it('ignores pickSwapTarget when the open sheet is not a swap-target sheet', () => {
-      const state = colorSheetState('wild');
-      const result = nextHandUi(
-        state,
-        { type: 'pickSwapTarget', playerId: 'p2' },
-        context(),
-      );
-
-      expect(result).toEqual({ state, command: null });
-    });
-
     it('ignores pick events when no sheet is open', () => {
       const state = initialHandUi();
 
       expect(
         nextHandUi(state, { type: 'pickColor', color: 'red' }, context()),
-      ).toEqual({ state, command: null });
-      expect(
-        nextHandUi(
-          state,
-          { type: 'pickSwapTarget', playerId: 'p2' },
-          context(),
-        ),
       ).toEqual({ state, command: null });
     });
   });
@@ -410,7 +275,7 @@ describe('handInteraction', () => {
     it('clears an open sheet when its card is no longer playable', () => {
       const state: HandUiState = {
         selectedCardId: 'blue7',
-        sheet: { kind: 'swapTarget', cardId: 'blue7' },
+        sheet: { kind: 'color', cardId: 'blue7' },
       };
       const result = reconcileHandUi(state, ctx({ playableIds: ['red5'] }));
 

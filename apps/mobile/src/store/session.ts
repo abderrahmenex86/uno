@@ -65,7 +65,6 @@ export interface SessionState {
   sync(): void;
   updateSettings(patch: RulesConfigPatch): void;
   startGame(): void;
-  startNextRound(): void;
   rematch(): void;
   backToLobby(): void;
   removePlayer(playerId: string): void;
@@ -378,10 +377,6 @@ export function createSessionStore(
 
       startGame: () => {
         sendCommand({ t: 'startGame' });
-      },
-
-      startNextRound: () => {
-        sendCommand({ t: 'startNextRound' });
       },
 
       rematch: () => {

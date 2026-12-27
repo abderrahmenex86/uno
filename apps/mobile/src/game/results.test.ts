@@ -106,8 +106,6 @@ describe('summarizeResult', () => {
       winnerId: 'a',
       winnerName: 'A',
       roundPoints: 55,
-      isSingleRound: true,
-      matchWinnerId: null,
       rows: [
         {
           playerId: 'a',
@@ -146,7 +144,7 @@ describe('summarizeResult', () => {
     expect(summary?.rows[1]?.handPoints).toBe(20);
   });
 
-  it('carries cumulative totals and the match winner for First to 500', () => {
+  it('carries cumulative totals from legacy multi-round data without match-mode fields', () => {
     const view = makeView({
       phase: 'matchOver',
       settings: { ...OFFICIAL_RULES, matchMode: 'to500' },
@@ -165,8 +163,8 @@ describe('summarizeResult', () => {
 
     const summary = summarizeResult(view);
     expect(summary).not.toBeNull();
-    expect(summary?.isSingleRound).toBe(false);
-    expect(summary?.matchWinnerId).toBe('a');
+    expect(summary).not.toHaveProperty('isSingleRound');
+    expect(summary).not.toHaveProperty('matchWinnerId');
     expect(summary?.rows.map((row) => row.totalScore)).toEqual([510, 120]);
     expect(summary?.rows.map((row) => row.handPoints)).toEqual([0, 5]);
     expect(summary?.rows.map((row) => row.isWinner)).toEqual([true, false]);

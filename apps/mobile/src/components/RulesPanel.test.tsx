@@ -25,15 +25,20 @@ async function renderPanel(overrides: Partial<RulesPanelProps> = {}) {
 }
 
 describe('RulesPanel', () => {
-  it('renders the header, match length segments, and all nine toggle rows', async () => {
+  it('renders the header and all eight toggle rows without match length controls', async () => {
     await renderPanel();
 
     expect(screen.getByText('Rules')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Single round' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'First to 500' })).toBeNull();
+    expect(screen.queryByText('Single round')).toBeNull();
+    expect(screen.queryByText('First to 500')).toBeNull();
 
-    const single = screen.getByRole('button', { name: 'Single round' });
-    const to500 = screen.getByRole('button', { name: 'First to 500' });
-    expect(single.props.accessibilityState).toMatchObject({ selected: true });
-    expect(to500.props.accessibilityState).toMatchObject({ selected: false });
+    const switches = screen.getAllByRole('switch');
+    expect(switches).toHaveLength(8);
+    expect(switches.map((row) => row.props.accessibilityLabel)).toEqual(
+      RULE_TOGGLES.map((toggle) => toggle.label),
+    );
 
     for (const toggle of RULE_TOGGLES) {
       const row = screen.getByRole('switch', { name: toggle.label });
@@ -59,30 +64,6 @@ describe('RulesPanel', () => {
     expect(props.onChange).toHaveBeenCalledTimes(2);
   });
 
-  it('changes match length only when selecting a different mode', async () => {
-    const { props, rerender } = await renderPanel();
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Single round' }));
-    expect(props.onChange).not.toHaveBeenCalled();
-
-    await fireEvent.press(
-      screen.getByRole('button', { name: 'First to 500' }),
-    );
-    expect(props.onChange).toHaveBeenCalledWith({ matchMode: 'to500' });
-    expect(props.onChange).toHaveBeenCalledTimes(1);
-
-    await rerender(
-      <RulesPanel
-        {...props}
-        settings={{ ...props.settings, matchMode: 'to500' }}
-      />,
-    );
-    await fireEvent.press(
-      screen.getByRole('button', { name: 'First to 500' }),
-    );
-    expect(props.onChange).toHaveBeenCalledTimes(1);
-  });
-
   it('disables all controls for non-hosts and shows the host-only hint', async () => {
     const { props } = await renderPanel({ isHost: false });
 
@@ -92,20 +73,11 @@ describe('RulesPanel', () => {
       expect(row).toBeDisabled();
     }
 
-    expect(
-      screen.getByRole('button', { name: 'Single round' }).props
-        .accessibilityState,
-    ).toMatchObject({ selected: true, disabled: true });
-    expect(
-      screen.getByRole('button', { name: 'First to 500' }).props
-        .accessibilityState,
-    ).toMatchObject({ selected: false, disabled: true });
+    expect(screen.queryByRole('button', { name: 'Single round' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'First to 500' })).toBeNull();
 
     await fireEvent.press(
       screen.getByRole('switch', { name: 'Stack +2 on +2' }),
-    );
-    await fireEvent.press(
-      screen.getByRole('button', { name: 'First to 500' }),
     );
     expect(props.onChange).not.toHaveBeenCalled();
 
@@ -114,14 +86,14 @@ describe('RulesPanel', () => {
     ).toBeOnTheScreen();
   });
 
-  it('shows the Official rules indicator exactly when the nine switches are official', async () => {
+  it('shows the Official rules indicator exactly when the eight switches are official', async () => {
     const official = await renderPanel({
-      settings: makeSettings({ matchMode: 'to500' }),
+      settings: makeSettings({ matchMode: 'to500', sevenZero: true }),
     });
     expect(screen.getByText('Official rules')).toBeOnTheScreen();
     await official.unmount();
 
-    await renderPanel({ settings: makeSettings({ sevenZero: true }) });
+    await renderPanel({ settings: makeSettings({ stackDraw2: true }) });
     expect(screen.queryByText('Official rules')).toBeNull();
   });
 
@@ -131,7 +103,7 @@ describe('RulesPanel', () => {
     await official.unmount();
 
     const nonOfficial = await renderPanel({
-      settings: makeSettings({ sevenZero: true }),
+      settings: makeSettings({ stackDraw2: true }),
     });
     const reset = screen.getByRole('button', { name: 'Reset to official' });
     expect(reset).toBeOnTheScreen();
@@ -141,7 +113,7 @@ describe('RulesPanel', () => {
 
     const nonHost = await renderPanel({
       isHost: false,
-      settings: makeSettings({ sevenZero: true }),
+      settings: makeSettings({ stackDraw2: true }),
     });
     expect(screen.queryByText('Reset to official')).toBeNull();
     expect(nonHost.props.onReset).not.toHaveBeenCalled();

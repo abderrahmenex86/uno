@@ -1,8 +1,6 @@
 import type { Card, Color } from '@uno/protocol';
 
-export type HandSheet =
-  | { kind: 'color'; cardId: string }
-  | { kind: 'swapTarget'; cardId: string };
+export type HandSheet = { kind: 'color'; cardId: string };
 
 export interface HandUiState {
   selectedCardId: string | null;
@@ -12,21 +10,17 @@ export interface HandUiState {
 export type HandEvent =
   | { type: 'tapCard'; cardId: string }
   | { type: 'pickColor'; color: Color }
-  | { type: 'pickSwapTarget'; playerId: string }
   | { type: 'dismissSheet' };
 
 export interface HandContext {
   hand: Card[];
   playableIds: readonly string[];
-  sevenZero: boolean;
-  playerCount: number;
 }
 
 export interface PlayCommand {
   type: 'playCard';
   cardId: string;
   chosenColor?: Color;
-  swapTargetId?: string;
 }
 
 export interface HandTransition {
@@ -44,18 +38,6 @@ function isPlayable(cardId: string, context: HandContext): boolean {
 
 function requiresColorChoice(card: Card): boolean {
   return card.kind === 'wild' || card.kind === 'wild4';
-}
-
-function requiresSwapTarget(
-  card: Card,
-  context: HandContext,
-): boolean {
-  return (
-    card.kind === 'number' &&
-    card.value === 7 &&
-    context.sevenZero &&
-    context.playerCount >= 3
-  );
 }
 
 export function nextHandUi(
@@ -88,15 +70,6 @@ export function nextHandUi(
           command: null,
         };
       }
-      if (requiresSwapTarget(card, context)) {
-        return {
-          state: {
-            selectedCardId: cardId,
-            sheet: { kind: 'swapTarget', cardId },
-          },
-          command: null,
-        };
-      }
       return {
         state: initialHandUi(),
         command: { type: 'playCard', cardId },
@@ -112,19 +85,6 @@ export function nextHandUi(
           type: 'playCard',
           cardId: state.sheet.cardId,
           chosenColor: event.color,
-        },
-      };
-    }
-    case 'pickSwapTarget': {
-      if (state.sheet === null || state.sheet.kind !== 'swapTarget') {
-        return { state, command: null };
-      }
-      return {
-        state: initialHandUi(),
-        command: {
-          type: 'playCard',
-          cardId: state.sheet.cardId,
-          swapTargetId: event.playerId,
         },
       };
     }

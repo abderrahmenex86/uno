@@ -38,8 +38,6 @@ import { ChallengeRevealModal } from '@/components/sheets/ChallengeRevealModal';
 import { ColorPickerSheet } from '@/components/sheets/ColorPickerSheet';
 import { MatchResultSheet } from '@/components/sheets/MatchResultSheet';
 import { MenuSheet } from '@/components/sheets/MenuSheet';
-import { RoundResultSheet } from '@/components/sheets/RoundResultSheet';
-import { SwapTargetSheet } from '@/components/sheets/SwapTargetSheet';
 import { OFFICIAL_RULES } from '@/game/rules';
 import type { ResultRow, ResultSummary } from '@/game/results';
 import type { RoomSocketLike, RoomSocketOptions } from '@/net/RoomSocket';
@@ -296,8 +294,6 @@ function makeSummary(overrides: Partial<ResultSummary> = {}): ResultSummary {
     winnerName: 'Aya',
     roundPoints: 55,
     rows,
-    isSingleRound: true,
-    matchWinnerId: null,
     ...overrides,
   };
 }
@@ -708,7 +704,7 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     expect(containsBackground(bannerNode.parent!, '#F0A000')).toBe(true);
   });
 
-  it('themes ColorPickerSheet and SwapTargetSheet in dark while keeping suit dots fixed', async () => {
+  it('themes ColorPickerSheet in dark while keeping suit dots fixed', async () => {
     useThemeStore.setState({ preference: 'dark' });
 
     const picker = await render(
@@ -745,39 +741,9 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     });
     expect(containsBackground(redButton.parent!, '#000000')).toBe(true);
     await picker.unmount();
-
-    const swap = await render(
-      <SwapTargetSheet
-        visible
-        targets={[{ id: 'p2', name: 'Aya', cardCount: 4 }]}
-        onPick={noop}
-        onDismiss={noop}
-      />,
-    );
-    const swapTitle = screen.getByText('Swap hands with…');
-    expect(styleOf(swapTitle)).toMatchObject({ color: '#F2EBDD' });
-    expect(
-      findAncestor(
-        swapTitle,
-        (node) => styleOf(node).backgroundColor === 'rgba(0,0,0,0.6)',
-      ),
-    ).not.toBeNull();
-    const target = screen.getByRole('button', { name: 'Aya, 4 cards' });
-    expect(styleOf(target)).toMatchObject({
-      backgroundColor: '#24211C',
-      borderColor: '#F2EBDD',
-    });
-    expect(styleOf(screen.getByText('Aya'))).toMatchObject({
-      color: '#F2EBDD',
-    });
-    expect(styleOf(screen.getByText('4 cards'))).toMatchObject({
-      color: 'rgba(242,235,221,0.62)',
-    });
-    expect(containsBackground(target.parent!, '#000000')).toBe(true);
-    await swap.unmount();
   });
 
-  it('themes ChallengeRevealModal and result sheets in dark while keeping card faces fixed', async () => {
+  it('themes ChallengeRevealModal and match result sheet in dark while keeping card faces fixed', async () => {
     useThemeStore.setState({ preference: 'dark' });
 
     const reveal: ChallengeReveal = {
@@ -817,39 +783,6 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     await revealView.unmount();
 
     const summary = makeSummary();
-    const roundView = await render(
-      <RoundResultSheet
-        summary={summary}
-        isHost
-        onMenu={noop}
-        onRequestLeave={noop}
-        onNextRound={noop}
-        onBackToLobby={noop}
-      />,
-    );
-    expect(styleOf(screen.getByTestId('sheet-backdrop'))).toMatchObject({
-      backgroundColor: 'rgba(0,0,0,0.6)',
-    });
-    expect(styleOf(screen.getByText('Aya wins the round'))).toMatchObject({
-      color: '#F2EBDD',
-    });
-    expect(
-      containsBackground(screen.getByLabelText('Red 5'), '#E33D4A'),
-    ).toBe(true);
-    expect(styleOf(screen.getByText('+55 points'))).toMatchObject({
-      backgroundColor: '#FFC71F',
-      color: '#171717',
-    });
-    expect(styleOf(screen.getByTestId('result-row-p1'))).toMatchObject({
-      backgroundColor: '#161513',
-      borderColor: '#F0A000',
-    });
-    expect(styleOf(screen.getByTestId('result-row-p2'))).toMatchObject({
-      backgroundColor: '#161513',
-      borderColor: '#F2EBDD',
-    });
-    await roundView.unmount();
-
     await render(
       <MatchResultSheet
         summary={summary}
@@ -862,6 +795,9 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     );
     expect(styleOf(screen.getByTestId('sheet-backdrop'))).toMatchObject({
       backgroundColor: 'rgba(0,0,0,0.6)',
+    });
+    expect(styleOf(screen.getByText('Aya wins!'))).toMatchObject({
+      color: '#F2EBDD',
     });
     expect(styleOf(screen.getByTestId('match-row-p1'))).toMatchObject({
       backgroundColor: '#24211C',

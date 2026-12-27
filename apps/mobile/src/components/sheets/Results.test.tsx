@@ -5,7 +5,6 @@ import type { RoomView } from '@uno/protocol';
 import { ChallengeRevealModal } from '@/components/sheets/ChallengeRevealModal';
 import { MatchResultSheet } from '@/components/sheets/MatchResultSheet';
 import { MenuSheet } from '@/components/sheets/MenuSheet';
-import { RoundResultSheet } from '@/components/sheets/RoundResultSheet';
 import type { ResultRow, ResultSummary } from '@/game/results';
 import { OFFICIAL_RULES, rulesInPlay } from '@/game/rules';
 import { palette } from '@/theme/tokens';
@@ -113,8 +112,6 @@ function makeSummary(overrides: Partial<ResultSummary> = {}): ResultSummary {
     winnerName: 'Aya',
     roundPoints: 55,
     rows,
-    isSingleRound: true,
-    matchWinnerId: null,
     ...overrides,
   };
 }
@@ -187,95 +184,9 @@ describe('ChallengeRevealModal', () => {
   });
 });
 
-describe('RoundResultSheet', () => {
-  it('shows the winner headline, round points, opponent card values and totals', async () => {
-    const summary = makeSummary();
-    await render(
-      <RoundResultSheet
-        summary={summary}
-        isHost
-        onMenu={() => {}}
-        onRequestLeave={() => {}}
-        onNextRound={() => {}}
-        onBackToLobby={() => {}}
-      />,
-    );
-
-    expect(screen.getByText('Aya wins the round')).toBeOnTheScreen();
-    expect(screen.getByText('+55 points')).toBeOnTheScreen();
-    expect(screen.getByText('Yacine')).toBeOnTheScreen();
-    expect(screen.getAllByText('5 pts')).toHaveLength(1);
-    expect(screen.getAllByText('50 pts')).toHaveLength(1);
-    expect(screen.getByText('55 pts')).toBeOnTheScreen();
-    expect(screen.getByText('55 total')).toBeOnTheScreen();
-    expect(screen.getByText('0 total')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Red 5')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Wild')).toBeOnTheScreen();
-  });
-
-  it('calls onNextRound and host-only onBackToLobby', async () => {
-    const onNextRound = jest.fn();
-    const onBackToLobby = jest.fn();
-    const summary = makeSummary();
-    const host = await render(
-      <RoundResultSheet
-        summary={summary}
-        isHost
-        onMenu={() => {}}
-        onRequestLeave={() => {}}
-        onNextRound={onNextRound}
-        onBackToLobby={onBackToLobby}
-      />,
-    );
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Next round' }));
-    expect(onNextRound).toHaveBeenCalledTimes(1);
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Back to lobby' }));
-    expect(onBackToLobby).toHaveBeenCalledTimes(1);
-    await host.unmount();
-
-    await render(
-      <RoundResultSheet
-        summary={summary}
-        isHost={false}
-        onMenu={() => {}}
-        onRequestLeave={() => {}}
-        onNextRound={() => {}}
-        onBackToLobby={() => {}}
-      />,
-    );
-    expect(screen.queryByRole('button', { name: 'Back to lobby' })).toBeNull();
-  });
-
-  it('opens the menu, requests leave on Modal requestClose, and shows a reconnect banner', async () => {
-    const onMenu = jest.fn();
-    const onRequestLeave = jest.fn();
-    await render(
-      <RoundResultSheet
-        summary={makeSummary()}
-        isHost
-        reconnectText="Reconnecting…"
-        onMenu={onMenu}
-        onRequestLeave={onRequestLeave}
-        onNextRound={() => {}}
-        onBackToLobby={() => {}}
-      />,
-    );
-
-    expect(screen.getByText('Reconnecting…')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByRole('button', { name: 'Menu' }));
-    expect(onMenu).toHaveBeenCalledTimes(1);
-
-    await fireEvent(screen.getByTestId('round-result-modal'), 'requestClose');
-    expect(onRequestLeave).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe('MatchResultSheet', () => {
-  it('shows single-round headline and per-mode column values', async () => {
+  it('shows single-round headline and round points per row', async () => {
     const summary = makeSummary({
-      isSingleRound: true,
       roundPoints: 55,
       rows: [
         {
@@ -313,48 +224,8 @@ describe('MatchResultSheet', () => {
     expect(screen.getByText('20 pts')).toBeOnTheScreen();
     expect(screen.queryByText('900 pts')).toBeNull();
     expect(screen.queryByText('400 pts')).toBeNull();
-  });
-
-  it('shows the match headline and total scores for First to 500', async () => {
-    const summary = makeSummary({
-      isSingleRound: false,
-      roundPoints: 55,
-      rows: [
-        {
-          playerId: 'p1',
-          name: 'Aya',
-          isWinner: true,
-          remainingCards: [],
-          handPoints: 0,
-          totalScore: 510,
-        },
-        {
-          playerId: 'p2',
-          name: 'Yacine',
-          isWinner: false,
-          remainingCards: [red5],
-          handPoints: 5,
-          totalScore: 120,
-        },
-      ],
-    });
-
-    await render(
-      <MatchResultSheet
-        summary={summary}
-        isHost
-        onMenu={() => {}}
-        onRequestLeave={() => {}}
-        onRematch={() => {}}
-        onBackToLobby={() => {}}
-      />,
-    );
-
-    expect(screen.getByText('Aya wins the match!')).toBeOnTheScreen();
-    expect(screen.getByText('510 pts')).toBeOnTheScreen();
-    expect(screen.getByText('120 pts')).toBeOnTheScreen();
-    expect(screen.queryByText('55 pts')).toBeNull();
-    expect(screen.queryByText('5 pts')).toBeNull();
+    expect(screen.queryByText('Aya wins the match!')).toBeNull();
+    expect(screen.queryByText('First to 500')).toBeNull();
   });
 
   it('calls onRematch and hides host-only Back to lobby for non-hosts', async () => {
@@ -433,9 +304,14 @@ describe('MenuSheet', () => {
     expect(toJSON()).toBeNull();
   });
 
-  it('shows the room code, copy action and rules in play for everyone', async () => {
+  it('shows the room code, copy action and toggle rules in play for everyone', async () => {
     const onCopyCode = jest.fn();
-    const settings = { ...OFFICIAL_RULES, sevenZero: true, matchMode: 'to500' as const };
+    const settings = {
+      ...OFFICIAL_RULES,
+      stackDraw2: true,
+      sevenZero: true,
+      matchMode: 'to500' as const,
+    };
     const view = makeView({
       settings,
       you: { id: 'p2', name: 'Yacine', isHost: false },
@@ -462,8 +338,14 @@ describe('MenuSheet', () => {
     for (const line of rulesInPlay(settings)) {
       expect(screen.getByText(line)).toBeOnTheScreen();
     }
-    expect(screen.getByText('First to 500')).toBeOnTheScreen();
-    expect(screen.getByText('7-0')).toBeOnTheScreen();
+    expect(rulesInPlay(settings)).toEqual([
+      'Stack +2 on +2',
+      'Wild Draw Four challenge',
+      'Call UNO',
+    ]);
+    expect(screen.queryByText('First to 500')).toBeNull();
+    expect(screen.queryByText('Single round')).toBeNull();
+    expect(screen.queryByText('7-0')).toBeNull();
 
     await fireEvent.press(
       screen.getByRole('button', { name: 'Copy room code K7M2QX' }),
@@ -473,7 +355,7 @@ describe('MenuSheet', () => {
 
   it('shows no host extras to non-hosts, only Leave room and rules', async () => {
     const view = makeView({
-      phase: 'roundOver',
+      phase: 'matchOver',
       you: { id: 'p2', name: 'Yacine', isHost: false },
       players: [
         makePlayer('p1', 'Aya', { isHost: true }),
@@ -499,7 +381,7 @@ describe('MenuSheet', () => {
     expect(screen.queryByRole('button', { name: 'Back to lobby' })).toBeNull();
   });
 
-  it('shows host extras and fires every callback', async () => {
+  it('shows host extras at matchOver and fires every callback', async () => {
     const onCopyCode = jest.fn();
     const onRemovePlayer = jest.fn();
     const onBackToLobby = jest.fn();
@@ -507,7 +389,7 @@ describe('MenuSheet', () => {
     const onCloseRoom = jest.fn();
     const onDismiss = jest.fn();
     const view = makeView({
-      phase: 'roundOver',
+      phase: 'matchOver',
       players: [
         makePlayer('p1', 'Aya', { isHost: true }),
         makePlayer('p2', 'Yacine', { online: false }),
@@ -545,6 +427,40 @@ describe('MenuSheet', () => {
 
     await fireEvent.press(screen.getByTestId('sheet-backdrop'));
     expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows Back to lobby only at matchOver for the host', async () => {
+    const roundOver = await render(
+      <MenuSheet
+        visible
+        view={makeView({ phase: 'roundOver' })}
+        onCopyCode={() => {}}
+        onRemovePlayer={() => {}}
+        onBackToLobby={() => {}}
+        onLeave={() => {}}
+        onCloseRoom={() => {}}
+        onDismiss={() => {}}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Back to lobby' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Close room' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Leave room' })).toBeOnTheScreen();
+    await roundOver.unmount();
+
+    await render(
+      <MenuSheet
+        visible
+        view={makeView({ phase: 'matchOver' })}
+        onCopyCode={() => {}}
+        onRemovePlayer={() => {}}
+        onBackToLobby={() => {}}
+        onLeave={() => {}}
+        onCloseRoom={() => {}}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Back to lobby' })).toBeOnTheScreen();
   });
 
   it('hides Back to lobby during play and Remove rows for online players', async () => {

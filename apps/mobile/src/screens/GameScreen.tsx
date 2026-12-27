@@ -35,8 +35,6 @@ import { ChallengeRevealModal } from '@/components/sheets/ChallengeRevealModal';
 import { ColorPickerSheet } from '@/components/sheets/ColorPickerSheet';
 import { MatchResultSheet } from '@/components/sheets/MatchResultSheet';
 import { MenuSheet } from '@/components/sheets/MenuSheet';
-import { RoundResultSheet } from '@/components/sheets/RoundResultSheet';
-import { SwapTargetSheet } from '@/components/sheets/SwapTargetSheet';
 import {
   derivePenaltyBanner,
   derivePrompt,
@@ -411,13 +409,6 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
       ? pending
       : null;
   const sheet = handUi.sheet;
-  const swapTargets = view.players
-    .filter((player) => player.id !== view.you.id)
-    .map((player) => ({
-      id: player.id,
-      name: player.name,
-      cardCount: player.cardCount,
-    }));
   const revealSourceName =
     reveal === null
       ? 'Player'
@@ -428,8 +419,6 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
   const handContext = {
     hand,
     playableIds,
-    sevenZero: view.settings.sevenZero,
-    playerCount: view.players.length,
   };
 
   const dispatchHandEvent = (event: HandEvent) => {
@@ -456,9 +445,6 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
         cardId: command.cardId,
         ...(command.chosenColor !== undefined
           ? { chosenColor: command.chosenColor }
-          : {}),
-        ...(command.swapTargetId !== undefined
-          ? { swapTargetId: command.swapTargetId }
           : {}),
       });
     }
@@ -682,15 +668,6 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
         onDismiss={handleDismissSheet}
       />
 
-      <SwapTargetSheet
-        visible={view.phase === 'playing' && sheet?.kind === 'swapTarget'}
-        targets={swapTargets}
-        onPick={(playerId) =>
-          dispatchHandEvent({ type: 'pickSwapTarget', playerId })
-        }
-        onDismiss={handleDismissSheet}
-      />
-
       <ChallengeRevealModal
         reveal={view.phase === 'playing' ? reveal : null}
         sourceName={revealSourceName}
@@ -710,19 +687,6 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
         }
         onDismiss={() => {}}
       />
-
-      {view.phase === 'roundOver' && summary !== null ? (
-        <RoundResultSheet
-          summary={summary}
-          isHost={view.you.isHost}
-          disabled={!connected}
-          reconnectText={connected ? null : reconnectPrompt(elapsed)}
-          onMenu={() => setMenuOpen(true)}
-          onRequestLeave={() => setConfirmLeave(true)}
-          onNextRound={() => store.getState().startNextRound()}
-          onBackToLobby={() => store.getState().backToLobby()}
-        />
-      ) : null}
 
       {view.phase === 'matchOver' && summary !== null ? (
         <MatchResultSheet
