@@ -52,6 +52,10 @@ const DECK_SIZE = 108;
 const BASE_HAND_SIZE = 7;
 const INITIAL_FLIP_RESERVE = 5;
 
+function maxTotalExtraCards(seatCount: number): number {
+  return Math.max(0, DECK_SIZE - seatCount * BASE_HAND_SIZE - INITIAL_FLIP_RESERVE);
+}
+
 export function phaseFromEngine(phase: GameState['phase']): RoomPhase {
   switch (phase) {
     case 'playing':
@@ -598,10 +602,16 @@ export class RoomDO extends DurableObject<Env> {
           );
           return;
         }
+        const maxTotalExtras = maxTotalExtraCards(room.seats.length);
+        let allocatedExtras = 0;
         const extraCardsByPlayer: Record<string, number> = {};
         for (const candidate of room.seats) {
-          const extra = candidate.nextRoundExtraCards ?? 0;
-          if (extra > 0) extraCardsByPlayer[candidate.id] = extra;
+          const remaining = Math.max(0, maxTotalExtras - allocatedExtras);
+          const take = Math.min(candidate.nextRoundExtraCards ?? 0, remaining);
+          if (take > 0) {
+            extraCardsByPlayer[candidate.id] = take;
+            allocatedExtras += take;
+          }
         }
         const hasExtras = Object.keys(extraCardsByPlayer).length > 0;
         room.engine = createMatch({
@@ -835,10 +845,7 @@ export class RoomDO extends DurableObject<Env> {
         }
         room.pendingItems = room.pendingItems.filter((item) => item.id !== pending.id);
         if (!msg.done) {
-          const maxTotalExtras = Math.max(
-            0,
-            DECK_SIZE - room.seats.length * BASE_HAND_SIZE - INITIAL_FLIP_RESERVE,
-          );
+          const maxTotalExtras = maxTotalExtraCards(room.seats.length);
           const existingExtras = room.seats.reduce(
             (sum, candidate) => sum + (candidate.nextRoundExtraCards ?? 0),
             0,

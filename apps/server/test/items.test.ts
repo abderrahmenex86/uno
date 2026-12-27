@@ -19,6 +19,7 @@ import {
 import {
   getRoom,
   invitePlayers,
+  joinRoom,
   roomStub,
   startGame,
   waitForClientSeq,
@@ -216,7 +217,9 @@ describe('Lobby items', () => {
     expect(useError.message).toBe('Items can only be used in the lobby');
 
     b.send({ t: 'respondItem', pendingItemId: 'missing', done: true });
-    expect((await nextError(b)).code).toBe('wrong_phase');
+    const respondError = await nextError(b);
+    expect(respondError.code).toBe('wrong_phase');
+    expect(respondError.message).toBe('Items can only be responded to in the lobby');
 
     const after = await requireRoom(code);
     expect(structuralSnapshot(after)).toEqual(structuralSnapshot(before));
@@ -459,6 +462,81 @@ describe('Lobby items', () => {
       expect(state.view.players.every((player) => player.nextRoundExtraCards === 0)).toBe(
         true,
       );
+    }
+  });
+
+  it('re-budgets stored extra cards when the lobby grows before startGame', async () => {
+    const code = 'R23456';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+
+    // 2 players: 108 - 2 * 7 - 5 = 89 extra cards fit.
+    for (let refusal = 1; refusal <= 13; refusal += 1) {
+      const used = await useItem(code, a, 'truth', b.playerId, `Prompt ${refusal}`);
+      const pending = onlyPending(used);
+      const responded = await respondItem(code, a, pending.id, false);
+      const expectedExtras = Math.min(89, refusal * 7);
+      expect(seatOf(responded, b.playerId).nextRoundExtraCards).toBe(expectedExtras);
+      expect(responded.walletPenalties).toHaveLength(refusal);
+    }
+    const stacked = await requireRoom(code);
+    expect(seatOf(stacked, b.playerId).nextRoundExtraCards).toBe(89);
+    expect(stacked.walletPenalties).toHaveLength(13);
+    expect(new Set(stacked.walletPenalties.map((penalty) => penalty.id)).size).toBe(13);
+
+    const joined = await joinRoom(code, 'Chloé');
+    const withThird = await waitForSnapshot(
+      code,
+      (room) => room.seats.length === 3 && room.seq === stacked.seq + 1,
+    );
+    // Joining does not retroactively re-budget stored extras.
+    expect(seatOf(withThird, a.playerId).nextRoundExtraCards).toBe(0);
+    expect(seatOf(withThird, b.playerId).nextRoundExtraCards).toBe(89);
+    expect(seatOf(withThird, joined.playerId).nextRoundExtraCards).toBe(0);
+    expect(withThird.walletPenalties).toHaveLength(13);
+
+    const beforeStart = await requireRoom(code);
+    a.send({ t: 'startGame' });
+    const started = await waitForSnapshot(
+      code,
+      (room) => room.phase === 'playing' && room.seq === beforeStart.seq + 1,
+    );
+
+    // 3 players: 108 - 3 * 7 - 5 = 82 extra cards fit, so B's stored 89 is clamped to 82.
+    const engine = started.engine;
+    if (!engine) throw new Error('missing engine');
+    const bonus = startingDraw2Bonus(started);
+    const expectedBHand = 7 + 82 + bonus;
+    expect(engine.players.find((player) => player.id === a.playerId)?.hand).toHaveLength(7);
+    expect(engine.players.find((player) => player.id === b.playerId)?.hand).toHaveLength(
+      expectedBHand,
+    );
+    expect(engine.players.find((player) => player.id === joined.playerId)?.hand).toHaveLength(
+      7,
+    );
+    expect108Conserved(started);
+    expect(started.pendingItems).toEqual([]);
+    expect(started.seats.every((seat) => seat.nextRoundExtraCards === 0)).toBe(true);
+    expect(started.walletPenalties).toHaveLength(13);
+    expect(new Set(started.walletPenalties.map((penalty) => penalty.id)).size).toBe(13);
+
+    const states = await statesFor([a, b, joined], started.seq);
+    for (const state of states) {
+      expect(state.seq).toBe(started.seq);
+      expect(state.events).toEqual([]);
+      expect(state.view.phase).toBe('playing');
+      expect(playerOf(state.view, a.playerId).cardCount).toBe(7);
+      expect(playerOf(state.view, b.playerId).cardCount).toBe(expectedBHand);
+      expect(playerOf(state.view, joined.playerId).cardCount).toBe(7);
+      expect(state.view.pendingItems).toEqual([]);
+      expect(state.view.walletPenalties).toHaveLength(13);
+      expect(state.view.players.every((player) => player.nextRoundExtraCards === 0)).toBe(
+        true,
+      );
+    }
+    for (const client of [a, b, joined]) {
+      expect(client.messages.some((message) => message.t === 'error')).toBe(false);
+      expect(client.messages.some((message) => message.t === 'closed')).toBe(false);
     }
   });
 
