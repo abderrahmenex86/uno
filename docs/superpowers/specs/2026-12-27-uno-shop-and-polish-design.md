@@ -22,7 +22,7 @@ Make the game feel like a night with friends: winning rounds earns a local curre
   { points: number; inventory: Record<'truth' | 'dare', number>;
     creditedRounds: string[]; appliedPenaltyIds: string[] }
   ```
-  `creditedRounds` keys `${roomCode}:${round}` prevent double-crediting on reconnect/replays (code-reuse collision negligible). `appliedPenaltyIds` make wallet penalties idempotent across reconnects. Storage failures are swallowed (in-memory state still works); missing/corrupt data starts at `{ points: 0, inventory: { truth: 0, dare: 0 }, ... }`.
+  `creditedRounds` keys use the server match id, `${roomCode}:${matchId}:${round}`, so every completed win — including rematches and new games in the same room — is credited once across reconnects/replays (code-reuse collision negligible). When a legacy view omits `matchId`, the key falls back to `${roomCode}:${round}`. `appliedPenaltyIds` make wallet penalties idempotent across reconnects. Storage failures are swallowed (in-memory state still works); missing/corrupt data starts at `{ points: 0, inventory: { truth: 0, dare: 0 }, ... }`.
 - **Never negative:** purchases require `points >= price`; penalties subtract `Math.max(0, points - amount)`. UI shows points on Home and in the lobby/shop.
 - **Trust model:** balances/inventory live on the buyer's phone and are not verified by the server (friends-only, no anti-abuse).
 
@@ -49,6 +49,7 @@ Catalog (client constants):
   - `{ t: 'respondItem', pendingItemId: string, done: boolean }`
 - Constants: `ITEM_IDS = ['truth', 'dare']`, `ITEM_PROMPT_MAX_LENGTH = 280`, `ITEM_REFUSAL_POINTS = 100`, `ITEM_REFUSAL_EXTRA_CARDS = 7`.
 - `RoomView` additions:
+  - `matchId?: string` (server sends it while a match exists; optional for backward-compatible fixtures and legacy rooms/servers; used as the wallet credit key).
   - `pendingItems: PendingItemInfo[]` = `{ id, itemId, buyerId, targetId, prompt }[]` (lobby items; visible to all in the room).
   - `walletPenalties: WalletPenaltyInfo[]` = `{ id, playerId, points }[]` (`points` negative, e.g. `-100`; each id applied once on the matching player's device).
   - `RoomPlayerInfo.nextRoundExtraCards: number` (`0` normally; `7` after one refusal; shown in lobby as a hint e.g. “starts next round with 14 cards”).
@@ -57,7 +58,7 @@ Catalog (client constants):
 - `CreateMatchInput` gains optional `extraCardsByPlayer?: Record<string, number>`. `dealRound` deals the normal 7 to each player, then deals `extraCardsByPlayer[id]` additional cards to those players (seat order, from the draw pile via the existing reshuffling `takeCards`), then flips the initial card and applies initial-card rules as usual. Negative/unknown ids are rejected (throw); extra counts stack; the total extras must leave at least five cards before the initial flip (capacity guard — throw `Extra cards exceed available deck capacity` otherwise; the flip loop also throws if no non-wild4 card exists), so all 108-card invariants hold and the wild4 initial-flip loop always terminates. `startNextRound` keeps its signature (no extra cards).
 
 **Server (`@uno/server`)**
-- Room snapshot additions: `pendingItems: PendingItem[]`, `walletPenalties: WalletPenalty[]`, seat `nextRoundExtraCards: number` (defaults applied defensively when loading older snapshots).
+- Room snapshot additions: `pendingItems: PendingItem[]`, `walletPenalties: WalletPenalty[]`, seat `nextRoundExtraCards: number`, and `matchId: string | null` (legacy snapshots default to `null` without minting a new id; `startGame` and `rematch` assign a fresh UUID, `startNextRound` keeps it, and `backToLobby` clears it; the view includes `matchId` only while non-null).
 - `useItem`: requires lobby phase (`wrong_phase` otherwise), target seated (`unknown_player`) and not the sender (`illegal_action` “Choose another player”); creates a pending item with a unique id; seq++, persist, broadcast `state` (no engine events). Server does not verify wallet/inventory (trust).
 - `respondItem`: requires lobby phase; pending item must exist (`illegal_action` if missing) and be answered by its buyer (`illegal_action` otherwise); removes it; if `done === false`, adds `ITEM_REFUSAL_EXTRA_CARDS` to the target seat's `nextRoundExtraCards` and appends a `WalletPenalty { id, playerId: targetId, points: -ITEM_REFUSAL_POINTS }`; seq++, persist, broadcast.
 - `startGame`: passes a map of seats with `nextRoundExtraCards > 0` to `createMatch(...)` as `extraCardsByPlayer`; clears those seat flags and clears `pendingItems`; seq++, persist, broadcast.

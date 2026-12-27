@@ -37,6 +37,11 @@ export interface RoomView {
   you: { id: string; name: string; isHost: boolean };
   game: PlayerGameView | null;
   autoPlayInMs: number | null;
+  /**
+   * Server sends this while a match exists; optional for backward-compatible
+   * fixtures and legacy rooms/servers.
+   */
+  matchId?: string;
   /** Server always sends this field; optional for backward-compatible fixtures and older snapshots. */
   pendingItems?: PendingItemInfo[];
   /** Server always sends this field; optional for backward-compatible fixtures and older snapshots. */

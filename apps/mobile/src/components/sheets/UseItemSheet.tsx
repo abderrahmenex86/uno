@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -76,92 +78,99 @@ export function UseItemSheet({
           testID="sheet-backdrop"
           style={StyleSheet.absoluteFill}
         />
-        <Animated.View
-          entering={
-            reducedMotion ? undefined : SlideInDown.duration(durations.normal)
-          }
-          style={styles.sheetWrap}
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          pointerEvents="box-none"
+          style={styles.keyboardAvoider}
+          testID="use-item-keyboard-avoiding"
         >
-          <PaperPanel style={styles.sheet}>
-            <ScrollView
-              contentContainerStyle={styles.body}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-              style={styles.scroll}
-            >
-              <Text accessibilityRole="header" style={styles.title}>
-                Use {item.name}
-              </Text>
+          <Animated.View
+            entering={
+              reducedMotion ? undefined : SlideInDown.duration(durations.normal)
+            }
+            style={styles.sheetWrap}
+          >
+            <PaperPanel style={styles.sheet}>
+              <ScrollView
+                contentContainerStyle={styles.body}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                style={styles.scroll}
+              >
+                <Text accessibilityRole="header" style={styles.title}>
+                  Use {item.name}
+                </Text>
 
-              <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Target</Text>
-                <View style={styles.targetList}>
-                  {targets.map((target) => {
-                    const selected = selectedTargetId === target.id;
-                    return (
-                      <Pressable
-                        key={target.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Target ${target.name}`}
-                        accessibilityState={{ selected }}
-                        onPress={() => setSelectedTargetId(target.id)}
-                        style={[
-                          styles.targetRow,
-                          selected && styles.targetRowSelected,
-                        ]}
-                      >
-                        <Text
+                <View style={styles.section}>
+                  <Text style={styles.sectionTitle}>Target</Text>
+                  <View style={styles.targetList}>
+                    {targets.map((target) => {
+                      const selected = selectedTargetId === target.id;
+                      return (
+                        <Pressable
+                          key={target.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Target ${target.name}`}
+                          accessibilityState={{ selected }}
+                          onPress={() => setSelectedTargetId(target.id)}
                           style={[
-                            styles.targetName,
-                            selected && styles.targetNameSelected,
+                            styles.targetRow,
+                            selected && styles.targetRowSelected,
                           ]}
                         >
-                          {target.name}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
+                          <Text
+                            style={[
+                              styles.targetName,
+                              selected && styles.targetNameSelected,
+                            ]}
+                          >
+                            {target.name}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
                 </View>
-              </View>
 
-              <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Prompt</Text>
-                <TextInput
-                  accessibilityLabel="Prompt"
-                  maxLength={ITEM_PROMPT_MAX_LENGTH}
-                  multiline
-                  onChangeText={setPrompt}
-                  placeholder="Type your truth or dare…"
-                  placeholderTextColor={colors.inkMuted}
-                  style={styles.promptInput}
-                  textAlignVertical="top"
-                  value={prompt}
-                />
-                <Text style={styles.counter}>
-                  {prompt.length}/{ITEM_PROMPT_MAX_LENGTH}
-                </Text>
-              </View>
+                <View style={styles.section}>
+                  <Text style={styles.sectionTitle}>Prompt</Text>
+                  <TextInput
+                    accessibilityLabel="Prompt"
+                    maxLength={ITEM_PROMPT_MAX_LENGTH}
+                    multiline
+                    onChangeText={setPrompt}
+                    placeholder="Type your truth or dare…"
+                    placeholderTextColor={colors.inkMuted}
+                    style={styles.promptInput}
+                    textAlignVertical="top"
+                    value={prompt}
+                  />
+                  <Text style={styles.counter}>
+                    {prompt.length}/{ITEM_PROMPT_MAX_LENGTH}
+                  </Text>
+                </View>
 
-              <View style={styles.actions}>
-                <InkButton
-                  accessibilityLabel="Send"
-                  disabled={!canSend}
-                  label="Send"
-                  onPress={() => {
-                    if (canSend && selectedTarget !== null) {
-                      onSend(selectedTarget.id, trimmed);
-                    }
-                  }}
-                />
-                <InkButton
-                  label="Cancel"
-                  onPress={onClose}
-                  variant="secondary"
-                />
-              </View>
-            </ScrollView>
-          </PaperPanel>
-        </Animated.View>
+                <View style={styles.actions}>
+                  <InkButton
+                    accessibilityLabel="Send"
+                    disabled={!canSend}
+                    label="Send"
+                    onPress={() => {
+                      if (canSend && selectedTarget !== null) {
+                        onSend(selectedTarget.id, trimmed);
+                      }
+                    }}
+                  />
+                  <InkButton
+                    label="Cancel"
+                    onPress={onClose}
+                    variant="secondary"
+                  />
+                </View>
+              </ScrollView>
+            </PaperPanel>
+          </Animated.View>
+        </KeyboardAvoidingView>
       </View>
     </Modal>
   );
@@ -174,6 +183,10 @@ function createStyles(colors: ThemeColors) {
       justifyContent: 'flex-end',
       padding: 12,
       backgroundColor: colors.scrim,
+    },
+    keyboardAvoider: {
+      flex: 1,
+      justifyContent: 'flex-end',
     },
     sheetWrap: {
       width: '100%',

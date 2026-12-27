@@ -108,13 +108,27 @@ export const useWalletStore = create<WalletState>()((set, get) => ({
   },
 }));
 
+export function walletCreditKey(
+  view: Pick<RoomView, 'code' | 'matchId'>,
+  round: number,
+): string {
+  const matchId = view.matchId;
+  if (typeof matchId === 'string' && matchId.length > 0) {
+    return `${view.code}:${matchId}:${round}`;
+  }
+  return `${view.code}:${round}`;
+}
+
 export function syncWalletFromView(view: RoomView): number {
   const roundResult = view.game?.roundResult;
   if (roundResult !== undefined && roundResult !== null) {
     if (roundResult.winnerId === view.you.id) {
       useWalletStore
         .getState()
-        .creditRound(`${view.code}:${roundResult.round}`, roundResult.roundPoints);
+        .creditRound(
+          walletCreditKey(view, roundResult.round),
+          roundResult.roundPoints,
+        );
     }
   }
   let total = 0;

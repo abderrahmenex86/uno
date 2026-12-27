@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import {
   ITEM_PROMPT_MAX_LENGTH,
   type RoomPlayerInfo,
@@ -73,6 +73,16 @@ describe('UseItemSheet', () => {
     expect(input.props.maxLength).toBe(ITEM_PROMPT_MAX_LENGTH);
     expect(input.props.maxLength).toBe(280);
     expect(input.props.multiline).toBe(true);
+  });
+
+  it('wraps the sheet content in a keyboard-avoiding container', async () => {
+    await render(<UseItemSheet {...makeProps()} />);
+
+    const avoider = screen.getByTestId('use-item-keyboard-avoiding');
+    expect(avoider).toBeOnTheScreen();
+    expect(avoider.props.pointerEvents).toBe('box-none');
+    expect(within(avoider).getByLabelText('Prompt')).toBeOnTheScreen();
+    expect(within(avoider).getByRole('button', { name: 'Send' })).toBeOnTheScreen();
   });
 
   it('keeps Send disabled until a target is selected and the prompt is not blank', async () => {

@@ -29,7 +29,7 @@ import { ShopSheet } from '@/components/sheets/ShopSheet';
 import { UseItemSheet } from '@/components/sheets/UseItemSheet';
 import { reconnectPrompt } from '@/game/derive';
 import { officialRulesPatch } from '@/game/rules';
-import { shopItem, type ShopItemDef } from '@/game/shop';
+import { shopItem, shopItemName, type ShopItemDef } from '@/game/shop';
 import { useSession, type SessionStore } from '@/store/session';
 import { useWalletStore } from '@/store/wallet';
 import { PaperBackground } from '@/theme/PaperBackground';
@@ -344,7 +344,7 @@ export function LobbyView({
                 Pending items
               </Text>
               {pendingItems.map((pending) => {
-                const item = shopItem(pending.itemId);
+                const itemName = shopItemName(pending.itemId);
                 const isBuyer = pending.buyerId === view.you.id;
                 return (
                   <PaperPanel
@@ -355,7 +355,7 @@ export function LobbyView({
                       <Text style={styles.pendingTitle}>
                         {`${playerName(pending.buyerId)} → ${playerName(
                           pending.targetId,
-                        )} · ${item.name}`}
+                        )} · ${itemName}`}
                       </Text>
                       <Text style={styles.pendingPrompt}>
                         {pending.prompt}

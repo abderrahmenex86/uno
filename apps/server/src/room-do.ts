@@ -226,6 +226,7 @@ export class RoomDO extends DurableObject<Env> {
       if (state.phase === 'aborted') {
         room.engine = null;
         room.phase = 'lobby';
+        room.matchId = null;
       } else {
         room.engine = state;
         room.phase = phaseFromEngine(state.phase);
@@ -620,6 +621,7 @@ export class RoomDO extends DurableObject<Env> {
           seed: freshSeed(),
           ...(hasExtras ? { extraCardsByPlayer } : {}),
         });
+        room.matchId = crypto.randomUUID();
         for (const candidate of room.seats) {
           candidate.nextRoundExtraCards = 0;
         }
@@ -657,6 +659,9 @@ export class RoomDO extends DurableObject<Env> {
         }
         room.engine = result.state.phase === 'aborted' ? null : result.state;
         room.phase = phaseFromEngine(result.state.phase);
+        if (room.engine === null) {
+          room.matchId = null;
+        }
         room.seq += 1;
         await this.persist(room, now);
         this.broadcastState(room, now, result.events);
@@ -722,6 +727,7 @@ export class RoomDO extends DurableObject<Env> {
           config: room.settings,
           seed: freshSeed(),
         });
+        room.matchId = crypto.randomUUID();
         room.phase = 'playing';
         room.seq += 1;
         await this.persist(room, now);
@@ -754,6 +760,7 @@ export class RoomDO extends DurableObject<Env> {
         }
         room.engine = null;
         room.phase = 'lobby';
+        room.matchId = null;
         room.seq += 1;
         await this.persist(room, now);
         this.broadcastState(room, now, []);
@@ -1110,6 +1117,7 @@ export class RoomDO extends DurableObject<Env> {
         if (nextEngine.phase === 'aborted') {
           room.engine = null;
           room.phase = 'lobby';
+          room.matchId = null;
         } else {
           room.phase = phaseFromEngine(nextEngine.phase);
         }

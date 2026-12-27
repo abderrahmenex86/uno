@@ -233,8 +233,10 @@ function basicPlayingView(overrides: Partial<RoomView> = {}): RoomView {
 function roundOverView(
   roundPoints: number,
   winnerId = 'p1',
+  matchId?: string,
 ): RoomView {
   return basicPlayingView({
+    ...(matchId !== undefined ? { matchId } : {}),
     phase: 'roundOver',
     game: basicGameView({
       roundResult: {
@@ -1307,6 +1309,45 @@ describe('session store', () => {
       expect(useWalletStore.getState()).toMatchObject({
         points: 40,
         creditedRounds: ['K7M2QX:1'],
+      });
+      expect(h.store.getState().toasts).toHaveLength(0);
+    });
+
+    it('credits a rematch win in the same room once and ignores replays', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+
+      socket.emitMessage({
+        t: 'state',
+        seq: 2,
+        view: roundOverView(40, 'p1', 'match-1'),
+        events: [],
+      });
+      expect(useWalletStore.getState()).toMatchObject({
+        points: 40,
+        creditedRounds: ['K7M2QX:match-1:1'],
+      });
+
+      socket.emitMessage({
+        t: 'state',
+        seq: 3,
+        view: roundOverView(25, 'p1', 'match-2'),
+        events: [],
+      });
+      expect(useWalletStore.getState()).toMatchObject({
+        points: 65,
+        creditedRounds: ['K7M2QX:match-1:1', 'K7M2QX:match-2:1'],
+      });
+
+      socket.emitMessage({
+        t: 'state',
+        seq: 4,
+        view: roundOverView(25, 'p1', 'match-2'),
+        events: [],
+      });
+      expect(useWalletStore.getState()).toMatchObject({
+        points: 65,
+        creditedRounds: ['K7M2QX:match-1:1', 'K7M2QX:match-2:1'],
       });
       expect(h.store.getState().toasts).toHaveLength(0);
     });

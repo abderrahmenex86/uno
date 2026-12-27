@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test';
+import { autoPlayActions } from '@uno/engine';
 import type {
   ErrorMessage,
   ItemId,
@@ -17,6 +18,8 @@ import {
   type RoomSnapshot,
 } from '../src/room-state';
 import {
+  clientsByPlayerId,
+  driveToNonPlaying,
   getRoom,
   invitePlayers,
   joinRoom,
@@ -94,6 +97,7 @@ function structuralSnapshot(room: RoomSnapshot): {
   seq: number;
   phase: RoomSnapshot['phase'];
   hostId: string;
+  matchId: RoomSnapshot['matchId'];
   settings: RoomSnapshot['settings'];
   seatIds: string[];
   nextRoundExtraCards: number[];
@@ -105,6 +109,7 @@ function structuralSnapshot(room: RoomSnapshot): {
     seq: room.seq,
     phase: room.phase,
     hostId: room.hostId,
+    matchId: room.matchId,
     settings: room.settings,
     seatIds: room.seats.map((seat) => seat.id),
     nextRoundExtraCards: room.seats.map((seat) => seat.nextRoundExtraCards),
@@ -723,6 +728,135 @@ describe('Lobby items', () => {
   });
 });
 
+describe('Match ids', () => {
+  it('assigns a fresh UUID matchId on startGame, keeps it through actions and eviction, and rotates it on rematch', async () => {
+    const code = 'T23456';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+    const lobby = await requireRoom(code);
+    expect(lobby.matchId).toBeNull();
+
+    const started = await startGame(code, a);
+    expect(started.matchId).toMatch(UUID_RE);
+    const firstMatchId = started.matchId;
+    const startedStates = await statesFor([a, b], started.seq);
+    for (const state of startedStates) {
+      expect(state.view.phase).toBe('playing');
+      expect(state.view.matchId).toBe(firstMatchId);
+    }
+
+    const map = clientsByPlayerId([a, b]);
+    const ended = await driveToNonPlaying(code, map);
+    expect(ended.phase).toBe('matchOver');
+    expect(ended.matchId).toBe(firstMatchId);
+    const endStates = await statesFor([a, b], ended.seq);
+    for (const state of endStates) {
+      expect(state.view.phase).toBe('matchOver');
+      expect(state.view.matchId).toBe(firstMatchId);
+    }
+
+    await evictDurableObject(roomStub(code));
+    const afterEviction = await requireRoom(code);
+    expect(afterEviction.matchId).toBe(firstMatchId);
+
+    const nextSeq = afterEviction.seq + 1;
+    b.send({ t: 'rematch' });
+    const rematchStates = await statesFor([a, b], nextSeq);
+    const rematchSnapshot = await requireRoom(code);
+    expect(rematchSnapshot.matchId).toMatch(UUID_RE);
+    expect(rematchSnapshot.matchId).not.toBe(firstMatchId);
+    for (const state of rematchStates) {
+      expect(state.view.phase).toBe('playing');
+      expect(state.view.matchId).toBe(rematchSnapshot.matchId);
+    }
+  });
+
+  it('keeps the matchId across startNextRound and clears it on backToLobby', async () => {
+    const code = 'U23456';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+
+    a.send({ t: 'updateSettings', patch: { matchMode: 'to500' } });
+    const settings = await waitForSnapshot(code, (room) => room.seq === 3);
+    expect(settings.phase).toBe('lobby');
+
+    const started = await startGame(code, a);
+    expect(started.matchId).toMatch(UUID_RE);
+    const matchId = started.matchId;
+    const map = clientsByPlayerId([a, b]);
+    const roundOver = await driveToNonPlaying(code, map);
+    expect(roundOver.phase).toBe('roundOver');
+    expect(roundOver.matchId).toBe(matchId);
+
+    const seqBeforeNext = roundOver.seq;
+    b.send({ t: 'startNextRound' });
+    const next = await waitForSnapshot(
+      code,
+      (room) => room.seq === seqBeforeNext + 1 && room.phase === 'playing',
+    );
+    expect(next.matchId).toBe(matchId);
+    const nextStates = await statesFor([a, b], next.seq);
+    for (const state of nextStates) {
+      expect(state.view.matchId).toBe(matchId);
+    }
+
+    const roundOverAgain = await driveToNonPlaying(code, map);
+    expect(['roundOver', 'matchOver']).toContain(roundOverAgain.phase);
+    expect(roundOverAgain.matchId).toBe(matchId);
+
+    const beforeBack = await requireRoom(code);
+    a.send({ t: 'backToLobby' });
+    const lobby = await waitForSnapshot(
+      code,
+      (room) => room.seq === beforeBack.seq + 1 && room.phase === 'lobby',
+    );
+    expect(lobby.matchId).toBeNull();
+    const lobbyStates = await statesFor([a, b], lobby.seq);
+    for (const state of lobbyStates) {
+      expect(state.view.phase).toBe('lobby');
+      expect('matchId' in state.view).toBe(false);
+    }
+  });
+
+  it('does not mint a matchId for a legacy room already playing and omits it from views', async () => {
+    const code = 'V23456';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+    const started = await startGame(code, a);
+    expect(started.matchId).toMatch(UUID_RE);
+    await statesFor([a, b], started.seq);
+
+    await runInDurableObject(roomStub(code), async (_instance, state) => {
+      const raw = await state.storage.get<Record<string, unknown>>(ROOM_KEY);
+      if (!raw) throw new Error('room missing');
+      delete raw.matchId;
+      await state.storage.put(ROOM_KEY, raw);
+    });
+    await evictDurableObject(roomStub(code));
+
+    const rawBefore = await requireRoom(code);
+    expect('matchId' in rawBefore).toBe(false);
+    const engine = rawBefore.engine;
+    if (!engine) throw new Error('missing engine');
+    const action = autoPlayActions(engine)[0];
+    if (!action) throw new Error('missing auto-play action');
+    const actor = engine.currentPlayerId === a.playerId ? a : b;
+
+    actor.send({ t: 'action', action });
+    const after = await waitForSnapshot(
+      code,
+      (room) => room.seq === rawBefore.seq + 1,
+    );
+    expect(after.matchId).toBeNull();
+
+    const states = await statesFor([a, b], after.seq);
+    for (const state of states) {
+      expect(state.view.phase).toBe('playing');
+      expect('matchId' in state.view).toBe(false);
+    }
+  });
+});
+
 describe('Legacy snapshot normalization', () => {
   it('defaults missing item collections and seat extras in place without clobbering data', () => {
     const { room, seat } = createLobbyRoom({
@@ -734,16 +868,19 @@ describe('Legacy snapshot normalization', () => {
     });
     expect(room.pendingItems).toEqual([]);
     expect(room.walletPenalties).toEqual([]);
+    expect(room.matchId).toBeNull();
     expect(seat.nextRoundExtraCards).toBe(0);
 
     Reflect.deleteProperty(room, 'pendingItems');
     Reflect.deleteProperty(room, 'walletPenalties');
+    Reflect.deleteProperty(room, 'matchId');
     Reflect.deleteProperty(seat, 'nextRoundExtraCards');
 
     const normalized = normalizeRoomSnapshot(room);
     expect(normalized).toBe(room);
     expect(normalized.pendingItems).toEqual([]);
     expect(normalized.walletPenalties).toEqual([]);
+    expect(normalized.matchId).toBeNull();
     const normalizedSeat = normalized.seats[0];
     if (!normalizedSeat) throw new Error('missing seat');
     expect(normalizedSeat.nextRoundExtraCards).toBe(0);
@@ -774,6 +911,7 @@ describe('Legacy snapshot normalization', () => {
       if (!raw) throw new Error('room missing');
       delete raw.pendingItems;
       delete raw.walletPenalties;
+      delete raw.matchId;
       const seats = raw.seats;
       if (!Array.isArray(seats)) throw new Error('seats missing');
       for (const candidate of seats) {
@@ -787,6 +925,7 @@ describe('Legacy snapshot normalization', () => {
     const before = await requireRoom(code);
     expect('pendingItems' in before).toBe(false);
     expect('walletPenalties' in before).toBe(false);
+    expect('matchId' in before).toBe(false);
     expect(before.seats.every((seat) => !('nextRoundExtraCards' in seat))).toBe(true);
 
     a.send({
@@ -799,17 +938,20 @@ describe('Legacy snapshot normalization', () => {
     const pending = onlyPending(after);
     expect(pending.prompt).toBe('Legacy room question?');
     expect(after.walletPenalties).toEqual([]);
+    expect(after.matchId).toBeNull();
     expect(after.seats.every((seat) => seat.nextRoundExtraCards === 0)).toBe(true);
 
     const stored = await requireRoom(code);
     expect(stored.pendingItems).toEqual([pending]);
     expect(stored.walletPenalties).toEqual([]);
+    expect(stored.matchId).toBeNull();
     expect(stored.seats.every((seat) => seat.nextRoundExtraCards === 0)).toBe(true);
 
     const states = await statesFor([a, b], after.seq);
     for (const state of states) {
       expect(state.view.pendingItems).toEqual([pending]);
       expect(state.view.walletPenalties).toEqual([]);
+      expect('matchId' in state.view).toBe(false);
       expect(state.view.players.every((player) => player.nextRoundExtraCards === 0)).toBe(
         true,
       );

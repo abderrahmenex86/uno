@@ -45,6 +45,7 @@ export interface RoomSnapshot {
   settings: RulesConfig;
   seats: SeatState[];
   engine: GameState | null;
+  matchId: string | null;
   pendingItems: PendingItemState[];
   walletPenalties: WalletPenaltyState[];
 }
@@ -60,6 +61,7 @@ export function touchRoom(room: RoomSnapshot, now: number): void {
 }
 
 export function normalizeRoomSnapshot(room: RoomSnapshot): RoomSnapshot {
+  room.matchId ??= null;
   room.pendingItems ??= [];
   room.walletPenalties ??= [];
   for (const seat of room.seats) {
@@ -98,6 +100,7 @@ export function createLobbyRoom(input: {
     settings: { ...OFFICIAL_RULES },
     seats: [seat],
     engine: null,
+    matchId: null,
     pendingItems: [],
     walletPenalties: [],
   };

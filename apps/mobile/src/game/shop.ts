@@ -29,3 +29,15 @@ export function shopItem(id: ItemId): ShopItemDef {
   }
   return item;
 }
+
+export function shopItemName(id: ItemId): string {
+  const item = SHOP_ITEMS.find((entry) => entry.id === id);
+  if (item !== undefined) {
+    return item.name;
+  }
+  const cleaned = id.replace(/[_-]+/g, ' ').trim();
+  if (cleaned.length === 0) {
+    return 'Item';
+  }
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}

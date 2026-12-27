@@ -1,6 +1,6 @@
 import type { ItemId } from '@uno/protocol';
 
-import { SHOP_ITEMS, shopItem } from '@/game/shop';
+import { SHOP_ITEMS, shopItem, shopItemName } from '@/game/shop';
 
 describe('shop catalog', () => {
   it('lists truth and dare with exact names, descriptions and prices', () => {
@@ -29,5 +29,16 @@ describe('shop catalog', () => {
 
   it('throws for an unknown item id', () => {
     expect(() => shopItem('bogus' as ItemId)).toThrow();
+  });
+
+  it('returns catalog names for known item ids', () => {
+    expect(shopItemName('truth')).toBe('Truth');
+    expect(shopItemName('dare')).toBe('Dare');
+  });
+
+  it('humanizes unknown future item ids for display', () => {
+    expect(shopItemName('mystery' as ItemId)).toBe('Mystery');
+    expect(shopItemName('pick_your_poison' as ItemId)).toBe('Pick your poison');
+    expect(shopItemName('group-truths' as ItemId)).toBe('Group truths');
   });
 });

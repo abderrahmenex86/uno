@@ -272,10 +272,13 @@ describe('item message and view type compatibility', () => {
       ...viewWithoutExtras,
       pendingItems: [pendingItem],
       walletPenalties: [walletPenalty],
+      matchId: 'match-1',
     };
     expect(viewWithoutExtras.pendingItems).toBeUndefined();
     expect(viewWithoutExtras.walletPenalties).toBeUndefined();
+    expect(viewWithoutExtras.matchId).toBeUndefined();
     expect(viewWithExtras.pendingItems).toEqual([pendingItem]);
     expect(viewWithExtras.walletPenalties).toEqual([walletPenalty]);
+    expect(viewWithExtras.matchId).toBe('match-1');
   });
 });

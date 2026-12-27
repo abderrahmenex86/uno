@@ -64,6 +64,7 @@ function makeRoundOverView(
     winnerId?: string;
     round?: number;
     youId?: string;
+    matchId?: string;
   } = {},
 ): RoomView {
   const winnerId = overrides.winnerId ?? 'p1';
@@ -72,6 +73,7 @@ function makeRoundOverView(
   const base = makeView({ phase: 'roundOver' });
   return makeView({
     ...base,
+    ...(overrides.matchId !== undefined ? { matchId: overrides.matchId } : {}),
     phase: 'roundOver',
     you:
       youId === 'p1'
@@ -431,6 +433,43 @@ describe('syncWalletFromView', () => {
     expect(useWalletStore.getState()).toMatchObject({
       points: 65,
       creditedRounds: ['K7M2QX:1', 'K7M2QX:2'],
+    });
+  });
+
+  it('credits same-round wins from separate matches with match-scoped keys', () => {
+    expect(syncWalletFromView(makeRoundOverView(40, { matchId: 'm1' }))).toBe(0);
+    expect(syncWalletFromView(makeRoundOverView(25, { matchId: 'm2' }))).toBe(0);
+
+    expect(useWalletStore.getState()).toMatchObject({
+      points: 65,
+      creditedRounds: ['K7M2QX:m1:1', 'K7M2QX:m2:1'],
+    });
+  });
+
+  it('credits a repeated same-match round only once', () => {
+    const view = makeRoundOverView(40, { matchId: 'm1' });
+
+    expect(syncWalletFromView(view)).toBe(0);
+    expect(syncWalletFromView(view)).toBe(0);
+
+    expect(useWalletStore.getState()).toMatchObject({
+      points: 40,
+      creditedRounds: ['K7M2QX:m1:1'],
+    });
+  });
+
+  it('uses the match-scoped key when a matchId is present', () => {
+    expect(syncWalletFromView(makeRoundOverView(40, { matchId: 'm1' }))).toBe(0);
+
+    expect(useWalletStore.getState().creditedRounds).toEqual(['K7M2QX:m1:1']);
+  });
+
+  it('falls back to the code-and-round key for an empty matchId', () => {
+    expect(syncWalletFromView(makeRoundOverView(40, { matchId: '' }))).toBe(0);
+
+    expect(useWalletStore.getState()).toMatchObject({
+      points: 40,
+      creditedRounds: ['K7M2QX:1'],
     });
   });
 

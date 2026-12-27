@@ -18,6 +18,7 @@ import {
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type {
   ClientMessage,
+  ItemId,
   PendingItemInfo,
   RoomPlayerInfo,
   RoomView,
@@ -578,6 +579,35 @@ describe('LobbyView', () => {
       within(otherCard).queryByRole('button', { name: "Didn't do it" }),
     ).toBeNull();
     expect(screen.getAllByRole('button', { name: 'Done' })).toHaveLength(1);
+  });
+
+  it('renders a pending item with an unknown id from a newer server without crashing', async () => {
+    const futureItem: PendingItemInfo = {
+      id: 'pi-future',
+      itemId: 'mystery' as ItemId,
+      buyerId: 'p1',
+      targetId: 'p2',
+      prompt: 'Surprise prompt',
+    };
+    const { props } = await renderLobby(
+      lobbyView({ pendingItems: [futureItem] }),
+    );
+
+    const card = screen.getByTestId('pending-item-pi-future');
+    expect(
+      within(card).getByText('Aya → Yacine · Mystery'),
+    ).toBeOnTheScreen();
+    expect(within(card).getByText('Surprise prompt')).toBeOnTheScreen();
+
+    await fireEvent.press(
+      within(card).getByRole('button', { name: 'Done' }),
+    );
+    expect(props.onRespondItem).toHaveBeenLastCalledWith('pi-future', true);
+
+    await fireEvent.press(
+      within(card).getByRole('button', { name: "Didn't do it" }),
+    );
+    expect(props.onRespondItem).toHaveBeenLastCalledWith('pi-future', false);
   });
 
   it('shows pending cards without response buttons for non-buyers', async () => {

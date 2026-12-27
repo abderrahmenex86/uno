@@ -52,8 +52,10 @@ resets the wallet to 0 points and an empty inventory. The balance never goes
 below 0, and a purchase is only allowed when points cover the price.
 
 - **Earning points:** winning a round credits the official UNO round points
-  for that win (sum of opponents' remaining cards). Each completed round is
-  credited once even across reconnects; aborted rounds earn nothing.
+  for that win (sum of opponents' remaining cards). Each match gets a fresh
+  server match id, so every completed win — including `Rematch` and new games
+  in the same room — is credited once even across reconnects; aborted rounds
+  earn nothing.
 - **Catalog** (constants in `src/game/shop.ts`):
 
   | Item | Price | Buyer prompt |
@@ -248,6 +250,11 @@ and restart Metro. `.env` is for local/Metro development only; cloud EAS builds
 need the URL in `eas.json` env or as an EAS environment variable (see the APK
 section below).
 
+Deploy the Worker before (or together with) the app: item messages require the
+new server, so a new app against an old Worker has `useItem` rejected while the
+local item is still consumed. The new server remains compatible with the old
+app.
+
 ## Android preview APK
 
 Cloud build with EAS (requires an Expo account login once; `eas-cli` is not a
@@ -368,7 +375,9 @@ final manual acceptance gate from the design):
     and have the buyer mark `Didn't do it`; verify the target sees the −100
     points toast, the lobby seat shows `Starts next round with 14 cards`, and
     the target actually starts the next round with 14 cards. Verify the balance
-    floors at 0 and clearing app data resets the wallet.
+    floors at 0 and clearing app data resets the wallet. Win a match, press
+    `Rematch`, win again in the same room, and verify the balance increases
+    both times.
 13. **Shop & use dark mode:** switch to Dark and check the Home wallet/Shop
     row, Lobby wallet/Shop row, `Shop` and `Use item` sheets, pending item
     cards, and the extra-cards hint for readable contrast and focus states.

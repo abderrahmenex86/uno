@@ -50,6 +50,9 @@ export function buildRoomView(room: RoomSnapshot, viewerId: string, now: number)
     },
     game: engine ? toPlayerView(engine, viewerId) : null,
     autoPlayInMs: computeAutoPlayInMs(room, now),
+    ...(room.matchId !== null && room.matchId !== undefined
+      ? { matchId: room.matchId }
+      : {}),
     pendingItems: (room.pendingItems ?? []).map((item) => ({ ...item })),
     walletPenalties: (room.walletPenalties ?? []).map((penalty) => ({ ...penalty })),
   };
