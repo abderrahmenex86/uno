@@ -38,7 +38,7 @@ Catalog (client constants):
 - **Use flow:** buyer buys an item, then in the **lobby** starts a use: pick any **other seated player** as target and type the prompt (plain text, trimmed, 1–280 chars; no content filter). Client sends `useItem`; the item is consumed from local inventory.
 - **Lobby item card:** every pending item appears in the lobby list for all players: `{buyer} → {target} · Truth/Dare: {prompt}`. The buyer sees two actions: **Done** and **Didn't do it** (buyer confirms the outcome — trust-based; target has no button). Others/target just read the prompt.
 - **Done:** pending item is removed; no penalty.
-- **Didn't do it:** pending item is removed; the target gets **−100 points** (floor 0, applied on the target's device, idempotently via penalty id) and **starts the next round with 14 cards instead of 7** (+7 extra cards; multiple refusals stack +7 each). Starting the game consumes/reset the extra-card flags; unresolved pending items are dropped without penalty when the host starts the game (no blocking).
+- **Didn't do it:** pending item is removed; the target gets **−100 points** (floor 0, applied on the target's device, idempotently via penalty id) and **starts the next round with 14 cards instead of 7** (+7 extra cards; multiple refusals stack +7 each up to the deck safety budget — engine rejects matches whose extra cards would leave fewer than five cards before the initial flip, and the server caps added extras accordingly while the −100 points penalty still applies). Starting the game consumes/reset the extra-card flags; unresolved pending items are dropped without penalty when the host starts the game (no blocking).
 - Pending items involving a player who leaves/is removed are dropped; leaving/removal forfeits that seat's pending extra-card penalty.
 
 ## 5. In-room item flow — protocol, engine, server
@@ -54,7 +54,7 @@ Catalog (client constants):
   - `RoomPlayerInfo.nextRoundExtraCards: number` (`0` normally; `7` after one refusal; shown in lobby as a hint e.g. “starts next round with 14 cards”).
 
 **Engine (`@uno/engine`)**
-- `CreateMatchInput` gains optional `extraCardsByPlayer?: Record<string, number>`. `dealRound` deals the normal 7 to each player, then deals `extraCardsByPlayer[id]` additional cards to those players (seat order, from the draw pile via the existing reshuffling `takeCards`), then flips the initial card and applies initial-card rules as usual. Negative/unknown ids are rejected (throw); extra counts stack; all 108-card invariants still hold. `startNextRound` keeps its signature (no extra cards).
+- `CreateMatchInput` gains optional `extraCardsByPlayer?: Record<string, number>`. `dealRound` deals the normal 7 to each player, then deals `extraCardsByPlayer[id]` additional cards to those players (seat order, from the draw pile via the existing reshuffling `takeCards`), then flips the initial card and applies initial-card rules as usual. Negative/unknown ids are rejected (throw); extra counts stack; the total extras must leave at least five cards before the initial flip (capacity guard — throw `Extra cards exceed available deck capacity` otherwise; the flip loop also throws if no non-wild4 card exists), so all 108-card invariants hold and the wild4 initial-flip loop always terminates. `startNextRound` keeps its signature (no extra cards).
 
 **Server (`@uno/server`)**
 - Room snapshot additions: `pendingItems: PendingItem[]`, `walletPenalties: WalletPenalty[]`, seat `nextRoundExtraCards: number` (defaults applied defensively when loading older snapshots).
