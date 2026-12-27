@@ -33,6 +33,7 @@ export interface SeatProps {
   autoPlayInMs: number | null;
   disabled?: boolean;
   countPulseKey?: number | null;
+  showHighlight?: boolean;
   onCatchUno(playerId: string): void;
 }
 
@@ -45,6 +46,7 @@ export function Seat({
   autoPlayInMs,
   disabled = false,
   countPulseKey = null,
+  showHighlight = true,
   onCatchUno,
 }: SeatProps) {
   const { mode, colors } = useTheme();
@@ -52,10 +54,11 @@ export function Seat({
   const reducedMotion = useReducedMotion();
   const showCatch = unoWindowOpen && canCatchUno;
   const showSticker = player.cardCount === 1 && !showCatch;
+  const highlightVisible = showHighlight && isCurrent;
 
   const highlightPulse = useSharedValue(1);
   useEffect(() => {
-    if (!isCurrent || reducedMotion) {
+    if (!highlightVisible || reducedMotion) {
       cancelAnimation(highlightPulse);
       highlightPulse.value = 1;
       return undefined;
@@ -71,7 +74,7 @@ export function Seat({
     return () => {
       cancelAnimation(highlightPulse);
     };
-  }, [highlightPulse, isCurrent, reducedMotion]);
+  }, [highlightPulse, highlightVisible, reducedMotion]);
   const highlightStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: '-2deg' }, { scale: highlightPulse.value }],
   }));
@@ -134,7 +137,7 @@ export function Seat({
       testID={`seat-${player.id}`}
       style={[styles.root, !player.online && styles.offline]}
     >
-      {isCurrent ? (
+      {highlightVisible ? (
         <Animated.View
           pointerEvents="none"
           testID="seat-highlight"

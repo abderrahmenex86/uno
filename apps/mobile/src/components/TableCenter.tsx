@@ -1,5 +1,11 @@
-import { useEffect } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef } from 'react';
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type HostInstance,
+} from 'react-native';
 import Animated, {
   FadeIn,
   cancelAnimation,
@@ -11,6 +17,7 @@ import type { Card, Color } from '@uno/protocol';
 
 import { CardBack, CardView } from '@/components/CardView';
 import { ReverseGlyph } from '@/components/icons';
+import type { Rect } from '@/game/animation';
 import { COLOR_NAMES } from '@/game/cards';
 import { durations } from '@/theme/motion';
 import {
@@ -32,10 +39,36 @@ export interface TableCenterProps {
   direction: 1 | -1;
   canDraw: boolean;
   disabled?: boolean;
+  onDiscardRect?(rect: Rect | null): void;
+  onDrawPileRect?(rect: Rect | null): void;
   onDraw(): void;
 }
 
 const discardSize = cardSizes.discard;
+
+function measureInWindow(
+  node: HostInstance | null,
+  report: ((rect: Rect | null) => void) | undefined,
+): void {
+  if (report === undefined) {
+    return;
+  }
+  if (node === null || typeof node.measureInWindow !== 'function') {
+    report(null);
+    return;
+  }
+  try {
+    node.measureInWindow((x, y, width, height) => {
+      if (width > 0 && height > 0) {
+        report({ x, y, width, height });
+      } else {
+        report(null);
+      }
+    });
+  } catch {
+    report(null);
+  }
+}
 
 export function TableCenter({
   topCard,
@@ -44,12 +77,30 @@ export function TableCenter({
   direction,
   canDraw,
   disabled = false,
+  onDiscardRect,
+  onDrawPileRect,
   onDraw,
 }: TableCenterProps) {
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const reducedMotion = useReducedMotion();
   const drawEnabled = canDraw && !disabled;
+  const discardRef = useRef<HostInstance>(null);
+  const drawPileRef = useRef<HostInstance>(null);
+  const onDiscardRectRef = useRef(onDiscardRect);
+  const onDrawPileRectRef = useRef(onDrawPileRect);
+
+  useEffect(() => {
+    onDiscardRectRef.current = onDiscardRect;
+    onDrawPileRectRef.current = onDrawPileRect;
+  }, [onDiscardRect, onDrawPileRect]);
+
+  useEffect(() => {
+    return () => {
+      onDiscardRectRef.current?.(null);
+      onDrawPileRectRef.current?.(null);
+    };
+  }, []);
   const colorName =
     activeColor === null ? 'No color yet' : COLOR_NAMES[activeColor];
   const directionLabel =
@@ -129,7 +180,17 @@ export function TableCenter({
           ]}
         >
           <Animated.View style={[styles.drawContent, drawPressStyle]}>
-            <View style={styles.drawStack}>
+            <View
+              ref={drawPileRef}
+              collapsable={false}
+              onLayout={() =>
+                measureInWindow(
+                  drawPileRef.current,
+                  onDrawPileRectRef.current,
+                )
+              }
+              style={styles.drawStack}
+            >
               <CardBack
                 size="discard"
                 accessible={false}
@@ -169,7 +230,12 @@ export function TableCenter({
 
       <View style={styles.column}>
         <View
+          ref={discardRef}
+          collapsable={false}
           testID="discard-pile"
+          onLayout={() =>
+            measureInWindow(discardRef.current, onDiscardRectRef.current)
+          }
           style={[styles.discardWrap, { transform: [{ rotate: '-4deg' }] }]}
         >
           {topCard === null ? (

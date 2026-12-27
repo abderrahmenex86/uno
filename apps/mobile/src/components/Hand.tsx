@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
+  type HostInstance,
   type LayoutChangeEvent,
 } from 'react-native';
 import Animated, {
@@ -18,6 +19,7 @@ import type { Card } from '@uno/protocol';
 
 import { CardView } from '@/components/CardView';
 import { InkButton } from '@/components/InkButton';
+import type { Rect } from '@/game/animation';
 import {
   cardAccessibilityLabel,
   type CardVisualState,
@@ -34,6 +36,7 @@ export interface HandProps {
   canPass: boolean;
   disabled?: boolean;
   onTapCard(cardId: string): void;
+  onCardPlayStart?(cardId: string, rect: Rect | null): void;
   onPassTurn(): void;
 }
 
@@ -55,6 +58,7 @@ interface HandCardProps {
   step: number;
   reducedMotion: boolean;
   onTapCard(cardId: string): void;
+  onCardPlayStart?(cardId: string, rect: Rect | null): void;
 }
 
 function HandCard({
@@ -67,7 +71,9 @@ function HandCard({
   step,
   reducedMotion,
   onTapCard,
+  onCardPlayStart,
 }: HandCardProps) {
+  const cardRef = useRef<HostInstance>(null);
   const effectiveState: CardVisualState = isSelected
     ? 'selected'
     : isPlayable
@@ -108,20 +114,41 @@ function HandCard({
       hitSlop={8}
       layout={reducedMotion ? undefined : LinearTransition.duration(durations.fast)}
       onPress={() => {
-        if (!cardDisabled) {
-          onTapCard(card.id);
+        if (cardDisabled) {
+          return;
         }
+        if (onCardPlayStart !== undefined) {
+          const node = cardRef.current;
+          if (node === null || typeof node.measureInWindow !== 'function') {
+            onCardPlayStart(card.id, null);
+          } else {
+            try {
+              node.measureInWindow((x, y, width, height) => {
+                if (width > 0 && height > 0) {
+                  onCardPlayStart(card.id, { x, y, width, height });
+                } else {
+                  onCardPlayStart(card.id, null);
+                }
+              });
+            } catch {
+              onCardPlayStart(card.id, null);
+            }
+          }
+        }
+        onTapCard(card.id);
       }}
       style={[styles.cardSlot, { marginLeft, zIndex }]}
     >
-      <Animated.View style={isSelected ? liftStyle : undefined}>
-        <CardView
-          card={card}
-          size="hand"
-          state={effectiveState}
-          accessible={false}
-        />
-      </Animated.View>
+      <View ref={cardRef} collapsable={false}>
+        <Animated.View style={isSelected ? liftStyle : undefined}>
+          <CardView
+            card={card}
+            size="hand"
+            state={effectiveState}
+            accessible={false}
+          />
+        </Animated.View>
+      </View>
       {isDrawn ? (
         <View
           pointerEvents="none"
@@ -143,6 +170,7 @@ export function Hand({
   canPass,
   disabled = false,
   onTapCard,
+  onCardPlayStart,
   onPassTurn,
 }: HandProps) {
   const reducedMotion = useReducedMotion();
@@ -184,6 +212,7 @@ export function Hand({
               step={step}
               reducedMotion={reducedMotion}
               onTapCard={onTapCard}
+              onCardPlayStart={onCardPlayStart}
             />
           ))}
         </ScrollView>

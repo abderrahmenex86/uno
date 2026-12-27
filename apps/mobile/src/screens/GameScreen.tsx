@@ -1,5 +1,11 @@
 import * as Clipboard from 'expo-clipboard';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   BackHandler,
   Pressable,
@@ -7,21 +13,27 @@ import {
   Text,
   View,
   useWindowDimensions,
+  type HostInstance,
+  type LayoutChangeEvent,
+  type StyleProp,
   type ViewStyle,
 } from 'react-native';
 import Animated, {
+  Easing,
   FadeIn,
   cancelAnimation,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withRepeat,
+  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import type { RoomPlayerInfo } from '@uno/protocol';
+import type { Card, RoomPlayerInfo } from '@uno/protocol';
 import { useStore } from 'zustand';
 
-import { CardBack } from '@/components/CardView';
+import { CardBack, CardView } from '@/components/CardView';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Hand } from '@/components/Hand';
 import { PaperPanel } from '@/components/PaperPanel';
@@ -45,6 +57,15 @@ import {
   type SeatPosition,
 } from '@/game/derive';
 import {
+  DRAW_FLIGHT_MS,
+  HIGHLIGHT_SLIDE_MS,
+  PLAY_FLIGHT_MS,
+  findDrawEvent,
+  findPlayEvent,
+  type Point,
+  type Rect,
+} from '@/game/animation';
+import {
   initialHandUi,
   nextHandUi,
   reconcileHandUi,
@@ -60,6 +81,7 @@ import {
   cardSizes,
   fonts,
   fontSizes,
+  palette,
   radii,
   shadows,
   type ThemeColors,
@@ -96,10 +118,63 @@ const SEAT_SLOT_STYLES: Record<SeatPosition, ViewStyle> = {
   },
 };
 
+interface RootMetrics {
+  originX: number;
+  originY: number;
+  width: number;
+  height: number;
+}
+
+const INITIAL_ROOT_METRICS: RootMetrics = {
+  originX: 0,
+  originY: 0,
+  width: 0,
+  height: 0,
+};
+
+interface PlayFlightInfo {
+  id: number;
+  playerId: string;
+  card: Card;
+  from: Point;
+  to: Point;
+}
+
 interface CardFlightInfo {
   id: number;
   playerId: string;
   count: number;
+  from: Point;
+  to: Point;
+}
+
+interface SeatRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function sameRect(a: SeatRect | null, b: SeatRect | null): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (a === null || b === null) {
+    return false;
+  }
+  return (
+    a.x === b.x &&
+    a.y === b.y &&
+    a.width === b.width &&
+    a.height === b.height
+  );
+}
+
+function centerOf(rect: Rect): Point {
+  return {
+    x: rect.x + rect.width / 2,
+    y: rect.y + rect.height / 2,
+  };
 }
 
 function flightTargetForSeat(
@@ -129,21 +204,44 @@ function flightTargetForSeat(
   return { x: centerX - miniWidth / 2, y: centerY - miniHeight / 2 };
 }
 
-function CardFlight({
+function fallbackHighlightRect(position: SeatPosition, width: number): Rect {
+  const seatWidth = 108;
+  const seatHeight = 84;
+  let x = width / 2 - seatWidth / 2;
+  let y = 52;
+  if (position === 'topLeft') {
+    x = 8;
+    y = 68;
+  } else if (position === 'topRight') {
+    x = width - 8 - seatWidth;
+    y = 68;
+  } else if (position === 'left') {
+    x = 4;
+    y = 144;
+  } else if (position === 'right') {
+    x = width - 4 - seatWidth;
+    y = 144;
+  }
+  return { x, y, width: seatWidth, height: seatHeight };
+}
+
+function PlayFlight({
   flight,
-  seatPosition,
   reducedMotion,
   onDone,
 }: {
-  flight: CardFlightInfo;
-  seatPosition: SeatPosition | null;
+  flight: PlayFlightInfo;
   reducedMotion: boolean;
   onDone(id: number): void;
 }) {
-  const { width, height } = useWindowDimensions();
   const styles = useThemedStyles(createStyles);
   const progress = useSharedValue(0);
   const { id } = flight;
+  const { width, height } = cardSizes.discard;
+  const fromX = flight.from.x;
+  const fromY = flight.from.y;
+  const deltaX = flight.to.x - fromX;
+  const deltaY = flight.to.y - fromY;
 
   useEffect(() => {
     progress.value = 0;
@@ -152,12 +250,16 @@ function CardFlight({
       return undefined;
     }
     let finished = false;
-    progress.value = withTiming(1, { duration: durations.slow }, (done) => {
-      if (done === true) {
-        finished = true;
-        runOnJS(onDone)(id);
-      }
-    });
+    progress.value = withTiming(
+      1,
+      { duration: PLAY_FLIGHT_MS, easing: Easing.out(Easing.cubic) },
+      (done) => {
+        if (done === true) {
+          finished = true;
+          runOnJS(onDone)(id);
+        }
+      },
+    );
     return () => {
       cancelAnimation(progress);
       if (!finished) {
@@ -166,19 +268,85 @@ function CardFlight({
     };
   }, [id, onDone, progress, reducedMotion]);
 
-  const startX = width * 0.3 - cardSizes.mini.width / 2;
-  const startY = height * 0.48 - cardSizes.mini.height / 2;
-  const target = flightTargetForSeat(seatPosition, width, height);
+  const style = useAnimatedStyle(() => {
+    const p = progress.value;
+    const centerX = fromX + deltaX * p;
+    const centerY = fromY + deltaY * p - 36 * 4 * p * (1 - p);
+    return {
+      transform: [
+        { translateX: centerX - width / 2 },
+        { translateY: centerY - height / 2 },
+        { rotate: `${8 - 12 * p}deg` },
+        { scale: 0.84 + 0.16 * p },
+      ],
+    };
+  });
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      testID="play-flight"
+      accessible={false}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[styles.playFlight, style]}
+    >
+      <CardView card={flight.card} size="discard" accessible={false} />
+    </Animated.View>
+  );
+}
+
+function CardFlight({
+  flight,
+  reducedMotion,
+  onDone,
+}: {
+  flight: CardFlightInfo;
+  reducedMotion: boolean;
+  onDone(id: number): void;
+}) {
+  const styles = useThemedStyles(createStyles);
+  const progress = useSharedValue(0);
+  const { id } = flight;
+  const { width: miniWidth, height: miniHeight } = cardSizes.mini;
+  const fromX = flight.from.x;
+  const fromY = flight.from.y;
+  const deltaX = flight.to.x - fromX;
+  const deltaY = flight.to.y - fromY;
+
+  useEffect(() => {
+    progress.value = 0;
+    if (reducedMotion) {
+      onDone(id);
+      return undefined;
+    }
+    let finished = false;
+    progress.value = withTiming(
+      1,
+      { duration: DRAW_FLIGHT_MS, easing: Easing.out(Easing.quad) },
+      (done) => {
+        if (done === true) {
+          finished = true;
+          runOnJS(onDone)(id);
+        }
+      },
+    );
+    return () => {
+      cancelAnimation(progress);
+      if (!finished) {
+        onDone(id);
+      }
+    };
+  }, [id, onDone, progress, reducedMotion]);
 
   const style = useAnimatedStyle(() => {
     const p = progress.value;
-    const x = startX + (target.x - startX) * p;
-    const y =
-      startY + (target.y - startY) * p - Math.sin(Math.PI * p) * 26;
+    const centerX = fromX + deltaX * p;
+    const centerY = fromY + deltaY * p - 22 * 4 * p * (1 - p);
     return {
       transform: [
-        { translateX: x },
-        { translateY: y },
+        { translateX: centerX - miniWidth / 2 },
+        { translateY: centerY - miniHeight / 2 },
         { rotate: `${-14 + p * 28}deg` },
         { scale: 1 - p * 0.25 },
       ],
@@ -190,10 +358,170 @@ function CardFlight({
     <Animated.View
       pointerEvents="none"
       testID="card-flight"
+      accessible={false}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
       style={[styles.flight, style]}
     >
       <CardBack size="mini" accessible={false} />
     </Animated.View>
+  );
+}
+
+function TurnHighlight({
+  rect,
+  reducedMotion,
+}: {
+  rect: Rect | null;
+  reducedMotion: boolean;
+}) {
+  const styles = useThemedStyles(createStyles);
+  const x = useSharedValue(rect !== null ? rect.x : 0);
+  const y = useSharedValue(rect !== null ? rect.y : 0);
+  const width = useSharedValue(rect !== null ? rect.width : 0);
+  const height = useSharedValue(rect !== null ? rect.height : 0);
+  const pulse = useSharedValue(1);
+  const positionedRef = useRef(false);
+  const rectX = rect !== null ? rect.x : null;
+  const rectY = rect !== null ? rect.y : null;
+  const rectWidth = rect !== null ? rect.width : null;
+  const rectHeight = rect !== null ? rect.height : null;
+
+  useEffect(() => {
+    if (reducedMotion) {
+      cancelAnimation(pulse);
+      pulse.value = 1;
+      return undefined;
+    }
+    pulse.value = 1;
+    pulse.value = withRepeat(
+      withSequence(
+        withTiming(1.03, { duration: durations.normal }),
+        withTiming(1, { duration: durations.normal }),
+      ),
+      -1,
+      true,
+    );
+    return () => {
+      cancelAnimation(pulse);
+    };
+  }, [pulse, reducedMotion]);
+
+  useEffect(() => {
+    cancelAnimation(x);
+    cancelAnimation(y);
+    cancelAnimation(width);
+    cancelAnimation(height);
+    if (
+      rectX === null ||
+      rectY === null ||
+      rectWidth === null ||
+      rectHeight === null
+    ) {
+      positionedRef.current = false;
+      return undefined;
+    }
+    if (!positionedRef.current || reducedMotion) {
+      x.value = rectX;
+      y.value = rectY;
+      width.value = rectWidth;
+      height.value = rectHeight;
+      positionedRef.current = true;
+      return undefined;
+    }
+    x.value = withTiming(rectX, { duration: HIGHLIGHT_SLIDE_MS });
+    y.value = withTiming(rectY, { duration: HIGHLIGHT_SLIDE_MS });
+    width.value = withTiming(rectWidth, { duration: HIGHLIGHT_SLIDE_MS });
+    height.value = withTiming(rectHeight, { duration: HIGHLIGHT_SLIDE_MS });
+    return () => {
+      cancelAnimation(x);
+      cancelAnimation(y);
+      cancelAnimation(width);
+      cancelAnimation(height);
+    };
+  }, [
+    height,
+    rectHeight,
+    rectWidth,
+    rectX,
+    rectY,
+    reducedMotion,
+    width,
+    x,
+    y,
+  ]);
+
+  const style = useAnimatedStyle(() => ({
+    width: width.value,
+    height: height.value,
+    transform: [
+      { translateX: x.value },
+      { translateY: y.value },
+      { rotate: '-2deg' },
+      { scale: pulse.value },
+    ],
+  }));
+
+  if (rect === null) {
+    return null;
+  }
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      testID="seat-highlight"
+      accessible={false}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[styles.turnHighlight, style]}
+    />
+  );
+}
+
+function SeatSlotView({
+  playerId,
+  style,
+  onMeasure,
+  children,
+}: {
+  playerId: string;
+  style: StyleProp<ViewStyle>;
+  onMeasure(playerId: string, rect: Rect | null): void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HostInstance>(null);
+  const onMeasureRef = useRef(onMeasure);
+
+  useEffect(() => {
+    onMeasureRef.current = onMeasure;
+  }, [onMeasure]);
+
+  const measure = useCallback(() => {
+    const node = ref.current;
+    if (node === null || typeof node.measureInWindow !== 'function') {
+      return;
+    }
+    try {
+      node.measureInWindow((x, y, width, height) => {
+        if (width > 0 && height > 0) {
+          onMeasureRef.current(playerId, { x, y, width, height });
+        }
+      });
+    } catch {
+      // Measurement is best-effort; flights fall back to instant updates.
+    }
+  }, [playerId]);
+
+  useEffect(() => {
+    return () => {
+      onMeasureRef.current(playerId, null);
+    };
+  }, [playerId]);
+
+  return (
+    <View ref={ref} collapsable={false} style={style} onLayout={measure}>
+      {children}
+    </View>
   );
 }
 
@@ -208,6 +536,7 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
   const terminal = useStore(store, (state) => state.terminal);
   const reducedMotion = useReducedMotion();
   const styles = useThemedStyles(createStyles);
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
   const [handUi, setHandUi] = useState<HandUiState>(initialHandUi);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -219,11 +548,26 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
   const [now, setNow] = useState(() => Date.now());
   const [autoPlayDeadline, setAutoPlayDeadline] = useState<number | null>(null);
   const [flight, setFlight] = useState<CardFlightInfo | null>(null);
+  const [playFlight, setPlayFlight] = useState<PlayFlightInfo | null>(null);
+  const [seatRects, setSeatRects] = useState<Record<string, SeatRect>>({});
+  const [rootMetrics, setRootMetrics] =
+    useState<RootMetrics>(INITIAL_ROOT_METRICS);
   const handUiRef = useRef<HandUiState>(initialHandUi());
   const flightIdRef = useRef(0);
-  const flightEventKeyRef = useRef(0);
+  const playFlightIdRef = useRef(0);
+  const animationEventKeyRef = useRef(0);
   const warningEventKeyRef = useRef(0);
   const celebratedWinRef = useRef(false);
+  const rootRef = useRef<HostInstance>(null);
+  const rootMetricsRef = useRef<RootMetrics>(INITIAL_ROOT_METRICS);
+  const seatRectsRef = useRef<Record<string, SeatRect>>({});
+  const discardRectRef = useRef<Rect | null>(null);
+  const drawPileRectRef = useRef<Rect | null>(null);
+  const cardRectsRef = useRef<Record<string, Rect>>({});
+  const pendingSelfPlayRef = useRef<{
+    cardId: string;
+    rect: Rect | null;
+  } | null>(null);
 
   const connected = status === 'open' && synced;
   const active = view !== null && view.phase !== 'lobby';
@@ -317,44 +661,220 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
   }, [connected, eventKey, events, reducedMotion, terminal, view]);
 
   useEffect(() => {
-    if (view === null || eventKey === flightEventKeyRef.current) {
+    if (view === null || view.phase === 'lobby' || view.game === null) {
+      setPlayFlight(null);
+      setFlight(null);
+      pendingSelfPlayRef.current = null;
       return;
     }
-    flightEventKeyRef.current = eventKey;
+    if (eventKey === animationEventKeyRef.current) {
+      return;
+    }
+    animationEventKeyRef.current = eventKey;
+    const pendingOrigin = pendingSelfPlayRef.current;
+    pendingSelfPlayRef.current = null;
+
     if (reducedMotion) {
+      setPlayFlight(null);
       setFlight(null);
       return;
     }
-    for (let index = events.length - 1; index >= 0; index -= 1) {
-      const event = events[index];
-      if (event === undefined) {
-        continue;
+
+    const metrics = rootMetricsRef.current;
+    const canvasWidth = metrics.width > 0 ? metrics.width : windowWidth;
+    const canvasHeight = metrics.height > 0 ? metrics.height : windowHeight;
+    const toLocal = (rect: Rect): Rect => ({
+      x: rect.x - metrics.originX,
+      y: rect.y - metrics.originY,
+      width: rect.width,
+      height: rect.height,
+    });
+
+    let nextPlay: PlayFlightInfo | null = null;
+    const playEvent = findPlayEvent(events);
+    if (playEvent !== null) {
+      const discardRect = discardRectRef.current;
+      const isSelf = playEvent.playerId === view.you.id;
+      let originRect: Rect | null;
+      if (isSelf) {
+        const pendingRect =
+          pendingOrigin !== null &&
+          pendingOrigin.cardId === playEvent.card.id
+            ? pendingOrigin.rect
+            : null;
+        originRect =
+          pendingRect ??
+          cardRectsRef.current[playEvent.card.id] ??
+          null;
+        delete cardRectsRef.current[playEvent.card.id];
+      } else {
+        originRect = seatRectsRef.current[playEvent.playerId] ?? null;
       }
-      if (
-        (event.type === 'cardsDrawn' || event.type === 'penaltyAccepted') &&
-        event.count > 0
-      ) {
-        flightIdRef.current += 1;
-        setFlight({
-          id: flightIdRef.current,
-          playerId: event.playerId,
-          count: event.count,
-        });
-        return;
+      if (discardRect !== null && originRect !== null) {
+        playFlightIdRef.current += 1;
+        nextPlay = {
+          id: playFlightIdRef.current,
+          playerId: playEvent.playerId,
+          card: playEvent.card,
+          from: centerOf(toLocal(originRect)),
+          to: centerOf(toLocal(discardRect)),
+        };
       }
     }
-  }, [eventKey, events, reducedMotion, view]);
+    setPlayFlight(nextPlay);
+
+    let nextDraw: CardFlightInfo | null = null;
+    const drawEvent = findDrawEvent(events);
+    if (drawEvent !== null && drawEvent.count > 0) {
+      const drawRect = drawPileRectRef.current;
+      const from =
+        drawRect !== null
+          ? centerOf(toLocal(drawRect))
+          : { x: canvasWidth * 0.3, y: canvasHeight * 0.48 };
+      let to: Point;
+      if (drawEvent.playerId === view.you.id) {
+        to = { x: canvasWidth / 2, y: canvasHeight - 110 };
+      } else {
+        const seatRect = seatRectsRef.current[drawEvent.playerId] ?? null;
+        if (seatRect !== null) {
+          to = centerOf(toLocal(seatRect));
+        } else {
+          const slotPosition =
+            deriveSeatSlots(view).find(
+              (slot) => slot.player.id === drawEvent.playerId,
+            )?.position ?? null;
+          const fallback = flightTargetForSeat(
+            slotPosition,
+            canvasWidth,
+            canvasHeight,
+          );
+          to = {
+            x: fallback.x + cardSizes.mini.width / 2,
+            y: fallback.y + cardSizes.mini.height / 2,
+          };
+        }
+      }
+      flightIdRef.current += 1;
+      nextDraw = {
+        id: flightIdRef.current,
+        playerId: drawEvent.playerId,
+        count: drawEvent.count,
+        from,
+        to,
+      };
+    }
+    setFlight(nextDraw);
+  }, [eventKey, events, reducedMotion, view, windowHeight, windowWidth]);
 
   useEffect(() => {
     if (reducedMotion) {
       setFlight(null);
+      setPlayFlight(null);
+      pendingSelfPlayRef.current = null;
+      cardRectsRef.current = {};
     }
   }, [reducedMotion]);
+
+  useEffect(() => {
+    return () => {
+      pendingSelfPlayRef.current = null;
+    };
+  }, []);
 
   const handleFlightDone = useCallback((id: number) => {
     setFlight((current) =>
       current !== null && current.id === id ? null : current,
     );
+  }, []);
+
+  const handlePlayFlightDone = useCallback((id: number) => {
+    setPlayFlight((current) =>
+      current !== null && current.id === id ? null : current,
+    );
+  }, []);
+
+  const handleDiscardRect = useCallback((rect: Rect | null) => {
+    discardRectRef.current = rect;
+  }, []);
+
+  const handleDrawPileRect = useCallback((rect: Rect | null) => {
+    drawPileRectRef.current = rect;
+  }, []);
+
+  const handleCardPlayStart = useCallback(
+    (cardId: string, rect: Rect | null) => {
+      if (rect !== null) {
+        cardRectsRef.current[cardId] = rect;
+      }
+      const pending = pendingSelfPlayRef.current;
+      if (pending !== null && pending.cardId === cardId && rect !== null) {
+        pendingSelfPlayRef.current = { cardId, rect };
+      }
+    },
+    [],
+  );
+
+  const handleSeatRect = useCallback((playerId: string, rect: Rect | null) => {
+    const current = seatRectsRef.current[playerId] ?? null;
+    if (rect === null) {
+      if (current === null) {
+        return;
+      }
+      const next = { ...seatRectsRef.current };
+      delete next[playerId];
+      seatRectsRef.current = next;
+      setSeatRects(next);
+      return;
+    }
+    if (sameRect(current, rect)) {
+      return;
+    }
+    const next = { ...seatRectsRef.current, [playerId]: rect };
+    seatRectsRef.current = next;
+    setSeatRects(next);
+  }, []);
+
+  const handleRootLayout = useCallback((event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    const base: RootMetrics = {
+      ...rootMetricsRef.current,
+      width,
+      height,
+    };
+    rootMetricsRef.current = base;
+    setRootMetrics((current) =>
+      current.originX === base.originX &&
+      current.originY === base.originY &&
+      current.width === base.width &&
+      current.height === base.height
+        ? current
+        : base,
+    );
+    const node = rootRef.current;
+    if (node === null || typeof node.measureInWindow !== 'function') {
+      return;
+    }
+    try {
+      node.measureInWindow((x, y, measuredWidth, measuredHeight) => {
+        const next: RootMetrics = {
+          originX: x,
+          originY: y,
+          width: measuredWidth > 0 ? measuredWidth : width,
+          height: measuredHeight > 0 ? measuredHeight : height,
+        };
+        rootMetricsRef.current = next;
+        setRootMetrics((current) =>
+          current.originX === next.originX &&
+          current.originY === next.originY &&
+          current.width === next.width &&
+          current.height === next.height
+            ? current
+            : next,
+        );
+      });
+    } catch {
+      // Keep the layout dimensions as a fallback origin.
+    }
   }, []);
 
   useEffect(() => {
@@ -440,6 +960,10 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
     if (transition.command !== null) {
       void haptic('play', reducedMotion);
       const command = transition.command;
+      pendingSelfPlayRef.current = {
+        cardId: command.cardId,
+        rect: cardRectsRef.current[command.cardId] ?? null,
+      };
       store.getState().sendAction({
         type: 'playCard',
         cardId: command.cardId,
@@ -538,255 +1062,299 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
       ? 'Leaving mid-round returns your cards to the draw pile.'
       : 'You can rejoin with this code while your seat is still open.';
 
+  const activePlayerId = game?.currentPlayerId ?? null;
+  const activeSeatWindowRect =
+    activePlayerId !== null ? (seatRects[activePlayerId] ?? null) : null;
+  const activeSeatPosition =
+    activePlayerId === null
+      ? null
+      : (seatSlots.find((slot) => slot.player.id === activePlayerId)
+          ?.position ?? null);
+  const canvasWidth = rootMetrics.width > 0 ? rootMetrics.width : windowWidth;
+  let turnHighlightRect: Rect | null = null;
+  if (activePlayerId !== null) {
+    if (activeSeatWindowRect !== null) {
+      turnHighlightRect = {
+        x: activeSeatWindowRect.x - rootMetrics.originX - 8,
+        y: activeSeatWindowRect.y - rootMetrics.originY - 4,
+        width: activeSeatWindowRect.width + 16,
+        height: activeSeatWindowRect.height + 8,
+      };
+    } else if (activeSeatPosition !== null) {
+      turnHighlightRect = fallbackHighlightRect(activeSeatPosition, canvasWidth);
+    }
+  }
+
   return (
     <PaperBackground>
-      <SafeAreaView
-        edges={['top', 'bottom', 'left', 'right']}
-        style={styles.safeArea}
+      <View
+        ref={rootRef}
+        collapsable={false}
+        onLayout={handleRootLayout}
+        style={styles.root}
       >
-        <View style={styles.topBar}>
-          <View style={styles.menuWrap}>
-            <View
-              pointerEvents="none"
-              style={[
-                styles.menuShadow,
-                {
-                  transform: [
-                    { translateX: shadows.button.dx },
-                    { translateY: shadows.button.dy },
-                  ],
-                },
-              ]}
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Menu"
-              onPress={() => setMenuOpen(true)}
-              style={({ pressed }) => [
-                styles.menuButton,
-                pressed
-                  ? {
-                      transform: [
-                        { translateX: shadows.button.dx },
-                        { translateY: shadows.button.dy },
-                      ],
-                    }
-                  : null,
-              ]}
-            >
-              <Text style={styles.menuGlyph}>⋯</Text>
-            </Pressable>
-          </View>
-        </View>
-
-        <View style={styles.seatArea}>
-          {seatSlots.map((slot) => (
-            <View
-              key={slot.player.id}
-              style={[styles.seatSlot, SEAT_SLOT_STYLES[slot.position]]}
-            >
-              <Seat
-                player={slot.player}
-                tintIndex={slot.tintIndex}
-                isCurrent={game?.currentPlayerId === slot.player.id}
-                unoWindowOpen={game?.unoWindow?.playerId === slot.player.id}
-                canCatchUno={game?.you.canCatchUno ?? false}
-                autoPlayInMs={remainingAutoPlayMs}
-                disabled={!connected}
-                countPulseKey={
-                  flight !== null && flight.playerId === slot.player.id
-                    ? flight.id
-                    : null
-                }
-                onCatchUno={handleCatchUno}
+        <TurnHighlight rect={turnHighlightRect} reducedMotion={reducedMotion} />
+        <SafeAreaView
+          edges={['top', 'bottom', 'left', 'right']}
+          style={styles.safeArea}
+        >
+          <View style={styles.topBar}>
+            <View style={styles.menuWrap}>
+              <View
+                pointerEvents="none"
+                style={[
+                  styles.menuShadow,
+                  {
+                    transform: [
+                      { translateX: shadows.button.dx },
+                      { translateY: shadows.button.dy },
+                    ],
+                  },
+                ]}
               />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Menu"
+                onPress={() => setMenuOpen(true)}
+                style={({ pressed }) => [
+                  styles.menuButton,
+                  pressed
+                    ? {
+                        transform: [
+                          { translateX: shadows.button.dx },
+                          { translateY: shadows.button.dy },
+                        ],
+                      }
+                    : null,
+                ]}
+              >
+                <Text style={styles.menuGlyph}>⋯</Text>
+              </Pressable>
             </View>
-          ))}
-        </View>
-
-        {penaltyBanner !== null ? (
-          <View style={styles.bannerWrap}>
-            <PenaltyBanner text={penaltyBanner} />
           </View>
+
+          <View style={styles.seatArea}>
+            {seatSlots.map((slot) => (
+              <SeatSlotView
+                key={slot.player.id}
+                playerId={slot.player.id}
+                onMeasure={handleSeatRect}
+                style={[styles.seatSlot, SEAT_SLOT_STYLES[slot.position]]}
+              >
+                <Seat
+                  player={slot.player}
+                  tintIndex={slot.tintIndex}
+                  isCurrent={game?.currentPlayerId === slot.player.id}
+                  unoWindowOpen={game?.unoWindow?.playerId === slot.player.id}
+                  canCatchUno={game?.you.canCatchUno ?? false}
+                  autoPlayInMs={remainingAutoPlayMs}
+                  disabled={!connected}
+                  countPulseKey={
+                    flight !== null && flight.playerId === slot.player.id
+                      ? flight.id
+                      : null
+                  }
+                  showHighlight={false}
+                  onCatchUno={handleCatchUno}
+                />
+              </SeatSlotView>
+            ))}
+          </View>
+
+          {penaltyBanner !== null ? (
+            <View style={styles.bannerWrap}>
+              <PenaltyBanner text={penaltyBanner} />
+            </View>
+          ) : null}
+
+          <View style={styles.tableArea}>
+            <TableCenter
+              topCard={game?.topCard ?? null}
+              drawPileCount={game?.drawPileCount ?? 0}
+              activeColor={game?.activeColor ?? null}
+              direction={game?.direction ?? 1}
+              canDraw={(game?.you.canDraw ?? false) && connected}
+              disabled={!connected}
+              onDiscardRect={handleDiscardRect}
+              onDrawPileRect={handleDrawPileRect}
+              onDraw={handleDraw}
+            />
+          </View>
+
+          <View style={styles.bottomArea}>
+            <PromptBar text={promptText} />
+            {pendingPenalty !== null ? (
+              <PenaltyTray
+                count={pendingPenalty.count}
+                challengeable={pendingPenalty.challengeable}
+                canStack={(game?.you.stackableCardIds.length ?? 0) > 0}
+                disabled={!connected}
+                onAccept={handleAcceptPenalty}
+                onChallenge={handleChallenge}
+              />
+            ) : null}
+            {unoMode !== 'hidden' ? (
+              <View style={styles.unoRow}>
+                <UnoButton
+                  mode={unoMode}
+                  disabled={!connected}
+                  onPress={handleUno}
+                />
+              </View>
+            ) : null}
+            <Hand
+              hand={hand}
+              playableIds={playableIds}
+              selectedCardId={handUi.selectedCardId}
+              drawnCardId={game?.you.drawnCardId ?? null}
+              canPass={canPass}
+              disabled={!connected}
+              onTapCard={(cardId) =>
+                dispatchHandEvent({ type: 'tapCard', cardId })
+              }
+              onCardPlayStart={handleCardPlayStart}
+              onPassTurn={handlePassTurn}
+            />
+          </View>
+        </SafeAreaView>
+
+        <ColorPickerSheet
+          visible={
+            view.phase === 'playing' &&
+            sheet?.kind === 'color' &&
+            pending?.kind !== 'chooseColor'
+          }
+          onPick={(color) => dispatchHandEvent({ type: 'pickColor', color })}
+          onDismiss={handleDismissSheet}
+        />
+
+        <ChallengeRevealModal
+          reveal={view.phase === 'playing' ? reveal : null}
+          sourceName={revealSourceName}
+          onClose={() => store.getState().dismissReveal()}
+        />
+
+        <ColorPickerSheet
+          visible={
+            view.phase === 'playing' &&
+            connected &&
+            pending?.kind === 'chooseColor' &&
+            pending.playerId === view.you.id
+          }
+          dismissible={false}
+          onPick={(color) =>
+            store.getState().sendAction({ type: 'chooseColor', color })
+          }
+          onDismiss={() => {}}
+        />
+
+        {view.phase === 'matchOver' && summary !== null ? (
+          <MatchResultSheet
+            summary={summary}
+            isHost={view.you.isHost}
+            disabled={!connected}
+            reconnectText={connected ? null : reconnectPrompt(elapsed)}
+            onMenu={() => setMenuOpen(true)}
+            onRequestLeave={() => setConfirmLeave(true)}
+            onRematch={() => store.getState().rematch()}
+            onBackToLobby={() => store.getState().backToLobby()}
+          />
         ) : null}
 
-        <View style={styles.tableArea}>
-          <TableCenter
-            topCard={game?.topCard ?? null}
-            drawPileCount={game?.drawPileCount ?? 0}
-            activeColor={game?.activeColor ?? null}
-            direction={game?.direction ?? 1}
-            canDraw={(game?.you.canDraw ?? false) && connected}
-            disabled={!connected}
-            onDraw={handleDraw}
-          />
-        </View>
-
-        <View style={styles.bottomArea}>
-          <PromptBar text={promptText} />
-          {pendingPenalty !== null ? (
-            <PenaltyTray
-              count={pendingPenalty.count}
-              challengeable={pendingPenalty.challengeable}
-              canStack={(game?.you.stackableCardIds.length ?? 0) > 0}
-              disabled={!connected}
-              onAccept={handleAcceptPenalty}
-              onChallenge={handleChallenge}
-            />
-          ) : null}
-          {unoMode !== 'hidden' ? (
-            <View style={styles.unoRow}>
-              <UnoButton
-                mode={unoMode}
-                disabled={!connected}
-                onPress={handleUno}
-              />
-            </View>
-          ) : null}
-          <Hand
-            hand={hand}
-            playableIds={playableIds}
-            selectedCardId={handUi.selectedCardId}
-            drawnCardId={game?.you.drawnCardId ?? null}
-            canPass={canPass}
-            disabled={!connected}
-            onTapCard={(cardId) =>
-              dispatchHandEvent({ type: 'tapCard', cardId })
-            }
-            onPassTurn={handlePassTurn}
-          />
-        </View>
-      </SafeAreaView>
-
-      <ColorPickerSheet
-        visible={
-          view.phase === 'playing' &&
-          sheet?.kind === 'color' &&
-          pending?.kind !== 'chooseColor'
-        }
-        onPick={(color) => dispatchHandEvent({ type: 'pickColor', color })}
-        onDismiss={handleDismissSheet}
-      />
-
-      <ChallengeRevealModal
-        reveal={view.phase === 'playing' ? reveal : null}
-        sourceName={revealSourceName}
-        onClose={() => store.getState().dismissReveal()}
-      />
-
-      <ColorPickerSheet
-        visible={
-          view.phase === 'playing' &&
-          connected &&
-          pending?.kind === 'chooseColor' &&
-          pending.playerId === view.you.id
-        }
-        dismissible={false}
-        onPick={(color) =>
-          store.getState().sendAction({ type: 'chooseColor', color })
-        }
-        onDismiss={() => {}}
-      />
-
-      {view.phase === 'matchOver' && summary !== null ? (
-        <MatchResultSheet
-          summary={summary}
-          isHost={view.you.isHost}
+        <MenuSheet
+          visible={menuOpen}
+          view={view}
+          onCopyCode={handleCopyCode}
+          onRemovePlayer={handleMenuRemove}
+          onBackToLobby={() => {
+            setMenuOpen(false);
+            store.getState().backToLobby();
+          }}
+          onLeave={() => {
+            setMenuOpen(false);
+            setConfirmLeave(true);
+          }}
+          onCloseRoom={() => {
+            setMenuOpen(false);
+            setConfirmClose(true);
+          }}
+          onDismiss={() => setMenuOpen(false)}
           disabled={!connected}
-          reconnectText={connected ? null : reconnectPrompt(elapsed)}
-          onMenu={() => setMenuOpen(true)}
-          onRequestLeave={() => setConfirmLeave(true)}
-          onRematch={() => store.getState().rematch()}
-          onBackToLobby={() => store.getState().backToLobby()}
         />
-      ) : null}
 
-      <MenuSheet
-        visible={menuOpen}
-        view={view}
-        onCopyCode={handleCopyCode}
-        onRemovePlayer={handleMenuRemove}
-        onBackToLobby={() => {
-          setMenuOpen(false);
-          store.getState().backToLobby();
-        }}
-        onLeave={() => {
-          setMenuOpen(false);
-          setConfirmLeave(true);
-        }}
-        onCloseRoom={() => {
-          setMenuOpen(false);
-          setConfirmClose(true);
-        }}
-        onDismiss={() => setMenuOpen(false)}
-        disabled={!connected}
-      />
+        <ConfirmDialog
+          confirmLabel="Leave"
+          destructive
+          message={leaveMessage}
+          onCancel={() => setConfirmLeave(false)}
+          onConfirm={handleConfirmLeave}
+          title="Leave the room?"
+          visible={confirmLeave}
+        />
 
-      <ConfirmDialog
-        confirmLabel="Leave"
-        destructive
-        message={leaveMessage}
-        onCancel={() => setConfirmLeave(false)}
-        onConfirm={handleConfirmLeave}
-        title="Leave the room?"
-        visible={confirmLeave}
-      />
+        <ConfirmDialog
+          confirmLabel="Close room"
+          destructive
+          message="Everyone will be disconnected and the room code is freed."
+          onCancel={() => setConfirmClose(false)}
+          onConfirm={handleConfirmClose}
+          title="Close the room?"
+          visible={confirmClose}
+        />
 
-      <ConfirmDialog
-        confirmLabel="Close room"
-        destructive
-        message="Everyone will be disconnected and the room code is freed."
-        onCancel={() => setConfirmClose(false)}
-        onConfirm={handleConfirmClose}
-        title="Close the room?"
-        visible={confirmClose}
-      />
-
-      <ConfirmDialog
-        confirmLabel="Remove"
-        destructive
-        message="They will be removed from the room."
-        onCancel={() => setPendingRemove(null)}
-        onConfirm={handleConfirmRemove}
-        title={
-          pendingRemove !== null ? `Remove ${pendingRemove.name}?` : ''
-        }
-        visible={pendingRemove !== null}
-      />
-
-      {flight !== null ? (
-        <CardFlight
-          flight={flight}
-          seatPosition={
-            seatSlots.find((slot) => slot.player.id === flight.playerId)
-              ?.position ?? null
+        <ConfirmDialog
+          confirmLabel="Remove"
+          destructive
+          message="They will be removed from the room."
+          onCancel={() => setPendingRemove(null)}
+          onConfirm={handleConfirmRemove}
+          title={
+            pendingRemove !== null ? `Remove ${pendingRemove.name}?` : ''
           }
-          reducedMotion={reducedMotion}
-          onDone={handleFlightDone}
+          visible={pendingRemove !== null}
         />
-      ) : null}
 
-      {!connected && shouldShowReconnectScrim(elapsed) ? (
-        <Animated.View
-          testID="reconnect-scrim"
-          entering={reducedMotion ? undefined : FadeIn.duration(durations.normal)}
-          style={styles.scrim}
-        >
-          <PaperPanel style={styles.scrimPanel}>
-            <View style={styles.scrimBody}>
-              <Text accessibilityLiveRegion="polite" style={styles.scrimText}>
-                {reconnectPrompt(elapsed)}
-              </Text>
-            </View>
-          </PaperPanel>
-        </Animated.View>
-      ) : null}
+        {playFlight !== null ? (
+          <PlayFlight
+            flight={playFlight}
+            reducedMotion={reducedMotion}
+            onDone={handlePlayFlightDone}
+          />
+        ) : null}
+
+        {flight !== null ? (
+          <CardFlight
+            flight={flight}
+            reducedMotion={reducedMotion}
+            onDone={handleFlightDone}
+          />
+        ) : null}
+
+        {!connected && shouldShowReconnectScrim(elapsed) ? (
+          <Animated.View
+            testID="reconnect-scrim"
+            entering={reducedMotion ? undefined : FadeIn.duration(durations.normal)}
+            style={styles.scrim}
+          >
+            <PaperPanel style={styles.scrimPanel}>
+              <View style={styles.scrimBody}>
+                <Text accessibilityLiveRegion="polite" style={styles.scrimText}>
+                  {reconnectPrompt(elapsed)}
+                </Text>
+              </View>
+            </PaperPanel>
+          </Animated.View>
+        ) : null}
+      </View>
     </PaperBackground>
   );
 }
 
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
+    root: {
+      flex: 1,
+    },
     safeArea: {
       flex: 1,
     },
@@ -875,6 +1443,20 @@ function createStyles(colors: ThemeColors) {
       fontSize: fontSizes.body,
       color: colors.ink,
       textAlign: 'center',
+    },
+    turnHighlight: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      zIndex: 0,
+      borderRadius: radii.panel,
+      backgroundColor: palette.yellow,
+    },
+    playFlight: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      zIndex: 60,
     },
     flight: {
       position: 'absolute',
