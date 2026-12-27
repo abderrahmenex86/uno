@@ -2,11 +2,16 @@ import type { Card, PublicEvent } from '@uno/protocol';
 
 import {
   DRAW_FLIGHT_MS,
+  DRAW_FLIGHT_STAGGER_MS,
   HIGHLIGHT_SLIDE_MS,
+  MAX_DRAW_FLIGHT_CARDS,
   PLAY_FLIGHT_MS,
   arcPoint,
+  drawFlightTiming,
   findDrawEvent,
   findPlayEvent,
+  resolvePlayOriginRect,
+  shouldDeferTopCardSwap,
 } from '@/game/animation';
 
 const red5: Card = { id: 'red5', kind: 'number', color: 'red', value: 5 };
@@ -23,6 +28,165 @@ describe('animation constants', () => {
     expect(PLAY_FLIGHT_MS).toBe(280);
     expect(DRAW_FLIGHT_MS).toBe(240);
     expect(HIGHLIGHT_SLIDE_MS).toBe(220);
+    expect(MAX_DRAW_FLIGHT_CARDS).toBe(4);
+    expect(DRAW_FLIGHT_STAGGER_MS).toBe(90);
+  });
+});
+
+describe('drawFlightTiming', () => {
+  it('returns no cards for zero or negative counts', () => {
+    expect(drawFlightTiming(0)).toEqual({ cards: 0, durationMs: 0 });
+    expect(drawFlightTiming(-2)).toEqual({ cards: 0, durationMs: 0 });
+  });
+
+  it('uses DRAW_FLIGHT_MS for a single card', () => {
+    expect(drawFlightTiming(1)).toEqual({
+      cards: 1,
+      durationMs: DRAW_FLIGHT_MS,
+    });
+  });
+
+  it('staggers multiple cards by DRAW_FLIGHT_STAGGER_MS', () => {
+    expect(drawFlightTiming(2)).toEqual({
+      cards: 2,
+      durationMs: DRAW_FLIGHT_MS + DRAW_FLIGHT_STAGGER_MS,
+    });
+    expect(drawFlightTiming(3)).toEqual({
+      cards: 3,
+      durationMs: DRAW_FLIGHT_MS + 2 * DRAW_FLIGHT_STAGGER_MS,
+    });
+  });
+
+  it('caps the card count at MAX_DRAW_FLIGHT_CARDS', () => {
+    expect(drawFlightTiming(MAX_DRAW_FLIGHT_CARDS)).toEqual({
+      cards: MAX_DRAW_FLIGHT_CARDS,
+      durationMs:
+        DRAW_FLIGHT_MS + (MAX_DRAW_FLIGHT_CARDS - 1) * DRAW_FLIGHT_STAGGER_MS,
+    });
+    expect(drawFlightTiming(12)).toEqual(drawFlightTiming(4));
+  });
+});
+
+describe('resolvePlayOriginRect', () => {
+  const rect = { x: 10, y: 20, width: 64, height: 90 };
+  const seatRect = { x: 100, y: 5, width: 96, height: 80 };
+  const playEvent = { playerId: 'p1', card: red5 };
+
+  it('prefers the pending self-play rect for the matching card', () => {
+    expect(
+      resolvePlayOriginRect(
+        playEvent,
+        'p1',
+        { cardId: 'red5', rect },
+        {},
+        {},
+      ),
+    ).toEqual(rect);
+  });
+
+  it('falls back to the stored card rect when the pending rect is null', () => {
+    expect(
+      resolvePlayOriginRect(
+        playEvent,
+        'p1',
+        { cardId: 'red5', rect: null },
+        { red5: rect },
+        {},
+      ),
+    ).toEqual(rect);
+  });
+
+  it('ignores a pending rect for another card and uses the stored card rect', () => {
+    expect(
+      resolvePlayOriginRect(
+        playEvent,
+        'p1',
+        { cardId: 'wild', rect: { x: 1, y: 1, width: 1, height: 1 } },
+        { red5: rect },
+        {},
+      ),
+    ).toEqual(rect);
+  });
+
+  it('returns null when a self player has no captured card rect', () => {
+    expect(resolvePlayOriginRect(playEvent, 'p1', null, {}, {})).toBeNull();
+  });
+
+  it('uses the opponent seat rect for opponent plays', () => {
+    expect(
+      resolvePlayOriginRect(
+        { playerId: 'p2', card: red5 },
+        'p1',
+        { cardId: 'red5', rect },
+        { red5: rect },
+        { p2: seatRect },
+      ),
+    ).toEqual(seatRect);
+  });
+
+  it('returns null when the opponent seat is unmeasured', () => {
+    expect(
+      resolvePlayOriginRect(
+        { playerId: 'p2', card: red5 },
+        'p1',
+        null,
+        { red5: rect },
+        {},
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('shouldDeferTopCardSwap', () => {
+  const base = {
+    hasActiveFlight: false,
+    isNewFrame: true,
+    hasPlayEvent: true,
+    reducedMotion: false,
+    hasDiscardRect: true,
+    hasOriginRect: true,
+  };
+
+  it('defers while a play flight is active', () => {
+    expect(
+      shouldDeferTopCardSwap({
+        ...base,
+        hasActiveFlight: true,
+        isNewFrame: false,
+        hasPlayEvent: false,
+      }),
+    ).toBe(true);
+  });
+
+  it('defers a new frame that will start a flight', () => {
+    expect(shouldDeferTopCardSwap(base)).toBe(true);
+  });
+
+  it('does not defer when reduced motion is enabled', () => {
+    expect(
+      shouldDeferTopCardSwap({
+        ...base,
+        hasActiveFlight: true,
+        reducedMotion: true,
+      }),
+    ).toBe(false);
+  });
+
+  it('does not defer when origin or discard rects are unavailable', () => {
+    expect(shouldDeferTopCardSwap({ ...base, hasOriginRect: false })).toBe(
+      false,
+    );
+    expect(shouldDeferTopCardSwap({ ...base, hasDiscardRect: false })).toBe(
+      false,
+    );
+  });
+
+  it('does not defer frames without a play event', () => {
+    expect(shouldDeferTopCardSwap({ ...base, hasPlayEvent: false })).toBe(false);
+  });
+
+  it('does not defer already-handled frames without an active flight', () => {
+    expect(shouldDeferTopCardSwap({ ...base, isNewFrame: false })).toBe(false);
   });
 });
 

@@ -28,6 +28,7 @@ import Animated, {
   withRepeat,
   withSequence,
   withTiming,
+  type SharedValue,
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Card, RoomPlayerInfo } from '@uno/protocol';
@@ -58,10 +59,14 @@ import {
 } from '@/game/derive';
 import {
   DRAW_FLIGHT_MS,
+  DRAW_FLIGHT_STAGGER_MS,
   HIGHLIGHT_SLIDE_MS,
   PLAY_FLIGHT_MS,
+  drawFlightTiming,
   findDrawEvent,
   findPlayEvent,
+  resolvePlayOriginRect,
+  shouldDeferTopCardSwap,
   type Point,
   type Rect,
 } from '@/game/animation';
@@ -275,51 +280,33 @@ function PlayFlight({
   );
 }
 
-function CardFlight({
-  flight,
-  reducedMotion,
-  onDone,
+function DrawFlightCard({
+  clock,
+  index,
+  totalDurationMs,
+  from,
+  to,
 }: {
-  flight: CardFlightInfo;
-  reducedMotion: boolean;
-  onDone(id: number): void;
+  clock: SharedValue<number>;
+  index: number;
+  totalDurationMs: number;
+  from: Point;
+  to: Point;
 }) {
   const styles = useThemedStyles(createStyles);
-  const progress = useSharedValue(0);
-  const { id } = flight;
   const { width: miniWidth, height: miniHeight } = cardSizes.mini;
-  const fromX = flight.from.x;
-  const fromY = flight.from.y;
-  const deltaX = flight.to.x - fromX;
-  const deltaY = flight.to.y - fromY;
-
-  useEffect(() => {
-    progress.value = 0;
-    if (reducedMotion) {
-      onDone(id);
-      return undefined;
-    }
-    let finished = false;
-    progress.value = withTiming(
-      1,
-      { duration: DRAW_FLIGHT_MS, easing: Easing.out(Easing.quad) },
-      (done) => {
-        if (done === true) {
-          finished = true;
-          runOnJS(onDone)(id);
-        }
-      },
-    );
-    return () => {
-      cancelAnimation(progress);
-      if (!finished) {
-        onDone(id);
-      }
-    };
-  }, [id, onDone, progress, reducedMotion]);
+  const fromX = from.x;
+  const fromY = from.y;
+  const deltaX = to.x - fromX;
+  const deltaY = to.y - fromY;
+  const delayMs = index * DRAW_FLIGHT_STAGGER_MS;
 
   const style = useAnimatedStyle(() => {
-    const p = progress.value;
+    const elapsed = clock.value * totalDurationMs;
+    const raw = (elapsed - delayMs) / DRAW_FLIGHT_MS;
+    const clamped = raw < 0 ? 0 : raw > 1 ? 1 : raw;
+    // Ease-out quad per card; keeps the stagger worklet-only via the clock.
+    const p = 1 - (1 - clamped) * (1 - clamped);
     const centerX = fromX + deltaX * p;
     const centerY = fromY + deltaY * p - 22 * 4 * p * (1 - p);
     return {
@@ -334,16 +321,71 @@ function CardFlight({
   });
 
   return (
-    <Animated.View
+    <Animated.View style={[styles.flightCard, style]}>
+      <CardBack size="mini" accessible={false} />
+    </Animated.View>
+  );
+}
+
+function CardFlight({
+  flight,
+  reducedMotion,
+  onDone,
+}: {
+  flight: CardFlightInfo;
+  reducedMotion: boolean;
+  onDone(id: number): void;
+}) {
+  const styles = useThemedStyles(createStyles);
+  const clock = useSharedValue(0);
+  const { id } = flight;
+  const timing = drawFlightTiming(flight.count);
+
+  useEffect(() => {
+    clock.value = 0;
+    if (reducedMotion || timing.cards === 0) {
+      onDone(id);
+      return undefined;
+    }
+    let finished = false;
+    clock.value = withTiming(
+      1,
+      { duration: timing.durationMs, easing: Easing.linear },
+      (done) => {
+        if (done === true) {
+          finished = true;
+          runOnJS(onDone)(id);
+        }
+      },
+    );
+    return () => {
+      cancelAnimation(clock);
+      if (!finished) {
+        onDone(id);
+      }
+    };
+  }, [clock, id, onDone, reducedMotion, timing.cards, timing.durationMs]);
+
+  return (
+    <View
       pointerEvents="none"
       testID="card-flight"
       accessible={false}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[styles.flight, style]}
+      style={styles.flight}
     >
-      <CardBack size="mini" accessible={false} />
-    </Animated.View>
+      {Array.from({ length: timing.cards }, (_, index) => (
+        <DrawFlightCard
+          key={index}
+          clock={clock}
+          index={index}
+          totalDurationMs={timing.durationMs}
+          from={flight.from}
+          to={flight.to}
+        />
+      ))}
+    </View>
   );
 }
 
@@ -538,6 +580,7 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
   const [seatRects, setSeatRects] = useState<Record<string, SeatRect>>({});
   const [rootMetrics, setRootMetrics] =
     useState<RootMetrics>(INITIAL_ROOT_METRICS);
+  const [, setTopCardRevision] = useState(0);
   const handUiRef = useRef<HandUiState>(initialHandUi());
   const flightIdRef = useRef(0);
   const playFlightIdRef = useRef(0);
@@ -555,6 +598,40 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
     rect: Rect | null;
   } | null>(null);
   const roundKeyRef = useRef<string | null>(null);
+  const displayedTopCardRef = useRef<Card | null>(null);
+  const deferredTopCardRef = useRef(false);
+
+  const latestTopCard = view?.game?.topCard ?? null;
+  const isUnhandledFrame = eventKey !== animationEventKeyRef.current;
+  const pendingPlayEvent =
+    isUnhandledFrame &&
+    view !== null &&
+    view.phase !== 'lobby' &&
+    view.game !== null
+      ? findPlayEvent(events)
+      : null;
+  const pendingPlayOrigin =
+    pendingPlayEvent !== null && view !== null
+      ? resolvePlayOriginRect(
+          pendingPlayEvent,
+          view.you.id,
+          pendingSelfPlayRef.current,
+          cardRectsRef.current,
+          seatRectsRef.current,
+        )
+      : null;
+  const deferTopCardSwap = shouldDeferTopCardSwap({
+    hasActiveFlight: playFlight !== null,
+    isNewFrame: isUnhandledFrame,
+    hasPlayEvent: pendingPlayEvent !== null,
+    reducedMotion,
+    hasDiscardRect: discardRectRef.current !== null,
+    hasOriginRect: pendingPlayOrigin !== null,
+  });
+  const displayedTopCard = deferTopCardSwap
+    ? displayedTopCardRef.current
+    : latestTopCard;
+  deferredTopCardRef.current = deferTopCardSwap;
 
   const connected = status === 'open' && synced;
   const active = view !== null && view.phase !== 'lobby';
@@ -695,20 +772,15 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
     if (playEvent !== null) {
       const discardRect = discardRectRef.current;
       const isSelf = playEvent.playerId === view.you.id;
-      let originRect: Rect | null;
+      const originRect = resolvePlayOriginRect(
+        playEvent,
+        view.you.id,
+        pendingOrigin,
+        cardRectsRef.current,
+        seatRectsRef.current,
+      );
       if (isSelf) {
-        const pendingRect =
-          pendingOrigin !== null &&
-          pendingOrigin.cardId === playEvent.card.id
-            ? pendingOrigin.rect
-            : null;
-        originRect =
-          pendingRect ??
-          cardRectsRef.current[playEvent.card.id] ??
-          null;
         delete cardRectsRef.current[playEvent.card.id];
-      } else {
-        originRect = seatRectsRef.current[playEvent.playerId] ?? null;
       }
       if (discardRect !== null && originRect !== null) {
         playFlightIdRef.current += 1;
@@ -722,6 +794,10 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
       }
     }
     setPlayFlight(nextPlay);
+    if (nextPlay === null && deferredTopCardRef.current) {
+      deferredTopCardRef.current = false;
+      setTopCardRevision((value) => value + 1);
+    }
 
     let nextDraw: CardFlightInfo | null = null;
     const drawEvent = findDrawEvent(events);
@@ -774,6 +850,12 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
       cardRectsRef.current = {};
     }
   }, [reducedMotion]);
+
+  useEffect(() => {
+    if (!deferTopCardSwap) {
+      displayedTopCardRef.current = latestTopCard;
+    }
+  }, [deferTopCardSwap, latestTopCard]);
 
   useEffect(() => {
     return () => {
@@ -1159,7 +1241,7 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
 
           <View style={styles.tableArea}>
             <TableCenter
-              topCard={game?.topCard ?? null}
+              topCard={displayedTopCard}
               drawPileCount={game?.drawPileCount ?? 0}
               activeColor={game?.activeColor ?? null}
               direction={game?.direction ?? 1}
@@ -1455,6 +1537,11 @@ function createStyles(colors: ThemeColors) {
       top: 0,
       left: 0,
       zIndex: 50,
+    },
+    flightCard: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
     },
   });
 }
