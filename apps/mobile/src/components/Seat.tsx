@@ -13,8 +13,16 @@ import type { RoomPlayerInfo } from '@uno/protocol';
 import { AvatarDisc } from '@/components/AvatarDisc';
 import { CardBack } from '@/components/CardView';
 import { durations } from '@/theme/motion';
-import { fonts, fontSizes, palette, radii, shadows } from '@/theme/tokens';
+import {
+  fonts,
+  fontSizes,
+  palette,
+  radii,
+  shadows,
+  type ThemeColors,
+} from '@/theme/tokens';
 import { useReducedMotion } from '@/theme/useReducedMotion';
+import { useTheme, useThemedStyles } from '@/theme/useTheme';
 
 export interface SeatProps {
   player: RoomPlayerInfo;
@@ -39,6 +47,8 @@ export function Seat({
   countPulseKey = null,
   onCatchUno,
 }: SeatProps) {
+  const { mode, colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const reducedMotion = useReducedMotion();
   const showCatch = unoWindowOpen && canCatchUno;
   const showSticker = player.cardCount === 1 && !showCatch;
@@ -146,11 +156,17 @@ export function Seat({
           showPresence
         />
         <View style={styles.nameRow}>
-          <Text numberOfLines={1} style={styles.name}>
+          <Text
+            numberOfLines={1}
+            style={[styles.name, isCurrent && styles.onYellowText]}
+          >
             {player.name}
           </Text>
           {player.isHost ? (
-            <Text testID="host-star" style={styles.hostStar}>
+            <Text
+              testID="host-star"
+              style={[styles.hostStar, isCurrent && styles.onYellowText]}
+            >
               ★
             </Text>
           ) : null}
@@ -165,7 +181,11 @@ export function Seat({
             <Text style={styles.countText}>{player.cardCount}</Text>
           </Animated.View>
           {!player.online ? (
-            <Text style={styles.offlineText}>offline</Text>
+            <Text
+              style={[styles.offlineText, isCurrent && styles.onYellowText]}
+            >
+              offline
+            </Text>
           ) : null}
         </View>
         {showCountdown ? (
@@ -194,6 +214,8 @@ export function Seat({
             style={[
               styles.catchShadow,
               {
+                backgroundColor:
+                  mode === 'light' ? palette.ink : colors.primaryShadow,
                 transform: [
                   { translateX: shadows.button.dx },
                   { translateY: shadows.button.dy },
@@ -220,9 +242,19 @@ export function Seat({
               }
               onCatchUno(player.id);
             }}
-            style={styles.catchButton}
+            style={[
+              styles.catchButton,
+              mode === 'light' && styles.catchButtonLight,
+            ]}
           >
-            <Text style={styles.catchText}>Catch UNO!</Text>
+            <Text
+              style={[
+                styles.catchText,
+                mode === 'light' && styles.catchTextLight,
+              ]}
+            >
+              Catch UNO!
+            </Text>
           </Pressable>
         </Animated.View>
       ) : null}
@@ -230,132 +262,143 @@ export function Seat({
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    position: 'relative',
-    alignItems: 'center',
-    minWidth: 96,
-    maxWidth: 132,
-  },
-  offline: {
-    opacity: 0.55,
-  },
-  highlight: {
-    position: 'absolute',
-    top: -4,
-    left: -8,
-    right: -8,
-    bottom: -4,
-    borderRadius: radii.panel,
-    backgroundColor: palette.yellow,
-    transform: [{ rotate: '-2deg' }],
-  },
-  info: {
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-  },
-  nameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    maxWidth: '100%',
-  },
-  name: {
-    fontFamily: fonts.bodyBold,
-    fontSize: fontSizes.body,
-    color: palette.ink,
-    flexShrink: 1,
-  },
-  hostStar: {
-    fontFamily: fonts.bodyBold,
-    fontSize: fontSizes.micro,
-    color: palette.ink,
-  },
-  statusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  countPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    borderRadius: radii.pill,
-    backgroundColor: palette.cream,
-  },
-  countText: {
-    fontFamily: fonts.display,
-    fontSize: 15,
-    color: palette.ink,
-  },
-  offlineText: {
-    fontFamily: fonts.body,
-    fontSize: fontSizes.micro,
-    color: palette.inkMuted,
-  },
-  countdown: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    borderRadius: radii.pill,
-    backgroundColor: palette.cream,
-  },
-  countdownText: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.micro,
-    color: palette.ink,
-  },
-  sticker: {
-    position: 'absolute',
-    top: -6,
-    right: 2,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    borderRadius: radii.pill,
-    backgroundColor: palette.yellow,
-    transform: [{ rotate: '-6deg' }],
-  },
-  stickerText: {
-    fontFamily: fonts.display,
-    fontSize: 15,
-    color: palette.ink,
-  },
-  catchWrap: {
-    position: 'relative',
-    marginTop: 4,
-  },
-  catchShadow: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: radii.button,
-    backgroundColor: palette.ink,
-  },
-  catchButton: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    borderRadius: radii.button,
-    backgroundColor: palette.yellow,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  catchText: {
-    fontFamily: fonts.bodyBold,
-    fontSize: 15,
-    color: palette.ink,
-  },
-});
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    root: {
+      position: 'relative',
+      alignItems: 'center',
+      minWidth: 96,
+      maxWidth: 132,
+    },
+    offline: {
+      opacity: 0.55,
+    },
+    highlight: {
+      position: 'absolute',
+      top: -4,
+      left: -8,
+      right: -8,
+      bottom: -4,
+      borderRadius: radii.panel,
+      backgroundColor: palette.yellow,
+      transform: [{ rotate: '-2deg' }],
+    },
+    info: {
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 8,
+      paddingVertical: 6,
+    },
+    nameRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      maxWidth: '100%',
+    },
+    name: {
+      fontFamily: fonts.bodyBold,
+      fontSize: fontSizes.body,
+      color: colors.ink,
+      flexShrink: 1,
+    },
+    hostStar: {
+      fontFamily: fonts.bodyBold,
+      fontSize: fontSizes.micro,
+      color: colors.ink,
+    },
+    onYellowText: {
+      color: palette.ink,
+    },
+    statusRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    countPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 6,
+      paddingVertical: 1,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surface,
+    },
+    countText: {
+      fontFamily: fonts.display,
+      fontSize: 15,
+      color: colors.ink,
+    },
+    offlineText: {
+      fontFamily: fonts.body,
+      fontSize: fontSizes.micro,
+      color: colors.inkMuted,
+    },
+    countdown: {
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surface,
+    },
+    countdownText: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.micro,
+      color: colors.ink,
+    },
+    sticker: {
+      position: 'absolute',
+      top: -6,
+      right: 2,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderWidth: 2,
+      borderColor: palette.ink,
+      borderRadius: radii.pill,
+      backgroundColor: palette.yellow,
+      transform: [{ rotate: '-6deg' }],
+    },
+    stickerText: {
+      fontFamily: fonts.display,
+      fontSize: 15,
+      color: palette.ink,
+    },
+    catchWrap: {
+      position: 'relative',
+      marginTop: 4,
+    },
+    catchShadow: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      borderRadius: radii.button,
+    },
+    catchButton: {
+      minHeight: 44,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderWidth: 2,
+      borderColor: colors.primaryFill,
+      borderRadius: radii.button,
+      backgroundColor: colors.primaryFill,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    catchButtonLight: {
+      borderColor: palette.ink,
+      backgroundColor: palette.yellow,
+    },
+    catchText: {
+      fontFamily: fonts.bodyBold,
+      fontSize: 15,
+      color: colors.primaryLabel,
+    },
+    catchTextLight: {
+      color: palette.ink,
+    },
+  });
+}

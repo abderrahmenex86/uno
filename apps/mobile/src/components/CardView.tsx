@@ -20,6 +20,7 @@ import {
   suitColors,
   type CardSize,
 } from '@/theme/tokens';
+import { useTheme } from '@/theme/useTheme';
 
 export interface CardViewProps {
   card: Card;
@@ -358,6 +359,7 @@ export const CardView = memo(function CardView({
 }: CardViewProps) {
   const { width, height } = cardSizes[size];
   const rawId = useId();
+  const { colors: themeColors } = useTheme();
   const patternId = `cardDots${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const colors = facePalette(card);
 
@@ -404,7 +406,7 @@ export const CardView = memo(function CardView({
           styles.fill,
           {
             borderRadius: radius,
-            backgroundColor: palette.ink,
+            backgroundColor: themeColors.shadow,
             transform: [
               { translateX: shadow.dx },
               { translateY: shadow.dy },
@@ -519,6 +521,7 @@ export const CardBack = memo(function CardBack({
   accessible = true,
 }: CardBackProps) {
   const { width, height } = cardSizes[size];
+  const { colors: themeColors } = useTheme();
   const borderWidth = size === 'mini' ? 1 : 2;
   const radius = size === 'mini' ? 4 : radii.card;
   const keylineInset = size === 'mini' ? 1.5 : 4;
@@ -549,7 +552,7 @@ export const CardBack = memo(function CardBack({
           styles.fill,
           {
             borderRadius: radius,
-            backgroundColor: palette.ink,
+            backgroundColor: themeColors.shadow,
             transform: [
               { translateX: shadows.card.dx },
               { translateY: shadows.card.dy },

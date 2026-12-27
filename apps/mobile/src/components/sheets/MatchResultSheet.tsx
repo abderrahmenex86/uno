@@ -5,8 +5,15 @@ import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
 import type { ResultRow, ResultSummary } from '@/game/results';
 import { durations } from '@/theme/motion';
-import { fonts, fontSizes, palette, radii } from '@/theme/tokens';
+import {
+  fonts,
+  fontSizes,
+  palette,
+  radii,
+  type ThemeColors,
+} from '@/theme/tokens';
 import { useReducedMotion } from '@/theme/useReducedMotion';
+import { useThemedStyles } from '@/theme/useTheme';
 
 export interface MatchResultSheetProps {
   summary: ResultSummary;
@@ -37,6 +44,7 @@ export function MatchResultSheet({
   onBackToLobby,
 }: MatchResultSheetProps) {
   const reducedMotion = useReducedMotion();
+  const styles = useThemedStyles(createStyles);
   const headline = summary.isSingleRound
     ? `${summary.winnerName} wins!`
     : `${summary.winnerName} wins the match!`;
@@ -133,97 +141,99 @@ export function MatchResultSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    padding: 12,
-    backgroundColor: palette.inkMuted,
-  },
-  sheetWrap: {
-    width: '100%',
-    maxWidth: 420,
-    alignSelf: 'center',
-  },
-  sheet: {
-    width: '100%',
-  },
-  body: {
-    padding: 16,
-    gap: 12,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  headline: {
-    flex: 1,
-    fontFamily: fonts.display,
-    fontSize: 24,
-    color: palette.ink,
-  },
-  menuButton: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    borderRadius: radii.pill,
-    backgroundColor: palette.cream,
-  },
-  menuButtonText: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.secondary,
-    color: palette.ink,
-  },
-  reconnectBanner: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    borderRadius: radii.card,
-    backgroundColor: palette.cream,
-  },
-  reconnectText: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.secondary,
-    color: palette.ink,
-    textAlign: 'center',
-  },
-  table: {
-    gap: 8,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    minHeight: 44,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    borderRadius: radii.card,
-    backgroundColor: palette.paper,
-  },
-  winnerRow: {
-    borderColor: palette.yellowOffset,
-    backgroundColor: palette.cream,
-  },
-  name: {
-    fontFamily: fonts.bodyBold,
-    fontSize: fontSizes.body,
-    color: palette.ink,
-    flexShrink: 1,
-  },
-  score: {
-    fontFamily: fonts.display,
-    fontSize: 18,
-    color: palette.ink,
-  },
-  actions: {
-    gap: 10,
-  },
-});
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    backdrop: {
+      flex: 1,
+      justifyContent: 'flex-end',
+      padding: 12,
+      backgroundColor: colors.scrim,
+    },
+    sheetWrap: {
+      width: '100%',
+      maxWidth: 420,
+      alignSelf: 'center',
+    },
+    sheet: {
+      width: '100%',
+    },
+    body: {
+      padding: 16,
+      gap: 12,
+    },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    headline: {
+      flex: 1,
+      fontFamily: fonts.display,
+      fontSize: 24,
+      color: colors.ink,
+    },
+    menuButton: {
+      minHeight: 44,
+      justifyContent: 'center',
+      paddingHorizontal: 12,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surface,
+    },
+    menuButtonText: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.secondary,
+      color: colors.ink,
+    },
+    reconnectBanner: {
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      borderRadius: radii.card,
+      backgroundColor: colors.surface,
+    },
+    reconnectText: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.secondary,
+      color: colors.ink,
+      textAlign: 'center',
+    },
+    table: {
+      gap: 8,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      minHeight: 44,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      borderRadius: radii.card,
+      backgroundColor: colors.background,
+    },
+    winnerRow: {
+      borderColor: palette.yellowOffset,
+      backgroundColor: colors.surface,
+    },
+    name: {
+      fontFamily: fonts.bodyBold,
+      fontSize: fontSizes.body,
+      color: colors.ink,
+      flexShrink: 1,
+    },
+    score: {
+      fontFamily: fonts.display,
+      fontSize: 18,
+      color: colors.ink,
+    },
+    actions: {
+      gap: 10,
+    },
+  });
+}

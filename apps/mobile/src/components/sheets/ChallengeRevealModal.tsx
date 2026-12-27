@@ -7,8 +7,15 @@ import { PaperPanel } from '@/components/PaperPanel';
 import { cardLabel } from '@/game/cards';
 import type { ChallengeReveal } from '@/store/session';
 import { durations } from '@/theme/motion';
-import { fonts, fontSizes, palette, radii } from '@/theme/tokens';
+import {
+  fonts,
+  fontSizes,
+  palette,
+  radii,
+  type ThemeColors,
+} from '@/theme/tokens';
 import { useReducedMotion } from '@/theme/useReducedMotion';
+import { useThemedStyles } from '@/theme/useTheme';
 
 export interface ChallengeRevealModalProps {
   reveal: ChallengeReveal | null;
@@ -22,6 +29,7 @@ export function ChallengeRevealModal({
   onClose,
 }: ChallengeRevealModalProps) {
   const reducedMotion = useReducedMotion();
+  const styles = useThemedStyles(createStyles);
   if (reveal === null) {
     return null;
   }
@@ -87,48 +95,50 @@ export function ChallengeRevealModal({
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-    backgroundColor: palette.inkMuted,
-  },
-  panelWrap: {
-    width: '100%',
-    maxWidth: 380,
-  },
-  panel: {
-    width: '100%',
-  },
-  body: {
-    padding: 18,
-    gap: 12,
-  },
-  title: {
-    fontFamily: fonts.display,
-    fontSize: 24,
-    color: palette.ink,
-  },
-  verdict: {
-    fontFamily: fonts.bodyBold,
-    fontSize: fontSizes.body,
-    color: palette.ink,
-  },
-  cards: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    paddingVertical: 4,
-  },
-  cardWrap: {
-    padding: 3,
-    borderRadius: radii.card + 2,
-    borderWidth: 3,
-    borderColor: palette.cream,
-  },
-  cardHighlight: {
-    borderColor: palette.yellow,
-  },
-});
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    backdrop: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 20,
+      backgroundColor: colors.scrim,
+    },
+    panelWrap: {
+      width: '100%',
+      maxWidth: 380,
+    },
+    panel: {
+      width: '100%',
+    },
+    body: {
+      padding: 18,
+      gap: 12,
+    },
+    title: {
+      fontFamily: fonts.display,
+      fontSize: 24,
+      color: colors.ink,
+    },
+    verdict: {
+      fontFamily: fonts.bodyBold,
+      fontSize: fontSizes.body,
+      color: colors.ink,
+    },
+    cards: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 10,
+      paddingVertical: 4,
+    },
+    cardWrap: {
+      padding: 3,
+      borderRadius: radii.card + 2,
+      borderWidth: 3,
+      borderColor: palette.cream,
+    },
+    cardHighlight: {
+      borderColor: palette.yellow,
+    },
+  });
+}

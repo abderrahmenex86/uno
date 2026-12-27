@@ -11,16 +11,18 @@ import type { RoomPhase, RoomView } from '@uno/protocol';
 
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import { rulesInPlay } from '@/game/rules';
 import { durations } from '@/theme/motion';
 import {
   fonts,
   fontSizes,
-  palette,
   radii,
   shadows,
+  type ThemeColors,
 } from '@/theme/tokens';
 import { useReducedMotion } from '@/theme/useReducedMotion';
+import { useThemedStyles } from '@/theme/useTheme';
 
 export interface MenuSheetProps {
   visible: boolean;
@@ -52,6 +54,7 @@ export function MenuSheet({
   disabled = false,
 }: MenuSheetProps) {
   const reducedMotion = useReducedMotion();
+  const styles = useThemedStyles(createStyles);
   if (!visible) {
     return null;
   }
@@ -134,6 +137,11 @@ export function MenuSheet({
                 </View>
               </View>
 
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle}>Appearance</Text>
+                <ThemeToggle />
+              </View>
+
               {showRemoveRows && offlinePlayers.length > 0 ? (
                 <View style={styles.section}>
                   <Text style={styles.sectionTitle}>Offline players</Text>
@@ -183,93 +191,95 @@ export function MenuSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    padding: 12,
-    backgroundColor: palette.inkMuted,
-  },
-  sheetWrap: {
-    width: '100%',
-    maxWidth: 420,
-    alignSelf: 'center',
-  },
-  sheet: {
-    width: '100%',
-  },
-  scroll: {
-    maxHeight: 600,
-  },
-  body: {
-    padding: 16,
-    gap: 14,
-  },
-  title: {
-    fontFamily: fonts.display,
-    fontSize: 22,
-    color: palette.ink,
-  },
-  codeSection: {
-    gap: 6,
-  },
-  codeLabel: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.secondary,
-    color: palette.inkMuted,
-  },
-  codeWrap: {
-    position: 'relative',
-  },
-  codeShadow: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: radii.button,
-    backgroundColor: palette.ink,
-  },
-  codeButton: {
-    minHeight: 52,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    borderRadius: radii.button,
-    backgroundColor: palette.cream,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  codeText: {
-    fontFamily: fonts.display,
-    fontSize: 26,
-    letterSpacing: 2,
-    color: palette.ink,
-  },
-  codeHint: {
-    fontFamily: fonts.body,
-    fontSize: fontSizes.micro,
-    color: palette.inkMuted,
-  },
-  section: {
-    gap: 8,
-  },
-  sectionTitle: {
-    fontFamily: fonts.bodyBold,
-    fontSize: fontSizes.body,
-    color: palette.ink,
-  },
-  rulesList: {
-    gap: 4,
-  },
-  ruleLine: {
-    fontFamily: fonts.body,
-    fontSize: fontSizes.body,
-    color: palette.ink,
-  },
-  actionList: {
-    gap: 10,
-  },
-});
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    backdrop: {
+      flex: 1,
+      justifyContent: 'flex-end',
+      padding: 12,
+      backgroundColor: colors.scrim,
+    },
+    sheetWrap: {
+      width: '100%',
+      maxWidth: 420,
+      alignSelf: 'center',
+    },
+    sheet: {
+      width: '100%',
+    },
+    scroll: {
+      maxHeight: 600,
+    },
+    body: {
+      padding: 16,
+      gap: 14,
+    },
+    title: {
+      fontFamily: fonts.display,
+      fontSize: 22,
+      color: colors.ink,
+    },
+    codeSection: {
+      gap: 6,
+    },
+    codeLabel: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.secondary,
+      color: colors.inkMuted,
+    },
+    codeWrap: {
+      position: 'relative',
+    },
+    codeShadow: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      borderRadius: radii.button,
+      backgroundColor: colors.shadow,
+    },
+    codeButton: {
+      minHeight: 52,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      borderRadius: radii.button,
+      backgroundColor: colors.surface,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 2,
+    },
+    codeText: {
+      fontFamily: fonts.display,
+      fontSize: 26,
+      letterSpacing: 2,
+      color: colors.ink,
+    },
+    codeHint: {
+      fontFamily: fonts.body,
+      fontSize: fontSizes.micro,
+      color: colors.inkMuted,
+    },
+    section: {
+      gap: 8,
+    },
+    sectionTitle: {
+      fontFamily: fonts.bodyBold,
+      fontSize: fontSizes.body,
+      color: colors.ink,
+    },
+    rulesList: {
+      gap: 4,
+    },
+    ruleLine: {
+      fontFamily: fonts.body,
+      fontSize: fontSizes.body,
+      color: colors.ink,
+    },
+    actionList: {
+      gap: 10,
+    },
+  });
+}

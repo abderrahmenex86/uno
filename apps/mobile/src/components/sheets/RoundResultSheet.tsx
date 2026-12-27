@@ -7,8 +7,15 @@ import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
 import type { ResultSummary } from '@/game/results';
 import { durations } from '@/theme/motion';
-import { fonts, fontSizes, palette, radii } from '@/theme/tokens';
+import {
+  fonts,
+  fontSizes,
+  palette,
+  radii,
+  type ThemeColors,
+} from '@/theme/tokens';
 import { useReducedMotion } from '@/theme/useReducedMotion';
+import { useThemedStyles } from '@/theme/useTheme';
 
 export interface RoundResultSheetProps {
   summary: ResultSummary;
@@ -32,6 +39,7 @@ export function RoundResultSheet({
   onBackToLobby,
 }: RoundResultSheetProps) {
   const reducedMotion = useReducedMotion();
+  const styles = useThemedStyles(createStyles);
   return (
     <Modal
       animationType="none"
@@ -147,132 +155,134 @@ export function RoundResultSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    padding: 12,
-    backgroundColor: palette.inkMuted,
-  },
-  sheetWrap: {
-    width: '100%',
-    maxWidth: 420,
-    alignSelf: 'center',
-  },
-  sheet: {
-    width: '100%',
-  },
-  body: {
-    padding: 16,
-    gap: 10,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  headline: {
-    flex: 1,
-    fontFamily: fonts.display,
-    fontSize: 22,
-    color: palette.ink,
-  },
-  menuButton: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    borderRadius: radii.pill,
-    backgroundColor: palette.cream,
-  },
-  menuButtonText: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.secondary,
-    color: palette.ink,
-  },
-  reconnectBanner: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    borderRadius: radii.card,
-    backgroundColor: palette.cream,
-  },
-  reconnectText: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.secondary,
-    color: palette.ink,
-    textAlign: 'center',
-  },
-  points: {
-    fontFamily: fonts.display,
-    fontSize: 18,
-    color: palette.ink,
-    backgroundColor: palette.yellow,
-    alignSelf: 'flex-start',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: radii.pill,
-    overflow: 'hidden',
-  },
-  rowsScroll: {
-    maxHeight: 360,
-  },
-  rows: {
-    gap: 8,
-  },
-  row: {
-    padding: 10,
-    gap: 6,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    borderRadius: radii.card,
-    backgroundColor: palette.paper,
-  },
-  winnerRow: {
-    borderColor: palette.yellowOffset,
-  },
-  rowHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  rowName: {
-    fontFamily: fonts.bodyBold,
-    fontSize: fontSizes.body,
-    color: palette.ink,
-    flexShrink: 1,
-  },
-  rowTotal: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.secondary,
-    color: palette.ink,
-  },
-  cardsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'flex-end',
-    gap: 8,
-  },
-  miniCard: {
-    alignItems: 'center',
-    gap: 2,
-  },
-  miniPoints: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.micro,
-    color: palette.inkMuted,
-  },
-  rowHandPoints: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.secondary,
-    color: palette.ink,
-  },
-  actions: {
-    gap: 10,
-    marginTop: 4,
-  },
-});
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    backdrop: {
+      flex: 1,
+      justifyContent: 'flex-end',
+      padding: 12,
+      backgroundColor: colors.scrim,
+    },
+    sheetWrap: {
+      width: '100%',
+      maxWidth: 420,
+      alignSelf: 'center',
+    },
+    sheet: {
+      width: '100%',
+    },
+    body: {
+      padding: 16,
+      gap: 10,
+    },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    headline: {
+      flex: 1,
+      fontFamily: fonts.display,
+      fontSize: 22,
+      color: colors.ink,
+    },
+    menuButton: {
+      minHeight: 44,
+      justifyContent: 'center',
+      paddingHorizontal: 12,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surface,
+    },
+    menuButtonText: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.secondary,
+      color: colors.ink,
+    },
+    reconnectBanner: {
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      borderRadius: radii.card,
+      backgroundColor: colors.surface,
+    },
+    reconnectText: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.secondary,
+      color: colors.ink,
+      textAlign: 'center',
+    },
+    points: {
+      fontFamily: fonts.display,
+      fontSize: 18,
+      color: palette.ink,
+      backgroundColor: palette.yellow,
+      alignSelf: 'flex-start',
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: radii.pill,
+      overflow: 'hidden',
+    },
+    rowsScroll: {
+      maxHeight: 360,
+    },
+    rows: {
+      gap: 8,
+    },
+    row: {
+      padding: 10,
+      gap: 6,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      borderRadius: radii.card,
+      backgroundColor: colors.background,
+    },
+    winnerRow: {
+      borderColor: palette.yellowOffset,
+    },
+    rowHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    rowName: {
+      fontFamily: fonts.bodyBold,
+      fontSize: fontSizes.body,
+      color: colors.ink,
+      flexShrink: 1,
+    },
+    rowTotal: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.secondary,
+      color: colors.ink,
+    },
+    cardsRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'flex-end',
+      gap: 8,
+    },
+    miniCard: {
+      alignItems: 'center',
+      gap: 2,
+    },
+    miniPoints: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.micro,
+      color: colors.inkMuted,
+    },
+    rowHandPoints: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.secondary,
+      color: colors.ink,
+    },
+    actions: {
+      gap: 10,
+      marginTop: 4,
+    },
+  });
+}

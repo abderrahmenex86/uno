@@ -10,8 +10,9 @@ import Animated, { SlideInDown } from 'react-native-reanimated';
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
 import { durations } from '@/theme/motion';
-import { fonts, palette, radii, shadows } from '@/theme/tokens';
+import { fonts, radii, shadows, type ThemeColors } from '@/theme/tokens';
 import { useReducedMotion } from '@/theme/useReducedMotion';
+import { useThemedStyles } from '@/theme/useTheme';
 
 export interface SwapTarget {
   id: string;
@@ -33,6 +34,7 @@ export function SwapTargetSheet({
   onDismiss,
 }: SwapTargetSheetProps) {
   const reducedMotion = useReducedMotion();
+  const styles = useThemedStyles(createStyles);
   if (!visible) {
     return null;
   }
@@ -104,67 +106,69 @@ export function SwapTargetSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    padding: 12,
-    backgroundColor: palette.inkMuted,
-  },
-  sheetWrap: {
-    width: '100%',
-    maxWidth: 420,
-    alignSelf: 'center',
-  },
-  sheet: {
-    width: '100%',
-  },
-  body: {
-    padding: 16,
-    gap: 12,
-  },
-  title: {
-    fontFamily: fonts.bodyBold,
-    fontSize: 19,
-    color: palette.ink,
-  },
-  targetList: {
-    gap: 10,
-  },
-  targetWrap: {
-    position: 'relative',
-  },
-  targetShadow: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: radii.button,
-    backgroundColor: palette.ink,
-  },
-  targetButton: {
-    minHeight: 52,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    borderRadius: radii.button,
-    backgroundColor: palette.cream,
-  },
-  targetName: {
-    fontFamily: fonts.bodyBold,
-    fontSize: 17,
-    color: palette.ink,
-    flexShrink: 1,
-  },
-  targetCount: {
-    fontFamily: fonts.bodySemi,
-    fontSize: 15,
-    color: palette.inkMuted,
-  },
-});
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    backdrop: {
+      flex: 1,
+      justifyContent: 'flex-end',
+      padding: 12,
+      backgroundColor: colors.scrim,
+    },
+    sheetWrap: {
+      width: '100%',
+      maxWidth: 420,
+      alignSelf: 'center',
+    },
+    sheet: {
+      width: '100%',
+    },
+    body: {
+      padding: 16,
+      gap: 12,
+    },
+    title: {
+      fontFamily: fonts.bodyBold,
+      fontSize: 19,
+      color: colors.ink,
+    },
+    targetList: {
+      gap: 10,
+    },
+    targetWrap: {
+      position: 'relative',
+    },
+    targetShadow: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      borderRadius: radii.button,
+      backgroundColor: colors.shadow,
+    },
+    targetButton: {
+      minHeight: 52,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      borderRadius: radii.button,
+      backgroundColor: colors.surface,
+    },
+    targetName: {
+      fontFamily: fonts.bodyBold,
+      fontSize: 17,
+      color: colors.ink,
+      flexShrink: 1,
+    },
+    targetCount: {
+      fontFamily: fonts.bodySemi,
+      fontSize: 15,
+      color: colors.inkMuted,
+    },
+  });
+}

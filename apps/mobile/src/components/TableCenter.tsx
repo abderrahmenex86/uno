@@ -20,8 +20,10 @@ import {
   palette,
   radii,
   suitColors,
+  type ThemeColors,
 } from '@/theme/tokens';
 import { useReducedMotion } from '@/theme/useReducedMotion';
+import { useTheme, useThemedStyles } from '@/theme/useTheme';
 
 export interface TableCenterProps {
   topCard: Card | null;
@@ -44,6 +46,8 @@ export function TableCenter({
   disabled = false,
   onDraw,
 }: TableCenterProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const reducedMotion = useReducedMotion();
   const drawEnabled = canDraw && !disabled;
   const colorName =
@@ -159,7 +163,7 @@ export function TableCenter({
         style={styles.direction}
       >
         <Animated.View style={directionStyle}>
-          <ReverseGlyph color={palette.ink} size={28} />
+          <ReverseGlyph color={colors.ink} size={28} />
         </Animated.View>
       </View>
 
@@ -190,7 +194,9 @@ export function TableCenter({
               styles.colorDot,
               {
                 backgroundColor:
-                  activeColor === null ? palette.paper : suitColors[activeColor],
+                  activeColor === null
+                    ? colors.background
+                    : suitColors[activeColor],
               },
             ]}
           />
@@ -201,125 +207,127 @@ export function TableCenter({
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 30,
-    paddingVertical: 8,
-  },
-  column: {
-    alignItems: 'center',
-    gap: 8,
-  },
-  drawButton: {
-    padding: 2,
-  },
-  drawContent: {
-    alignItems: 'center',
-    gap: 6,
-  },
-  drawLifted: {
-    transform: [{ translateY: -6 }],
-  },
-  disabled: {
-    opacity: 0.45,
-  },
-  drawStack: {
-    width: discardSize.width + 8,
-    height: discardSize.height + 8,
-  },
-  backLayer: {
-    position: 'absolute',
-  },
-  backLayerFar: {
-    top: 8,
-    left: 8,
-    transform: [{ rotate: '4deg' }],
-  },
-  backLayerNear: {
-    top: 4,
-    left: 4,
-    transform: [{ rotate: '2deg' }],
-  },
-  backLayerFront: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-  },
-  drawLabel: {
-    fontFamily: fonts.display,
-    fontSize: fontSizes.body,
-    color: palette.ink,
-    backgroundColor: palette.yellow,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    borderRadius: radii.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 2,
-    overflow: 'hidden',
-  },
-  countText: {
-    fontFamily: fonts.body,
-    fontSize: fontSizes.micro,
-    color: palette.inkMuted,
-  },
-  direction: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    backgroundColor: palette.cream,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  discardWrap: {
-    width: discardSize.width,
-    height: discardSize.height,
-  },
-  stackEdge: {
-    position: 'absolute',
-    top: 5,
-    left: 5,
-    width: discardSize.width,
-    height: discardSize.height,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    borderRadius: radii.card,
-    backgroundColor: palette.cream,
-  },
-  placeholder: {
-    width: discardSize.width,
-    height: discardSize.height,
-    borderWidth: 2,
-    borderStyle: 'dashed',
-    borderColor: palette.inkMuted,
-    borderRadius: radii.card,
-    backgroundColor: palette.cream,
-  },
-  colorChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    borderRadius: radii.pill,
-    backgroundColor: palette.cream,
-  },
-  colorDot: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    borderWidth: 2,
-    borderColor: palette.ink,
-  },
-  colorName: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.body,
-    color: palette.ink,
-  },
-});
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    root: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 30,
+      paddingVertical: 8,
+    },
+    column: {
+      alignItems: 'center',
+      gap: 8,
+    },
+    drawButton: {
+      padding: 2,
+    },
+    drawContent: {
+      alignItems: 'center',
+      gap: 6,
+    },
+    drawLifted: {
+      transform: [{ translateY: -6 }],
+    },
+    disabled: {
+      opacity: 0.45,
+    },
+    drawStack: {
+      width: discardSize.width + 8,
+      height: discardSize.height + 8,
+    },
+    backLayer: {
+      position: 'absolute',
+    },
+    backLayerFar: {
+      top: 8,
+      left: 8,
+      transform: [{ rotate: '4deg' }],
+    },
+    backLayerNear: {
+      top: 4,
+      left: 4,
+      transform: [{ rotate: '2deg' }],
+    },
+    backLayerFront: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+    },
+    drawLabel: {
+      fontFamily: fonts.display,
+      fontSize: fontSizes.body,
+      color: palette.ink,
+      backgroundColor: palette.yellow,
+      borderWidth: 2,
+      borderColor: palette.ink,
+      borderRadius: radii.pill,
+      paddingHorizontal: 12,
+      paddingVertical: 2,
+      overflow: 'hidden',
+    },
+    countText: {
+      fontFamily: fonts.body,
+      fontSize: fontSizes.micro,
+      color: colors.inkMuted,
+    },
+    direction: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      backgroundColor: colors.surface,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    discardWrap: {
+      width: discardSize.width,
+      height: discardSize.height,
+    },
+    stackEdge: {
+      position: 'absolute',
+      top: 5,
+      left: 5,
+      width: discardSize.width,
+      height: discardSize.height,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      borderRadius: radii.card,
+      backgroundColor: colors.surface,
+    },
+    placeholder: {
+      width: discardSize.width,
+      height: discardSize.height,
+      borderWidth: 2,
+      borderStyle: 'dashed',
+      borderColor: colors.inkMuted,
+      borderRadius: radii.card,
+      backgroundColor: colors.surface,
+    },
+    colorChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surface,
+    },
+    colorDot: {
+      width: 16,
+      height: 16,
+      borderRadius: 8,
+      borderWidth: 2,
+      borderColor: colors.ink,
+    },
+    colorName: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.body,
+      color: colors.ink,
+    },
+  });
+}

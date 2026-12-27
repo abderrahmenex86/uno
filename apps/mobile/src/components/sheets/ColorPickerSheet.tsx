@@ -14,12 +14,13 @@ import { COLOR_NAMES } from '@/game/cards';
 import { durations } from '@/theme/motion';
 import {
   fonts,
-  palette,
   radii,
   shadows,
   suitColors,
+  type ThemeColors,
 } from '@/theme/tokens';
 import { useReducedMotion } from '@/theme/useReducedMotion';
+import { useThemedStyles } from '@/theme/useTheme';
 
 export interface ColorPickerSheetProps {
   visible: boolean;
@@ -37,6 +38,7 @@ export function ColorPickerSheet({
   dismissible = true,
 }: ColorPickerSheetProps) {
   const reducedMotion = useReducedMotion();
+  const styles = useThemedStyles(createStyles);
   if (!visible) {
     return null;
   }
@@ -118,67 +120,69 @@ export function ColorPickerSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    padding: 12,
-    backgroundColor: palette.inkMuted,
-  },
-  sheetWrap: {
-    width: '100%',
-    maxWidth: 420,
-    alignSelf: 'center',
-  },
-  sheet: {
-    width: '100%',
-  },
-  body: {
-    padding: 16,
-    gap: 12,
-  },
-  title: {
-    fontFamily: fonts.bodyBold,
-    fontSize: 19,
-    color: palette.ink,
-  },
-  colorList: {
-    gap: 10,
-  },
-  optionWrap: {
-    position: 'relative',
-  },
-  optionShadow: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: radii.button,
-    backgroundColor: palette.ink,
-  },
-  colorButton: {
-    minHeight: 52,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    borderRadius: radii.button,
-    backgroundColor: palette.paper,
-  },
-  colorDot: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 2,
-    borderColor: palette.ink,
-  },
-  colorLabel: {
-    fontFamily: fonts.bodyBold,
-    fontSize: 17,
-    color: palette.ink,
-  },
-});
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    backdrop: {
+      flex: 1,
+      justifyContent: 'flex-end',
+      padding: 12,
+      backgroundColor: colors.scrim,
+    },
+    sheetWrap: {
+      width: '100%',
+      maxWidth: 420,
+      alignSelf: 'center',
+    },
+    sheet: {
+      width: '100%',
+    },
+    body: {
+      padding: 16,
+      gap: 12,
+    },
+    title: {
+      fontFamily: fonts.bodyBold,
+      fontSize: 19,
+      color: colors.ink,
+    },
+    colorList: {
+      gap: 10,
+    },
+    optionWrap: {
+      position: 'relative',
+    },
+    optionShadow: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      borderRadius: radii.button,
+      backgroundColor: colors.shadow,
+    },
+    colorButton: {
+      minHeight: 52,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      borderRadius: radii.button,
+      backgroundColor: colors.background,
+    },
+    colorDot: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      borderWidth: 2,
+      borderColor: colors.ink,
+    },
+    colorLabel: {
+      fontFamily: fonts.bodyBold,
+      fontSize: 17,
+      color: colors.ink,
+    },
+  });
+}

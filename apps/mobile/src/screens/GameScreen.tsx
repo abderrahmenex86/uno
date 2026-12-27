@@ -62,11 +62,12 @@ import {
   cardSizes,
   fonts,
   fontSizes,
-  palette,
   radii,
   shadows,
+  type ThemeColors,
 } from '@/theme/tokens';
 import { useReducedMotion } from '@/theme/useReducedMotion';
+import { useThemedStyles } from '@/theme/useTheme';
 
 export interface GameScreenProps {
   store?: SessionStore;
@@ -142,6 +143,7 @@ function CardFlight({
   onDone(id: number): void;
 }) {
   const { width, height } = useWindowDimensions();
+  const styles = useThemedStyles(createStyles);
   const progress = useSharedValue(0);
   const { id } = flight;
 
@@ -207,6 +209,7 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
   const reveal = useStore(store, (state) => state.reveal);
   const terminal = useStore(store, (state) => state.terminal);
   const reducedMotion = useReducedMotion();
+  const styles = useThemedStyles(createStyles);
 
   const [handUi, setHandUi] = useState<HandUiState>(initialHandUi);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -818,100 +821,102 @@ export function GameScreen({ store = useSession }: GameScreenProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
-  topBar: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    paddingHorizontal: 12,
-    paddingTop: 4,
-    minHeight: 48,
-  },
-  menuWrap: {
-    position: 'relative',
-  },
-  menuShadow: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: radii.pill,
-    backgroundColor: palette.yellowOffset,
-  },
-  menuButton: {
-    width: 44,
-    height: 44,
-    borderRadius: radii.pill,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    backgroundColor: palette.ink,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  menuGlyph: {
-    fontFamily: fonts.display,
-    fontSize: 22,
-    lineHeight: 24,
-    color: palette.cream,
-  },
-  seatArea: {
-    position: 'relative',
-    height: 190,
-    marginHorizontal: 8,
-  },
-  seatSlot: {
-    position: 'absolute',
-  },
-  bannerWrap: {
-    paddingHorizontal: 12,
-    paddingBottom: 6,
-  },
-  tableArea: {
-    flex: 1,
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-  },
-  bottomArea: {
-    paddingHorizontal: 12,
-    paddingBottom: 8,
-    gap: 8,
-  },
-  unoRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-  },
-  scrim: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 24,
-    backgroundColor: 'rgba(23,23,23,0.45)',
-  },
-  scrimPanel: {
-    width: '100%',
-    maxWidth: 340,
-  },
-  scrimBody: {
-    paddingHorizontal: 18,
-    paddingVertical: 16,
-  },
-  scrimText: {
-    fontFamily: fonts.bodyBold,
-    fontSize: fontSizes.body,
-    color: palette.ink,
-    textAlign: 'center',
-  },
-  flight: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    zIndex: 50,
-  },
-});
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    safeArea: {
+      flex: 1,
+    },
+    topBar: {
+      flexDirection: 'row',
+      justifyContent: 'flex-end',
+      paddingHorizontal: 12,
+      paddingTop: 4,
+      minHeight: 48,
+    },
+    menuWrap: {
+      position: 'relative',
+    },
+    menuShadow: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      borderRadius: radii.pill,
+      backgroundColor: colors.primaryShadow,
+    },
+    menuButton: {
+      width: 44,
+      height: 44,
+      borderRadius: radii.pill,
+      borderWidth: 2,
+      borderColor: colors.primaryFill,
+      backgroundColor: colors.primaryFill,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    menuGlyph: {
+      fontFamily: fonts.display,
+      fontSize: 22,
+      lineHeight: 24,
+      color: colors.primaryLabel,
+    },
+    seatArea: {
+      position: 'relative',
+      height: 190,
+      marginHorizontal: 8,
+    },
+    seatSlot: {
+      position: 'absolute',
+    },
+    bannerWrap: {
+      paddingHorizontal: 12,
+      paddingBottom: 6,
+    },
+    tableArea: {
+      flex: 1,
+      justifyContent: 'center',
+      paddingHorizontal: 12,
+    },
+    bottomArea: {
+      paddingHorizontal: 12,
+      paddingBottom: 8,
+      gap: 8,
+    },
+    unoRow: {
+      flexDirection: 'row',
+      justifyContent: 'flex-end',
+    },
+    scrim: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 24,
+      backgroundColor: colors.scrim,
+    },
+    scrimPanel: {
+      width: '100%',
+      maxWidth: 340,
+    },
+    scrimBody: {
+      paddingHorizontal: 18,
+      paddingVertical: 16,
+    },
+    scrimText: {
+      fontFamily: fonts.bodyBold,
+      fontSize: fontSizes.body,
+      color: colors.ink,
+      textAlign: 'center',
+    },
+    flight: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      zIndex: 50,
+    },
+  });
+}
