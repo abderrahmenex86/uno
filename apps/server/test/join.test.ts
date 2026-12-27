@@ -51,11 +51,21 @@ describe('RoomDO create and join', () => {
       hostId: playerId,
       settings: OFFICIAL_RULES,
       players: [
-        { id: playerId, name: 'Aya', isHost: true, online: true, cardCount: 0, score: 0 },
+        {
+          id: playerId,
+          name: 'Aya',
+          isHost: true,
+          online: true,
+          cardCount: 0,
+          score: 0,
+          nextRoundExtraCards: 0,
+        },
       ],
       you: { id: playerId, name: 'Aya', isHost: true },
       game: null,
       autoPlayInMs: null,
+      pendingItems: [],
+      walletPenalties: [],
     });
 
     const snapshot = await getRoom(code);
@@ -65,6 +75,9 @@ describe('RoomDO create and join', () => {
     const seat = snapshot.seats[0];
     expect(seat).toBeDefined();
     if (!seat) return;
+    expect(seat.nextRoundExtraCards).toBe(0);
+    expect(snapshot.pendingItems).toEqual([]);
+    expect(snapshot.walletPenalties).toEqual([]);
     expect(seat.tokenHash).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(snapshot)).not.toContain(joined.token);
     expect(seat.activeConnId).not.toBeNull();

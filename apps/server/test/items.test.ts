@@ -1,0 +1,740 @@
+import { describe, expect, it } from 'vitest';
+import { evictDurableObject, runInDurableObject } from 'cloudflare:test';
+import type {
+  ErrorMessage,
+  ItemId,
+  PendingItemInfo,
+  RoomPlayerInfo,
+  RoomView,
+  ServerMessage,
+  StateMessage,
+  WalletPenaltyInfo,
+} from '@uno/protocol';
+import {
+  createLobbyRoom,
+  normalizeRoomSnapshot,
+  ROOM_KEY,
+  type RoomSnapshot,
+} from '../src/room-state';
+import {
+  getRoom,
+  invitePlayers,
+  roomStub,
+  startGame,
+  waitForClientSeq,
+  waitForSnapshot,
+  type TestClient,
+} from './helpers';
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function expectState(message: ServerMessage): StateMessage {
+  expect(message.t).toBe('state');
+  if (message.t !== 'state') throw new Error(`expected state, got ${message.t}`);
+  return message;
+}
+
+function expectError(message: ServerMessage): ErrorMessage {
+  expect(message.t).toBe('error');
+  if (message.t !== 'error') throw new Error(`expected error, got ${message.t}`);
+  return message;
+}
+
+async function nextError(client: TestClient): Promise<ErrorMessage> {
+  return expectError(await client.next((m) => m.t === 'error'));
+}
+
+async function requireRoom(code: string): Promise<RoomSnapshot> {
+  const room = await getRoom(code);
+  if (!room) throw new Error(`room ${code} missing`);
+  return room;
+}
+
+async function statesFor(
+  clients: readonly TestClient[],
+  seq: number,
+): Promise<StateMessage[]> {
+  const states: StateMessage[] = [];
+  for (const client of clients) {
+    const message = await waitForClientSeq(client, seq);
+    if (message.t !== 'state') {
+      throw new Error(`expected state at seq ${seq}, got ${message.t}`);
+    }
+    states.push(message);
+  }
+  return states;
+}
+
+function playerOf(view: RoomView, playerId: string): RoomPlayerInfo {
+  const player = view.players.find((candidate) => candidate.id === playerId);
+  if (!player) throw new Error(`missing player ${playerId} in view`);
+  return player;
+}
+
+function seatOf(room: RoomSnapshot, playerId: string) {
+  const seat = room.seats.find((candidate) => candidate.id === playerId);
+  if (!seat) throw new Error(`missing seat ${playerId}`);
+  return seat;
+}
+
+function onlyPending(snapshot: RoomSnapshot): PendingItemInfo {
+  if (!Array.isArray(snapshot.pendingItems) || snapshot.pendingItems.length !== 1) {
+    throw new Error(
+      `expected exactly one pending item, got ${JSON.stringify(snapshot.pendingItems)}`,
+    );
+  }
+  const pending = snapshot.pendingItems[0];
+  if (!pending) throw new Error('missing pending item');
+  return pending;
+}
+
+function structuralSnapshot(room: RoomSnapshot): {
+  seq: number;
+  phase: RoomSnapshot['phase'];
+  hostId: string;
+  settings: RoomSnapshot['settings'];
+  seatIds: string[];
+  nextRoundExtraCards: number[];
+  pendingItems: PendingItemInfo[];
+  walletPenalties: WalletPenaltyInfo[];
+  engine: RoomSnapshot['engine'];
+} {
+  return {
+    seq: room.seq,
+    phase: room.phase,
+    hostId: room.hostId,
+    settings: room.settings,
+    seatIds: room.seats.map((seat) => seat.id),
+    nextRoundExtraCards: room.seats.map((seat) => seat.nextRoundExtraCards),
+    pendingItems: room.pendingItems,
+    walletPenalties: room.walletPenalties,
+    engine: room.engine,
+  };
+}
+
+async function useItem(
+  code: string,
+  buyer: TestClient,
+  itemId: ItemId,
+  targetId: string,
+  prompt: string,
+): Promise<RoomSnapshot> {
+  const before = await requireRoom(code);
+  buyer.send({ t: 'useItem', itemId, targetId, prompt });
+  return await waitForSnapshot(code, (room) => room.seq === before.seq + 1);
+}
+
+async function respondItem(
+  code: string,
+  buyer: TestClient,
+  pendingItemId: string,
+  done: boolean,
+): Promise<RoomSnapshot> {
+  const before = await requireRoom(code);
+  buyer.send({ t: 'respondItem', pendingItemId, done });
+  return await waitForSnapshot(code, (room) => room.seq === before.seq + 1);
+}
+
+// The engine applies the flipped initial card's rule: a draw2 gives two cards
+// to the first player (the seat after the dealer, here Bilal).
+function startingDraw2Bonus(room: RoomSnapshot): number {
+  if (!room.engine) throw new Error('missing engine');
+  return room.engine.discardPile.at(-1)?.kind === 'draw2' ? 2 : 0;
+}
+
+function expect108Conserved(room: RoomSnapshot): void {
+  if (!room.engine) throw new Error('missing engine');
+  const ids = [
+    ...room.engine.players.flatMap((player) => player.hand.map((card) => card.id)),
+    ...room.engine.drawPile.map((card) => card.id),
+    ...room.engine.discardPile.map((card) => card.id),
+  ];
+  expect(ids).toHaveLength(108);
+  expect(new Set(ids).size).toBe(108);
+}
+
+describe('Lobby items', () => {
+  it('broadcasts a lobby item with a trimmed prompt to every player without engine events', async () => {
+    const code = 'A23456';
+    const [a, b, c] = await invitePlayers(code, ['Aya', 'Bilal', 'Chloé']);
+    if (!a || !b || !c) throw new Error('missing clients');
+    const before = await requireRoom(code);
+    expect(before.pendingItems).toEqual([]);
+    expect(before.walletPenalties).toEqual([]);
+
+    a.send({ t: 'useItem', itemId: 'dare', targetId: b.playerId, prompt: '  Sing a song  ' });
+    const after = await waitForSnapshot(code, (room) => room.seq === before.seq + 1);
+    const pending = onlyPending(after);
+    expect(pending.id).toMatch(UUID_RE);
+    expect(pending.itemId).toBe('dare');
+    expect(pending.buyerId).toBe(a.playerId);
+    expect(pending.targetId).toBe(b.playerId);
+    expect(pending.prompt).toBe('Sing a song');
+    expect(Object.keys(pending).sort()).toEqual([
+      'buyerId',
+      'id',
+      'itemId',
+      'prompt',
+      'targetId',
+    ]);
+    expect(after.engine).toBeNull();
+    expect(after.phase).toBe('lobby');
+    expect(after.walletPenalties).toEqual([]);
+
+    const states = await statesFor([a, b, c], after.seq);
+    for (const state of states) {
+      expect(state.seq).toBe(after.seq);
+      expect(state.events).toEqual([]);
+      expect(state.view.phase).toBe('lobby');
+      expect(state.view.pendingItems).toHaveLength(1);
+      expect(state.view.pendingItems).toEqual([pending]);
+      expect(state.view.walletPenalties).toEqual([]);
+      expect(state.view.players.every((player) => player.nextRoundExtraCards === 0)).toBe(
+        true,
+      );
+      expect(state.view.game).toBeNull();
+    }
+    const [stateA, stateB, stateC] = states;
+    if (!stateA || !stateB || !stateC) throw new Error('missing states');
+    expect(stateA.view.you.id).toBe(a.playerId);
+    expect(stateB.view.you.id).toBe(b.playerId);
+    expect(stateC.view.you.id).toBe(c.playerId);
+  });
+
+  it('rejects item messages outside the lobby without mutating room state', async () => {
+    const code = 'B23456';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+    const started = await startGame(code, a);
+    await statesFor([a, b], started.seq);
+    const before = await requireRoom(code);
+
+    a.send({ t: 'useItem', itemId: 'truth', targetId: b.playerId, prompt: 'Tell me' });
+    const useError = await nextError(a);
+    expect(useError.code).toBe('wrong_phase');
+    expect(useError.message).toBe('Items can only be used in the lobby');
+
+    b.send({ t: 'respondItem', pendingItemId: 'missing', done: true });
+    expect((await nextError(b)).code).toBe('wrong_phase');
+
+    const after = await requireRoom(code);
+    expect(structuralSnapshot(after)).toEqual(structuralSnapshot(before));
+    expect(after.pendingItems).toEqual([]);
+    expect(after.phase).toBe('playing');
+  });
+
+  it('rejects invalid or self-targeted item commands in the lobby without mutation', async () => {
+    const code = 'C23456';
+    const [a, b, c] = await invitePlayers(code, ['Aya', 'Bilal', 'Chloé']);
+    if (!a || !b || !c) throw new Error('missing clients');
+    const before = await requireRoom(code);
+    const stateCounts = [a, b, c].map(
+      (client) => client.messages.filter((message) => message.t === 'state').length,
+    );
+
+    a.send({ t: 'useItem', itemId: 'truth', targetId: 'not-a-seat', prompt: 'Question?' });
+    const unknownTarget = await nextError(a);
+    expect(unknownTarget.code).toBe('unknown_player');
+    expect(unknownTarget.message).toBe('That player is not in the room');
+
+    a.send({ t: 'useItem', itemId: 'truth', targetId: a.playerId, prompt: 'Question?' });
+    const selfTarget = await nextError(a);
+    expect(selfTarget.code).toBe('illegal_action');
+    expect(selfTarget.message).toBe('Choose another player');
+
+    a.sendRaw(
+      JSON.stringify({ t: 'useItem', itemId: 'truth', targetId: b.playerId, prompt: '   ' }),
+    );
+    expect((await nextError(a)).code).toBe('bad_message');
+
+    a.sendRaw(
+      JSON.stringify({
+        t: 'useItem',
+        itemId: 'truth',
+        targetId: b.playerId,
+        prompt: 'x'.repeat(281),
+      }),
+    );
+    expect((await nextError(a)).code).toBe('bad_message');
+
+    a.sendRaw(
+      JSON.stringify({
+        t: 'useItem',
+        itemId: 'bomb',
+        targetId: b.playerId,
+        prompt: 'Question?',
+      }),
+    );
+    expect((await nextError(a)).code).toBe('bad_message');
+
+    a.sendRaw(
+      JSON.stringify({
+        t: 'useItem',
+        itemId: 'truth',
+        targetId: b.playerId,
+        prompt: 'Question?',
+        extra: true,
+      }),
+    );
+    expect((await nextError(a)).code).toBe('bad_message');
+
+    const after = await requireRoom(code);
+    expect(structuralSnapshot(after)).toEqual(structuralSnapshot(before));
+    expect(after.seq).toBe(before.seq);
+    expect(after.phase).toBe('lobby');
+    expect(after.pendingItems).toEqual([]);
+    expect(after.walletPenalties).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(
+      [a, b, c].map(
+        (client) => client.messages.filter((message) => message.t === 'state').length,
+      ),
+    ).toEqual(stateCounts);
+  });
+
+  it('lets only the buyer confirm done=true and clears the pending item without penalty', async () => {
+    const code = 'D23456';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+
+    const used = await useItem(code, a, 'truth', b.playerId, '  What is your favorite color?  ');
+    const pending = onlyPending(used);
+    expect(pending.prompt).toBe('What is your favorite color?');
+
+    b.send({ t: 'respondItem', pendingItemId: pending.id, done: true });
+    const nonBuyer = await nextError(b);
+    expect(nonBuyer.code).toBe('illegal_action');
+    expect(nonBuyer.message).toBe('Only the buyer can confirm that item');
+    let snapshot = await requireRoom(code);
+    expect(snapshot.seq).toBe(used.seq);
+    expect(snapshot.pendingItems).toEqual([pending]);
+    expect(snapshot.walletPenalties).toEqual([]);
+
+    a.send({ t: 'respondItem', pendingItemId: 'no-such-item', done: true });
+    const unknownPending = await nextError(a);
+    expect(unknownPending.code).toBe('illegal_action');
+    expect(unknownPending.message).toBe('That item is no longer pending');
+
+    const beforeRespond = await requireRoom(code);
+    a.send({ t: 'respondItem', pendingItemId: pending.id, done: true });
+    const after = await waitForSnapshot(code, (room) => room.seq === beforeRespond.seq + 1);
+    expect(after.pendingItems).toEqual([]);
+    expect(after.walletPenalties).toEqual([]);
+    expect(after.seats.every((seat) => seat.nextRoundExtraCards === 0)).toBe(true);
+
+    const states = await statesFor([a, b], after.seq);
+    for (const state of states) {
+      expect(state.seq).toBe(after.seq);
+      expect(state.events).toEqual([]);
+      expect(state.view.pendingItems).toEqual([]);
+      expect(state.view.walletPenalties).toEqual([]);
+      expect(state.view.players.every((player) => player.nextRoundExtraCards === 0)).toBe(
+        true,
+      );
+    }
+  });
+
+  it('records a penalty and +7 extra cards when the buyer reports done=false', async () => {
+    const code = 'E23456';
+    const [a, b, c] = await invitePlayers(code, ['Aya', 'Bilal', 'Chloé']);
+    if (!a || !b || !c) throw new Error('missing clients');
+
+    const used = await useItem(code, a, 'dare', b.playerId, 'Do ten pushups');
+    const pending = onlyPending(used);
+    const before = await requireRoom(code);
+    a.send({ t: 'respondItem', pendingItemId: pending.id, done: false });
+    const after = await waitForSnapshot(code, (room) => room.seq === before.seq + 1);
+
+    expect(after.pendingItems).toEqual([]);
+    expect(seatOf(after, b.playerId).nextRoundExtraCards).toBe(7);
+    expect(seatOf(after, a.playerId).nextRoundExtraCards).toBe(0);
+    expect(seatOf(after, c.playerId).nextRoundExtraCards).toBe(0);
+    expect(after.walletPenalties).toHaveLength(1);
+    const penalty = after.walletPenalties[0];
+    if (!penalty) throw new Error('missing penalty');
+    expect(penalty.id).toMatch(UUID_RE);
+    expect(penalty.id).not.toBe(pending.id);
+    expect(penalty.playerId).toBe(b.playerId);
+    expect(penalty.points).toBe(-100);
+    expect(Object.keys(penalty).sort()).toEqual(['id', 'playerId', 'points']);
+
+    const states = await statesFor([a, b, c], after.seq);
+    for (const state of states) {
+      expect(state.seq).toBe(after.seq);
+      expect(state.events).toEqual([]);
+      expect(state.view.pendingItems).toEqual([]);
+      expect(state.view.walletPenalties).toEqual([penalty]);
+      expect(playerOf(state.view, b.playerId).nextRoundExtraCards).toBe(7);
+      expect(playerOf(state.view, a.playerId).nextRoundExtraCards).toBe(0);
+      expect(playerOf(state.view, c.playerId).nextRoundExtraCards).toBe(0);
+    }
+  });
+
+  it('stacks extra cards and penalty records across repeated refusals', async () => {
+    const code = 'F23456';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+
+    let seq = (await requireRoom(code)).seq;
+    for (let index = 0; index < 2; index += 1) {
+      const used = await useItem(code, a, 'truth', b.playerId, `Question ${index + 1}?`);
+      const pending = onlyPending(used);
+      const responded = await respondItem(code, a, pending.id, false);
+      seq = responded.seq;
+    }
+
+    const snapshot = await requireRoom(code);
+    expect(snapshot.seq).toBe(seq);
+    expect(snapshot.pendingItems).toEqual([]);
+    expect(seatOf(snapshot, b.playerId).nextRoundExtraCards).toBe(14);
+    expect(seatOf(snapshot, a.playerId).nextRoundExtraCards).toBe(0);
+    expect(snapshot.walletPenalties).toHaveLength(2);
+    expect(new Set(snapshot.walletPenalties.map((penalty) => penalty.id)).size).toBe(2);
+    for (const penalty of snapshot.walletPenalties) {
+      expect(penalty.id).toMatch(UUID_RE);
+      expect(penalty.playerId).toBe(b.playerId);
+      expect(penalty.points).toBe(-100);
+    }
+  });
+
+  it('caps extra cards at deck capacity while still recording every refusal penalty', async () => {
+    const code = 'G23456';
+    const [a, b, c, d] = await invitePlayers(code, ['Aya', 'Bilal', 'Chloé', 'Dina']);
+    if (!a || !b || !c || !d) throw new Error('missing clients');
+
+    // 4 players: 108 - 4 * 7 - 5 = 75 extra cards fit before the initial flip.
+    for (let refusal = 1; refusal <= 12; refusal += 1) {
+      const used = await useItem(code, a, 'truth', b.playerId, `Prompt ${refusal}`);
+      const pending = onlyPending(used);
+      const responded = await respondItem(code, a, pending.id, false);
+      const expectedExtras = Math.min(75, refusal * 7);
+      expect(seatOf(responded, b.playerId).nextRoundExtraCards).toBe(expectedExtras);
+      expect(responded.walletPenalties).toHaveLength(refusal);
+    }
+
+    const capped = await requireRoom(code);
+    expect(capped.pendingItems).toEqual([]);
+    expect(seatOf(capped, b.playerId).nextRoundExtraCards).toBe(75);
+    expect(seatOf(capped, a.playerId).nextRoundExtraCards).toBe(0);
+    expect(seatOf(capped, c.playerId).nextRoundExtraCards).toBe(0);
+    expect(seatOf(capped, d.playerId).nextRoundExtraCards).toBe(0);
+    expect(capped.walletPenalties).toHaveLength(12);
+    expect(
+      capped.walletPenalties.every(
+        (penalty) => penalty.playerId === b.playerId && penalty.points === -100,
+      ),
+    ).toBe(true);
+    expect(new Set(capped.walletPenalties.map((penalty) => penalty.id)).size).toBe(12);
+
+    a.send({ t: 'startGame' });
+    const started = await waitForSnapshot(
+      code,
+      (room) => room.phase === 'playing' && room.seq === capped.seq + 1,
+    );
+    const engine = started.engine;
+    if (!engine) throw new Error('missing engine');
+    const bonus = startingDraw2Bonus(started);
+    const expectedBHand = 82 + bonus;
+    expect(engine.players.find((player) => player.id === b.playerId)?.hand).toHaveLength(
+      expectedBHand,
+    );
+    for (const id of [a.playerId, c.playerId, d.playerId]) {
+      expect(engine.players.find((player) => player.id === id)?.hand).toHaveLength(7);
+    }
+    expect108Conserved(started);
+    expect(started.pendingItems).toEqual([]);
+    expect(started.seats.every((seat) => seat.nextRoundExtraCards === 0)).toBe(true);
+    expect(started.walletPenalties).toHaveLength(12);
+
+    const states = await statesFor([a, b, c, d], started.seq);
+    for (const state of states) {
+      expect(state.view.phase).toBe('playing');
+      expect(playerOf(state.view, b.playerId).cardCount).toBe(expectedBHand);
+      expect(playerOf(state.view, a.playerId).cardCount).toBe(7);
+      expect(playerOf(state.view, c.playerId).cardCount).toBe(7);
+      expect(playerOf(state.view, d.playerId).cardCount).toBe(7);
+      expect(state.view.pendingItems).toEqual([]);
+      expect(state.view.walletPenalties).toHaveLength(12);
+      expect(state.view.players.every((player) => player.nextRoundExtraCards === 0)).toBe(
+        true,
+      );
+    }
+  });
+
+  it('deals extra cards on startGame, drops unresolved pending items without penalty, and resets flags', async () => {
+    const code = 'H23456';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+
+    const firstUse = await useItem(code, a, 'dare', b.playerId, 'Dare one');
+    const firstPending = onlyPending(firstUse);
+    const refused = await respondItem(code, a, firstPending.id, false);
+    const penalty = refused.walletPenalties[0];
+    if (!penalty) throw new Error('missing penalty');
+    expect(refused.walletPenalties).toHaveLength(1);
+    expect(seatOf(refused, b.playerId).nextRoundExtraCards).toBe(7);
+
+    const secondUse = await useItem(code, a, 'truth', b.playerId, 'Unanswered question?');
+    const unresolved = onlyPending(secondUse);
+    expect(seatOf(secondUse, b.playerId).nextRoundExtraCards).toBe(7);
+    expect(secondUse.walletPenalties).toHaveLength(1);
+
+    const started = await startGame(code, a);
+    expect(started.phase).toBe('playing');
+    expect(started.seq).toBe(secondUse.seq + 1);
+    expect(started.pendingItems).toEqual([]);
+    expect(started.walletPenalties).toEqual([penalty]);
+    expect(started.walletPenalties.some((entry) => entry.id === unresolved.id)).toBe(false);
+    expect(started.seats.every((seat) => seat.nextRoundExtraCards === 0)).toBe(true);
+
+    const engine = started.engine;
+    if (!engine) throw new Error('missing engine');
+    const bonus = startingDraw2Bonus(started);
+    const expectedBHand = 14 + bonus;
+    expect(engine.players.find((player) => player.id === a.playerId)?.hand).toHaveLength(7);
+    expect(engine.players.find((player) => player.id === b.playerId)?.hand).toHaveLength(
+      expectedBHand,
+    );
+    expect108Conserved(started);
+
+    const states = await statesFor([a, b], started.seq);
+    const [stateA, stateB] = states;
+    if (!stateA || !stateB) throw new Error('missing states');
+    for (const state of [stateA, stateB]) {
+      expect(state.events).toEqual([]);
+      expect(state.view.phase).toBe('playing');
+      expect(state.view.pendingItems).toEqual([]);
+      expect(state.view.walletPenalties).toEqual([penalty]);
+      expect(playerOf(state.view, a.playerId).cardCount).toBe(7);
+      expect(playerOf(state.view, b.playerId).cardCount).toBe(expectedBHand);
+      expect(state.view.players.every((player) => player.nextRoundExtraCards === 0)).toBe(
+        true,
+      );
+    }
+    expect(stateA.view.game?.you.hand).toHaveLength(7);
+    expect(stateB.view.game?.you.hand).toHaveLength(expectedBHand);
+  });
+
+  it('drops pending items when the host removes the target and forfeits that seat', async () => {
+    const code = 'J23456';
+    const [a, b, c] = await invitePlayers(code, ['Aya', 'Bilal', 'Chloé']);
+    if (!a || !b || !c) throw new Error('missing clients');
+
+    const firstUse = await useItem(code, a, 'truth', b.playerId, 'First');
+    const refused = await respondItem(code, a, onlyPending(firstUse).id, false);
+    expect(refused.walletPenalties).toHaveLength(1);
+    expect(seatOf(refused, b.playerId).nextRoundExtraCards).toBe(7);
+
+    await useItem(code, a, 'dare', b.playerId, 'Pending dare');
+    const beforeRemove = await requireRoom(code);
+    expect(beforeRemove.pendingItems).toHaveLength(1);
+
+    a.send({ t: 'removePlayer', playerId: b.playerId });
+    const after = await waitForSnapshot(
+      code,
+      (room) => room.seq === beforeRemove.seq + 1,
+    );
+    expect(after.seats.map((seat) => seat.id)).toEqual([a.playerId, c.playerId]);
+    expect(after.pendingItems).toEqual([]);
+    expect(after.walletPenalties).toEqual(refused.walletPenalties);
+    expect(after.seats.every((seat) => seat.nextRoundExtraCards === 0)).toBe(true);
+
+    const states = await statesFor([a, c], after.seq);
+    for (const state of states) {
+      expect(state.view.pendingItems).toEqual([]);
+      expect(state.view.walletPenalties).toEqual(refused.walletPenalties);
+      expect(state.view.players.every((player) => player.nextRoundExtraCards === 0)).toBe(
+        true,
+      );
+    }
+  });
+
+  it('drops pending items when the buyer leaves the lobby', async () => {
+    const code = 'K23456';
+    const [a, b, c] = await invitePlayers(code, ['Aya', 'Bilal', 'Chloé']);
+    if (!a || !b || !c) throw new Error('missing clients');
+
+    await useItem(code, a, 'truth', b.playerId, 'Buyer will leave');
+    const beforeLeave = await requireRoom(code);
+    expect(beforeLeave.pendingItems).toHaveLength(1);
+
+    a.send({ t: 'leaveRoom' });
+    const after = await waitForSnapshot(
+      code,
+      (room) =>
+        room.seq === beforeLeave.seq + 1 && !room.seats.some((seat) => seat.id === a.playerId),
+    );
+    expect(after.seats.map((seat) => seat.id)).toEqual([b.playerId, c.playerId]);
+    expect(after.pendingItems).toEqual([]);
+    expect(after.walletPenalties).toEqual([]);
+    expect(after.seats.every((seat) => seat.nextRoundExtraCards === 0)).toBe(true);
+
+    const states = await statesFor([b, c], after.seq);
+    for (const state of states) {
+      expect(state.view.pendingItems).toEqual([]);
+      expect(state.view.walletPenalties).toEqual([]);
+      expect(state.view.players.every((player) => player.nextRoundExtraCards === 0)).toBe(
+        true,
+      );
+    }
+  });
+
+  it('drops pending items and extra-card flags when the target leaves the lobby', async () => {
+    const code = 'M23456';
+    const [a, b, c] = await invitePlayers(code, ['Aya', 'Bilal', 'Chloé']);
+    if (!a || !b || !c) throw new Error('missing clients');
+
+    const firstUse = await useItem(code, a, 'truth', b.playerId, 'First');
+    const refused = await respondItem(code, a, onlyPending(firstUse).id, false);
+    expect(seatOf(refused, b.playerId).nextRoundExtraCards).toBe(7);
+    await useItem(code, a, 'dare', b.playerId, 'Target will leave');
+    const beforeLeave = await requireRoom(code);
+    expect(beforeLeave.pendingItems).toHaveLength(1);
+
+    b.send({ t: 'leaveRoom' });
+    const after = await waitForSnapshot(
+      code,
+      (room) =>
+        room.seq === beforeLeave.seq + 1 && !room.seats.some((seat) => seat.id === b.playerId),
+    );
+    expect(after.seats.map((seat) => seat.id)).toEqual([a.playerId, c.playerId]);
+    expect(after.pendingItems).toEqual([]);
+    expect(after.walletPenalties).toEqual(refused.walletPenalties);
+    expect(after.seats.every((seat) => seat.nextRoundExtraCards === 0)).toBe(true);
+
+    const states = await statesFor([a, c], after.seq);
+    for (const state of states) {
+      expect(state.view.pendingItems).toEqual([]);
+      expect(state.view.walletPenalties).toEqual(refused.walletPenalties);
+      expect(state.view.players.every((player) => player.nextRoundExtraCards === 0)).toBe(
+        true,
+      );
+    }
+  });
+
+  it('persists pending items, extra-card flags, and penalties across Durable Object eviction', async () => {
+    const code = 'Q23456';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+
+    const firstUse = await useItem(code, a, 'dare', b.playerId, 'Persisted dare');
+    const refused = await respondItem(code, a, onlyPending(firstUse).id, false);
+    const penalty = refused.walletPenalties[0];
+    if (!penalty) throw new Error('missing penalty');
+    const secondUse = await useItem(code, a, 'truth', b.playerId, 'Persisted pending');
+    const secondPending = onlyPending(secondUse);
+
+    await evictDurableObject(roomStub(code));
+
+    const after = await requireRoom(code);
+    expect(after.seq).toBe(secondUse.seq);
+    expect(after.pendingItems).toEqual([secondPending]);
+    expect(seatOf(after, b.playerId).nextRoundExtraCards).toBe(7);
+    expect(after.walletPenalties).toEqual([penalty]);
+
+    const responded = await respondItem(code, a, secondPending.id, false);
+    expect(responded.pendingItems).toEqual([]);
+    expect(seatOf(responded, b.playerId).nextRoundExtraCards).toBe(14);
+    expect(responded.walletPenalties).toHaveLength(2);
+    const states = await statesFor([a, b], responded.seq);
+    for (const state of states) {
+      expect(state.view.walletPenalties).toHaveLength(2);
+      expect(playerOf(state.view, b.playerId).nextRoundExtraCards).toBe(14);
+    }
+  });
+});
+
+describe('Legacy snapshot normalization', () => {
+  it('defaults missing item collections and seat extras in place without clobbering data', () => {
+    const { room, seat } = createLobbyRoom({
+      code: 'N23456',
+      name: 'Aya',
+      tokenHash: 'hash',
+      now: 1_000,
+      id: 'seat-a',
+    });
+    expect(room.pendingItems).toEqual([]);
+    expect(room.walletPenalties).toEqual([]);
+    expect(seat.nextRoundExtraCards).toBe(0);
+
+    Reflect.deleteProperty(room, 'pendingItems');
+    Reflect.deleteProperty(room, 'walletPenalties');
+    Reflect.deleteProperty(seat, 'nextRoundExtraCards');
+
+    const normalized = normalizeRoomSnapshot(room);
+    expect(normalized).toBe(room);
+    expect(normalized.pendingItems).toEqual([]);
+    expect(normalized.walletPenalties).toEqual([]);
+    const normalizedSeat = normalized.seats[0];
+    if (!normalizedSeat) throw new Error('missing seat');
+    expect(normalizedSeat.nextRoundExtraCards).toBe(0);
+
+    normalized.pendingItems.push({
+      id: 'p1',
+      itemId: 'truth',
+      buyerId: 'seat-a',
+      targetId: 'seat-b',
+      prompt: 'Question?',
+    });
+    normalized.walletPenalties.push({ id: 'w1', playerId: 'seat-b', points: -100 });
+    normalizedSeat.nextRoundExtraCards = 7;
+
+    const again = normalizeRoomSnapshot(normalized);
+    expect(again.pendingItems).toHaveLength(1);
+    expect(again.walletPenalties).toHaveLength(1);
+    expect(again.seats[0]?.nextRoundExtraCards).toBe(7);
+  });
+
+  it('serves a legacy stored snapshot with defaulted fields on the next bound command', async () => {
+    const code = 'P23456';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+
+    await runInDurableObject(roomStub(code), async (_instance, state) => {
+      const raw = await state.storage.get<Record<string, unknown>>(ROOM_KEY);
+      if (!raw) throw new Error('room missing');
+      delete raw.pendingItems;
+      delete raw.walletPenalties;
+      const seats = raw.seats;
+      if (!Array.isArray(seats)) throw new Error('seats missing');
+      for (const candidate of seats) {
+        if (candidate !== null && typeof candidate === 'object') {
+          delete (candidate as Record<string, unknown>).nextRoundExtraCards;
+        }
+      }
+      await state.storage.put(ROOM_KEY, raw);
+    });
+
+    const before = await requireRoom(code);
+    expect('pendingItems' in before).toBe(false);
+    expect('walletPenalties' in before).toBe(false);
+    expect(before.seats.every((seat) => !('nextRoundExtraCards' in seat))).toBe(true);
+
+    a.send({
+      t: 'useItem',
+      itemId: 'truth',
+      targetId: b.playerId,
+      prompt: 'Legacy room question?',
+    });
+    const after = await waitForSnapshot(code, (room) => room.seq === before.seq + 1);
+    const pending = onlyPending(after);
+    expect(pending.prompt).toBe('Legacy room question?');
+    expect(after.walletPenalties).toEqual([]);
+    expect(after.seats.every((seat) => seat.nextRoundExtraCards === 0)).toBe(true);
+
+    const stored = await requireRoom(code);
+    expect(stored.pendingItems).toEqual([pending]);
+    expect(stored.walletPenalties).toEqual([]);
+    expect(stored.seats.every((seat) => seat.nextRoundExtraCards === 0)).toBe(true);
+
+    const states = await statesFor([a, b], after.seq);
+    for (const state of states) {
+      expect(state.view.pendingItems).toEqual([pending]);
+      expect(state.view.walletPenalties).toEqual([]);
+      expect(state.view.players.every((player) => player.nextRoundExtraCards === 0)).toBe(
+        true,
+      );
+    }
+  });
+});

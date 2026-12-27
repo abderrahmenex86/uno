@@ -1,5 +1,5 @@
 import { OFFICIAL_RULES, type GameState, type RulesConfig } from '@uno/engine';
-import type { RoomPhase } from '@uno/protocol';
+import type { ItemId, RoomPhase } from '@uno/protocol';
 import { ROOM_TTL_MS } from './timings';
 
 export const ROOM_KEY = 'room';
@@ -17,6 +17,21 @@ export interface SeatState {
   online: boolean;
   offlineSince: number | null;
   lastSeenAt: number;
+  nextRoundExtraCards: number;
+}
+
+export interface PendingItemState {
+  id: string;
+  itemId: ItemId;
+  buyerId: string;
+  targetId: string;
+  prompt: string;
+}
+
+export interface WalletPenaltyState {
+  id: string;
+  playerId: string;
+  points: number;
 }
 
 export interface RoomSnapshot {
@@ -30,6 +45,8 @@ export interface RoomSnapshot {
   settings: RulesConfig;
   seats: SeatState[];
   engine: GameState | null;
+  pendingItems: PendingItemState[];
+  walletPenalties: WalletPenaltyState[];
 }
 
 export interface SocketAttachment {
@@ -40,6 +57,15 @@ export interface SocketAttachment {
 export function touchRoom(room: RoomSnapshot, now: number): void {
   room.lastActivityAt = now;
   room.expiresAt = now + ROOM_TTL_MS;
+}
+
+export function normalizeRoomSnapshot(room: RoomSnapshot): RoomSnapshot {
+  room.pendingItems ??= [];
+  room.walletPenalties ??= [];
+  for (const seat of room.seats) {
+    seat.nextRoundExtraCards ??= 0;
+  }
+  return room;
 }
 
 export function createLobbyRoom(input: {
@@ -59,6 +85,7 @@ export function createLobbyRoom(input: {
     online: false,
     offlineSince: null,
     lastSeenAt: input.now,
+    nextRoundExtraCards: 0,
   };
   const room: RoomSnapshot = {
     code: input.code,
@@ -71,6 +98,8 @@ export function createLobbyRoom(input: {
     settings: { ...OFFICIAL_RULES },
     seats: [seat],
     engine: null,
+    pendingItems: [],
+    walletPenalties: [],
   };
   return { room, seat };
 }

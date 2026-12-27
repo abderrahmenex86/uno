@@ -1,6 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   CLOSE_CODES,
+  ITEM_REFUSAL_EXTRA_CARDS,
+  ITEM_REFUSAL_POINTS,
   MAX_FRAME_BYTES,
   MAX_PLAYERS,
   MIN_PLAYERS,
@@ -28,6 +30,7 @@ import {
   createLobbyRoom,
   generateToken,
   hashToken,
+  normalizeRoomSnapshot,
   ROOM_KEY,
   touchRoom,
   type RoomSnapshot,
@@ -42,6 +45,12 @@ import {
 import { autoPlayAt, buildRoomView } from './views';
 
 type JoinMessage = Extract<ClientMessage, { t: 'join' }>;
+
+// Mirrors the engine dealRound capacity guard: base hands plus extra cards
+// must leave five cards available before the initial flip.
+const DECK_SIZE = 108;
+const BASE_HAND_SIZE = 7;
+const INITIAL_FLIP_RESERVE = 5;
 
 export function phaseFromEngine(phase: GameState['phase']): RoomPhase {
   switch (phase) {
@@ -125,7 +134,8 @@ export class RoomDO extends DurableObject<Env> {
   }
 
   private async loadRoom(): Promise<RoomSnapshot | undefined> {
-    return await this.ctx.storage.get<RoomSnapshot>(ROOM_KEY);
+    const room = await this.ctx.storage.get<RoomSnapshot>(ROOM_KEY);
+    return room === undefined ? undefined : normalizeRoomSnapshot(room);
   }
 
   private nextDeadline(room: RoomSnapshot, _now: number): number {
@@ -463,6 +473,9 @@ export class RoomDO extends DurableObject<Env> {
         const targetConnId = target.activeConnId;
         const events = this.applyEngineRemoval(room, targetId);
         room.seats = room.seats.filter((candidate) => candidate.id !== targetId);
+        room.pendingItems = room.pendingItems.filter(
+          (item) => item.buyerId !== targetId && item.targetId !== targetId,
+        );
         if (room.seats.length === 0) {
           await this.deleteRoom();
           this.closeBoundSocket(targetId, targetConnId, 'removed', CLOSE_CODES.removed);
@@ -487,6 +500,9 @@ export class RoomDO extends DurableObject<Env> {
         const oldIndex = room.seats.findIndex((candidate) => candidate.id === seatId);
         const wasHost = room.hostId === seatId;
         room.seats = remainingSeats;
+        room.pendingItems = room.pendingItems.filter(
+          (item) => item.buyerId !== seatId && item.targetId !== seatId,
+        );
         const events = this.applyEngineRemoval(room, seatId);
         if (wasHost) {
           const start = oldIndex % room.seats.length;
@@ -582,11 +598,22 @@ export class RoomDO extends DurableObject<Env> {
           );
           return;
         }
+        const extraCardsByPlayer: Record<string, number> = {};
+        for (const candidate of room.seats) {
+          const extra = candidate.nextRoundExtraCards ?? 0;
+          if (extra > 0) extraCardsByPlayer[candidate.id] = extra;
+        }
+        const hasExtras = Object.keys(extraCardsByPlayer).length > 0;
         room.engine = createMatch({
           players: matchPlayers(room),
           config: room.settings,
           seed: freshSeed(),
+          ...(hasExtras ? { extraCardsByPlayer } : {}),
         });
+        for (const candidate of room.seats) {
+          candidate.nextRoundExtraCards = 0;
+        }
+        room.pendingItems = [];
         room.phase = 'playing';
         room.seq += 1;
         await this.persist(room, now);
@@ -722,6 +749,119 @@ export class RoomDO extends DurableObject<Env> {
         this.broadcastState(room, now, []);
         return;
       }
+
+      case 'useItem': {
+        if (room.phase !== 'lobby') {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'wrong_phase',
+            'Items can only be used in the lobby',
+          );
+          return;
+        }
+        const target = room.seats.find((candidate) => candidate.id === msg.targetId);
+        if (!target) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'unknown_player',
+            'That player is not in the room',
+          );
+          return;
+        }
+        if (msg.targetId === seat.id) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'illegal_action',
+            'Choose another player',
+          );
+          return;
+        }
+        room.pendingItems.push({
+          id: crypto.randomUUID(),
+          itemId: msg.itemId,
+          buyerId: seat.id,
+          targetId: msg.targetId,
+          prompt: msg.prompt,
+        });
+        room.seq += 1;
+        await this.persist(room, now);
+        this.broadcastState(room, now, []);
+        return;
+      }
+
+      case 'respondItem': {
+        if (room.phase !== 'lobby') {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'wrong_phase',
+            'Items can only be responded to in the lobby',
+          );
+          return;
+        }
+        const pending = room.pendingItems.find((item) => item.id === msg.pendingItemId);
+        if (!pending) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'illegal_action',
+            'That item is no longer pending',
+          );
+          return;
+        }
+        if (pending.buyerId !== seat.id) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            presenceChanged,
+            'illegal_action',
+            'Only the buyer can confirm that item',
+          );
+          return;
+        }
+        room.pendingItems = room.pendingItems.filter((item) => item.id !== pending.id);
+        if (!msg.done) {
+          const maxTotalExtras = Math.max(
+            0,
+            DECK_SIZE - room.seats.length * BASE_HAND_SIZE - INITIAL_FLIP_RESERVE,
+          );
+          const existingExtras = room.seats.reduce(
+            (sum, candidate) => sum + (candidate.nextRoundExtraCards ?? 0),
+            0,
+          );
+          const add = Math.min(
+            ITEM_REFUSAL_EXTRA_CARDS,
+            Math.max(0, maxTotalExtras - existingExtras),
+          );
+          const target = room.seats.find((candidate) => candidate.id === pending.targetId);
+          if (target) {
+            target.nextRoundExtraCards = (target.nextRoundExtraCards ?? 0) + add;
+          }
+          room.walletPenalties.push({
+            id: crypto.randomUUID(),
+            playerId: pending.targetId,
+            points: -ITEM_REFUSAL_POINTS,
+          });
+        }
+        room.seq += 1;
+        await this.persist(room, now);
+        this.broadcastState(room, now, []);
+        return;
+      }
     }
   }
 
@@ -842,6 +982,7 @@ export class RoomDO extends DurableObject<Env> {
       online: true,
       offlineSince: null,
       lastSeenAt: now,
+      nextRoundExtraCards: 0,
     };
     room.seats.push(seat);
     room.seq += 1;

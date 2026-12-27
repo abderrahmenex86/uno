@@ -40,6 +40,7 @@ export function buildRoomView(room: RoomSnapshot, viewerId: string, now: number)
         online: seat.online,
         cardCount: enginePlayer?.hand.length ?? 0,
         score: enginePlayer?.score ?? 0,
+        nextRoundExtraCards: seat.nextRoundExtraCards ?? 0,
       };
     }),
     you: {
@@ -49,5 +50,7 @@ export function buildRoomView(room: RoomSnapshot, viewerId: string, now: number)
     },
     game: engine ? toPlayerView(engine, viewerId) : null,
     autoPlayInMs: computeAutoPlayInMs(room, now),
+    pendingItems: (room.pendingItems ?? []).map((item) => ({ ...item })),
+    walletPenalties: (room.walletPenalties ?? []).map((penalty) => ({ ...penalty })),
   };
 }
