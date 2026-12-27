@@ -23,6 +23,77 @@ pure black hard shadows, and a dark splash screen (`assets/splash-icon-dark.png`
 Cards (Offset Press faces and backs), suit colors, the yellow highlighter, and
 seat tints stay identical in both themes.
 
+## Rules
+
+Matches are always a single round: the game ends as soon as one player empties
+their hand, and the result sheet shows the winner (`X wins!`), round scores
+(the winner earns the sum of opponents' remaining cards), and `Rematch` /
+`Back to lobby` actions. 7s and 0s are ordinary number cards.
+
+The lobby Rules panel has **8 switches** and shows an "Official rules" badge
+when the settings match the defaults; the host can change them or use
+`Reset to official`, while other players see the panel read-only:
+
+- Stack +2 on +2
+- Stack +4 on +4
+- Allow +4 on +2
+- Allow +2 on +4
+- Jump-in
+- Draw until playable
+- Wild Draw Four challenge (on by default)
+- Call UNO (on by default)
+
+## Points, shop & items
+
+The wallet is **device-local** (AsyncStorage key `uno.wallet`): there are no
+accounts and no server-side balance, and balances, inventory and penalties are
+not verified by the server (friends-only trust model). Clearing app data
+resets the wallet to 0 points and an empty inventory. The balance never goes
+below 0, and a purchase is only allowed when points cover the price.
+
+- **Earning points:** winning a round credits the official UNO round points
+  for that win (sum of opponents' remaining cards). Each completed round is
+  credited once even across reconnects; aborted rounds earn nothing.
+- **Catalog** (constants in `src/game/shop.ts`):
+
+  | Item | Price | Buyer prompt |
+  | --- | --- | --- |
+  | Truth | 200 pts | Free text (any question) |
+  | Dare | 700 pts | Free text (any challenge) |
+
+- **Buying:** open the `Shop` button on Home (wallet balance + Shop; browse and
+  buy only) or in the Lobby (wallet balance + Shop; buy and use owned items).
+  Buying deducts points and adds one item to the inventory; `Buy` is disabled
+  when unaffordable, and owned counts are shown per item.
+- **Using:** items are used in the **lobby** only. Pick `Use` on an owned item,
+  choose any **other seated player** as the target, and type a free-text
+  prompt (trimmed, 1–280 characters; plain text, no content filter). Sending
+  consumes one item from the buyer's inventory and posts a pending item card
+  visible to everyone in the lobby: `buyer → target · Truth/Dare` plus the
+  prompt.
+- **Resolving:** only the buyer sees `Done` and `Didn't do it` on the pending
+  card. `Done` removes the card with no penalty. `Didn't do it` removes the
+  card, applies a **−100 point** penalty to the target (floor 0, applied once
+  on the target's device; the target sees a toast) and makes the target
+  **start the next round with 14 cards instead of 7** (the lobby seat shows a
+  `Starts next round with 14 cards` hint). Multiple refusals stack +7 extra
+  cards each, up to the server's deck-safety cap; the −100 point penalty still
+  applies each time. Pending items left unresolved when the host starts the
+  game are dropped without penalty, and items involving a player who leaves or
+  is removed are dropped too (forfeiting that seat's extra-card penalty).
+
+## Play animations
+
+Card movement reads clearly on the table: a played card flies from the tapped
+hand card (or the opponent's seat) to the discard pile with a slight arc,
+rotation and scale settling into the pile's tilt (the top card swaps in when
+the flight lands); drawn cards fly from the draw pile to the acting player's
+hand/seat in sequence; and the turn highlight slides between seats instead of
+popping (the first render is instant). Existing UNO sticker pop, catch shake,
+direction flip, sheet slide-ups, result stagger, and hand reflow remain.
+Reduced motion is respected: with system reduce motion on, all flights and
+animations are skipped and haptics are disabled.
+
 ## Stack
 
 | Layer | Choice | Pinned version |
@@ -252,15 +323,16 @@ final manual acceptance gate from the design):
 
 1. **Create / join by code:** host creates a room; second device joins with the
    6-character code + display name; both see each other online with host tag.
-2. **Full official round:** play a complete round to `roundOver`/`matchOver`
-   with default rules on; verify prompts, playable emphasis, draw/pass, result
-   scores, and rematch.
-3. **Each toggle set:** host changes and verifies +2 stacking, +4 stacking,
-   +4 on +2, +2 on +4, 7-0, jump-in, draw-until-playable, challenge off, call
-   UNO off, and First to 500 across rounds. Non-host sees rules read-only.
-4. **Wild / 7 / +4 / challenge / UNO flows:** color picker sheet, 7-0 swap target
-   sheet (and forced 2-player swap), +4 accept/challenge with reveal modal for
-   the challenger, UNO arm/late call/catch-window close, and all copy.
+2. **Full official round:** play a complete single-round match with default
+   rules on; verify prompts, playable emphasis, draw/pass, the result sheet
+   (`X wins!`, round scores), `Rematch`, and `Back to lobby` (host).
+3. **Each toggle set:** host changes and verifies all eight switches: +2
+   stacking, +4 stacking, +4 on +2, +2 on +4, jump-in, draw-until-playable,
+   Wild Draw Four challenge, and Call UNO, plus `Reset to official` and the
+   "Official rules" badge. Non-host sees rules read-only.
+4. **Wild / +4 / challenge / UNO flows:** color picker sheet, +4
+   accept/challenge with reveal modal for the challenger, UNO arm/late
+   call/catch-window close, and all copy.
 5. **Disconnect → auto-play → reconnect:** enable airplane mode on the current
    player's phone; verify offline presence, "auto-play in Ns" countdown, and
    auto-play after the grace period; disable airplane mode and verify state
@@ -274,14 +346,37 @@ final manual acceptance gate from the design):
    other device shows "This room has ended" and returns Home; verify room
    expiry message after the 24 h inactivity expiry (the server timings are
    constants in `apps/server/src/timings.ts`; there is no env override).
-9. **TalkBack pass:** navigate Home, Lobby, Game table, sheets, and result
-   modals with TalkBack; verify card labels ("Red 7, playable"), seat labels,
-   prompt live region, modal focus trapping, and dismiss controls.
+9. **TalkBack pass:** navigate Home, Lobby, Game table, sheets (including
+   Shop and Use item), and result modals with TalkBack; verify card labels
+   ("Red 7, playable"), seat labels, prompt live region, modal focus trapping,
+   and dismiss controls.
 10. **fontScale 1.3:** set system font size to 1.3× and check Home, Lobby, Game
-    table, sheets, and result modals for clipped/overlapping text.
+    table, sheets (including Shop and Use item), and result modals for
+    clipped/overlapping text.
 11. **360 dp phone + large phone:** verify layout on a small (~360 dp width)
     device and a large phone; check seat arc, hand scrolling/overlap, draw pile,
     and sheets remain usable one-handed.
+12. **Points & shop:** win a round and verify the points balance on Home/Lobby
+    increases by the round score (and is credited once across a reconnect);
+    open Shop from Home (buy only) and from the Lobby (buy + Use); buy Truth
+    (200 pts) and Dare (700 pts); verify `Buy` is disabled when unaffordable,
+    points are deducted, and owned counts increase. In the lobby use an item on
+    another seated player with a custom prompt (1–280 chars); verify the
+    pending item card shows `buyer → target · Truth/Dare` and the prompt on
+    both devices, with `Done` / `Didn't do it` visible only to the buyer.
+    Mark `Done` and verify the card disappears with no penalty. Use another item
+    and have the buyer mark `Didn't do it`; verify the target sees the −100
+    points toast, the lobby seat shows `Starts next round with 14 cards`, and
+    the target actually starts the next round with 14 cards. Verify the balance
+    floors at 0 and clearing app data resets the wallet.
+13. **Shop & use dark mode:** switch to Dark and check the Home wallet/Shop
+    row, Lobby wallet/Shop row, `Shop` and `Use item` sheets, pending item
+    cards, and the extra-cards hint for readable contrast and focus states.
+14. **Play animations:** observe a played card fly from the hand/seat to the
+    discard pile (landing before the top card swaps), cards fly from the draw
+    pile on draws and accepted penalties, and the turn highlight slide between
+    seats; then enable system reduce motion and verify flights/highlight
+    animation are skipped and haptics are disabled.
 
 ## Troubleshooting
 
