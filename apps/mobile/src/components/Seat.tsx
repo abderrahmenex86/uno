@@ -182,7 +182,10 @@ export function Seat({
           </Animated.View>
           {!player.online ? (
             <Text
-              style={[styles.offlineText, isCurrent && styles.onYellowText]}
+              style={[
+                styles.offlineText,
+                isCurrent && mode === 'dark' && styles.onYellowText,
+              ]}
             >
               offline
             </Text>

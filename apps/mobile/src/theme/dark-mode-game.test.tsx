@@ -511,12 +511,30 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     expect(containsBackground(catchButton.parent!, '#F0A000')).toBe(true);
   });
 
+  it('keeps the muted offline label on the current seat in light mode', async () => {
+    await render(
+      <Seat
+        player={{ ...aya, online: false }}
+        tintIndex={1}
+        isCurrent
+        unoWindowOpen={false}
+        canCatchUno={false}
+        autoPlayInMs={null}
+        onCatchUno={noop}
+      />,
+    );
+
+    expect(styleOf(screen.getByText('offline'))).toMatchObject({
+      color: 'rgba(23,23,23,0.55)',
+    });
+  });
+
   it('keeps the current-seat name in fixed ink on the yellow highlight in dark', async () => {
     useThemeStore.setState({ preference: 'dark' });
 
     await render(
       <Seat
-        player={{ ...aya, isHost: true }}
+        player={{ ...aya, isHost: true, online: false }}
         tintIndex={1}
         isCurrent
         unoWindowOpen={false}
@@ -533,6 +551,9 @@ describe('dark mode game table, sheets, and GameScreen', () => {
       color: '#171717',
     });
     expect(styleOf(screen.getByTestId('host-star'))).toMatchObject({
+      color: '#171717',
+    });
+    expect(styleOf(screen.getByText('offline'))).toMatchObject({
       color: '#171717',
     });
   });
