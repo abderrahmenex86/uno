@@ -728,7 +728,7 @@ function createStyles(colors: ThemeColors) {
       paddingVertical: 2,
       borderRadius: radii.pill,
       borderWidth: 2,
-      borderColor: palette.red,
+      borderColor: colors.dangerFill,
       backgroundColor: colors.surface,
     },
     extraCardsHint: {

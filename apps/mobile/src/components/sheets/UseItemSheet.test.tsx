@@ -140,6 +140,36 @@ describe('UseItemSheet', () => {
     expect(props.onSend).toHaveBeenCalledTimes(1);
   });
 
+  it('drops a selected target that disappears from the target list', async () => {
+    const props = makeProps();
+    const { rerender } = await render(<UseItemSheet {...props} />);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Target Nora' }));
+    await fireEvent.changeText(screen.getByLabelText('Prompt'), 'Tell a story');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+
+    await rerender(
+      <UseItemSheet {...props} targets={[TARGETS[0]!]} />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Target Nora' })).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Target Yacine' }).props
+        .accessibilityState,
+    ).toMatchObject({ selected: false });
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
+    expect(props.onSend).not.toHaveBeenCalled();
+
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Target Yacine' }),
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
+    expect(props.onSend).toHaveBeenCalledWith('p2', 'Tell a story');
+    expect(props.onSend).toHaveBeenCalledTimes(1);
+  });
+
   it('calls onClose from Cancel, the backdrop, and modal requestClose', async () => {
     const props = makeProps();
     await render(<UseItemSheet {...props} />);

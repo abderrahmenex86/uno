@@ -57,7 +57,9 @@ export function UseItemSheet({
   }
 
   const trimmed = prompt.trim();
-  const canSend = selectedTargetId !== null && trimmed.length > 0;
+  const selectedTarget =
+    targets.find((target) => target.id === selectedTargetId) ?? null;
+  const canSend = selectedTarget !== null && trimmed.length > 0;
 
   return (
     <Modal
@@ -146,8 +148,8 @@ export function UseItemSheet({
                   disabled={!canSend}
                   label="Send"
                   onPress={() => {
-                    if (canSend && selectedTargetId !== null) {
-                      onSend(selectedTargetId, trimmed);
+                    if (canSend && selectedTarget !== null) {
+                      onSend(selectedTarget.id, trimmed);
                     }
                   }}
                 />
