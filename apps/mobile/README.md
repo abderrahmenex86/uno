@@ -27,8 +27,8 @@ seat tints stay identical in both themes.
 
 Matches are always a single round: the game ends as soon as one player empties
 their hand, and the result sheet shows the winner (`X wins!`), round scores
-(the winner earns the sum of opponents' remaining cards), and `Rematch` /
-`Back to lobby` actions. 7s and 0s are ordinary number cards.
+(the winner earns the sum of opponents' remaining cards), `Rematch`, and
+host-only `Back to lobby`. 7s and 0s are ordinary number cards.
 
 The lobby Rules panel has **8 switches** and shows an "Official rules" badge
 when the settings match the defaults; the host can change them or use
@@ -87,12 +87,12 @@ below 0, and a purchase is only allowed when points cover the price.
 Card movement reads clearly on the table: a played card flies from the tapped
 hand card (or the opponent's seat) to the discard pile with a slight arc,
 rotation and scale settling into the pile's tilt (the top card swaps in when
-the flight lands); drawn cards fly from the draw pile to the acting player's
-hand/seat in sequence; and the turn highlight slides between seats instead of
-popping (the first render is instant). Existing UNO sticker pop, catch shake,
-direction flip, sheet slide-ups, result stagger, and hand reflow remain.
-Reduced motion is respected: with system reduce motion on, all flights and
-animations are skipped and haptics are disabled.
+the flight lands); cards drawn or taken as a penalty fly from the draw pile to
+the acting player's hand/seat one after another, up to four card backs per draw
+event; and the turn highlight slides between seats instead of popping (the
+first render is instant). Existing UNO sticker pop, catch shake, direction
+flip, sheet slide-ups, result stagger, and hand reflow remain. With system
+reduce motion on, flights and the highlight slide are skipped.
 
 ## Stack
 
@@ -373,10 +373,11 @@ final manual acceptance gate from the design):
     row, Lobby wallet/Shop row, `Shop` and `Use item` sheets, pending item
     cards, and the extra-cards hint for readable contrast and focus states.
 14. **Play animations:** observe a played card fly from the hand/seat to the
-    discard pile (landing before the top card swaps), cards fly from the draw
-    pile on draws and accepted penalties, and the turn highlight slide between
-    seats; then enable system reduce motion and verify flights/highlight
-    animation are skipped and haptics are disabled.
+    discard pile (the top card swaps in when the flight lands), card backs fly
+    from the draw pile on draws and accepted penalties (sequentially for
+    multi-card draws, up to four), and the turn highlight slides between seats;
+    then enable system reduce motion and verify flights and the highlight slide
+    are skipped.
 
 ## Troubleshooting
 
