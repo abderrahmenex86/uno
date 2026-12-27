@@ -28,7 +28,15 @@ import { officialRulesPatch } from '@/game/rules';
 import { reconnectPrompt } from '@/game/derive';
 import { useSession, type SessionStore } from '@/store/session';
 import { PaperBackground } from '@/theme/PaperBackground';
-import { fonts, fontSizes, palette, radii, shadows } from '@/theme/tokens';
+import {
+  fonts,
+  fontSizes,
+  palette,
+  radii,
+  shadows,
+  type ThemeColors,
+} from '@/theme/tokens';
+import { useThemedStyles } from '@/theme/useTheme';
 
 export interface LobbyViewProps {
   view: RoomView;
@@ -58,6 +66,7 @@ function HeaderAction({
   disabled = false,
   onPress,
 }: HeaderActionProps) {
+  const styles = useThemedStyles(createStyles);
   const [pressed, setPressed] = useState(false);
 
   return (
@@ -116,6 +125,7 @@ export function LobbyView({
   onLeave,
   disconnectedText = null,
 }: LobbyViewProps) {
+  const styles = useThemedStyles(createStyles);
   const [pendingRemove, setPendingRemove] = useState<RoomPlayerInfo | null>(
     null,
   );
@@ -407,187 +417,189 @@ export function LobbyScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 10,
-  },
-  headerButtonWrap: {
-    position: 'relative',
-  },
-  headerButtonShadow: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: radii.button,
-    backgroundColor: palette.ink,
-  },
-  headerButton: {
-    minHeight: 44,
-    minWidth: 44,
-    paddingHorizontal: 12,
-    borderRadius: radii.button,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    backgroundColor: palette.cream,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerButtonText: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.body,
-    color: palette.ink,
-  },
-  codeButton: {
-    flex: 1,
-    minHeight: 48,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  codeText: {
-    fontFamily: fonts.display,
-    fontSize: 30,
-    letterSpacing: 2,
-    color: palette.ink,
-    textAlign: 'center',
-  },
-  codeHint: {
-    fontFamily: fonts.body,
-    fontSize: fontSizes.micro,
-    color: palette.inkMuted,
-  },
-  content: {
-    paddingHorizontal: 16,
-    paddingTop: 4,
-    paddingBottom: 20,
-    gap: 16,
-  },
-  reconnectBanner: {
-    marginHorizontal: 16,
-    marginBottom: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    borderRadius: radii.card,
-    backgroundColor: palette.cream,
-  },
-  reconnectText: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.secondary,
-    color: palette.ink,
-    textAlign: 'center',
-  },
-  disabledControl: {
-    opacity: 0.5,
-  },
-  playerList: {
-    padding: 12,
-    gap: 8,
-  },
-  playerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    minHeight: 56,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    borderRadius: radii.card,
-  },
-  playerRowPressed: {
-    backgroundColor: palette.paper,
-  },
-  offlineRow: {
-    opacity: 0.55,
-  },
-  playerInfo: {
-    flex: 1,
-    gap: 2,
-  },
-  playerNameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  playerName: {
-    flexShrink: 1,
-    fontFamily: fonts.bodySemi,
-    fontSize: 16,
-    color: palette.ink,
-  },
-  hostTag: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: radii.pill,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    backgroundColor: palette.yellow,
-  },
-  hostTagText: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.micro,
-    color: palette.ink,
-  },
-  presenceText: {
-    fontFamily: fonts.body,
-    fontSize: fontSizes.micro,
-    color: palette.inkMuted,
-  },
-  emptySlot: {
-    minHeight: 56,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    borderRadius: radii.card,
-    borderWidth: 2,
-    borderStyle: 'dashed',
-    borderColor: palette.inkMuted,
-    backgroundColor: palette.paper,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptySlotText: {
-    fontFamily: fonts.body,
-    fontSize: fontSizes.body,
-    color: palette.inkMuted,
-    textAlign: 'center',
-  },
-  scoringNote: {
-    fontFamily: fonts.body,
-    fontSize: fontSizes.secondary,
-    lineHeight: 18,
-    color: palette.inkMuted,
-  },
-  footer: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 12,
-    gap: 10,
-  },
-  startBlock: {
-    gap: 6,
-  },
-  hint: {
-    fontFamily: fonts.body,
-    fontSize: fontSizes.secondary,
-    color: palette.inkMuted,
-    textAlign: 'center',
-  },
-  waitingText: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.body,
-    color: palette.inkMuted,
-    textAlign: 'center',
-    paddingVertical: 8,
-  },
-});
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    safeArea: {
+      flex: 1,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 16,
+      paddingTop: 8,
+      paddingBottom: 10,
+    },
+    headerButtonWrap: {
+      position: 'relative',
+    },
+    headerButtonShadow: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      borderRadius: radii.button,
+      backgroundColor: colors.secondaryShadow,
+    },
+    headerButton: {
+      minHeight: 44,
+      minWidth: 44,
+      paddingHorizontal: 12,
+      borderRadius: radii.button,
+      borderWidth: 2,
+      borderColor: colors.secondaryBorder,
+      backgroundColor: colors.secondaryFill,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    headerButtonText: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.body,
+      color: colors.secondaryLabel,
+    },
+    codeButton: {
+      flex: 1,
+      minHeight: 48,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    codeText: {
+      fontFamily: fonts.display,
+      fontSize: 30,
+      letterSpacing: 2,
+      color: colors.ink,
+      textAlign: 'center',
+    },
+    codeHint: {
+      fontFamily: fonts.body,
+      fontSize: fontSizes.micro,
+      color: colors.inkMuted,
+    },
+    content: {
+      paddingHorizontal: 16,
+      paddingTop: 4,
+      paddingBottom: 20,
+      gap: 16,
+    },
+    reconnectBanner: {
+      marginHorizontal: 16,
+      marginBottom: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      borderRadius: radii.card,
+      backgroundColor: colors.surface,
+    },
+    reconnectText: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.secondary,
+      color: colors.ink,
+      textAlign: 'center',
+    },
+    disabledControl: {
+      opacity: 0.5,
+    },
+    playerList: {
+      padding: 12,
+      gap: 8,
+    },
+    playerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      minHeight: 56,
+      paddingHorizontal: 8,
+      paddingVertical: 6,
+      borderRadius: radii.card,
+    },
+    playerRowPressed: {
+      backgroundColor: colors.background,
+    },
+    offlineRow: {
+      opacity: 0.55,
+    },
+    playerInfo: {
+      flex: 1,
+      gap: 2,
+    },
+    playerNameRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    playerName: {
+      flexShrink: 1,
+      fontFamily: fonts.bodySemi,
+      fontSize: 16,
+      color: colors.ink,
+    },
+    hostTag: {
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: radii.pill,
+      borderWidth: 2,
+      borderColor: palette.ink,
+      backgroundColor: palette.yellow,
+    },
+    hostTagText: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.micro,
+      color: palette.ink,
+    },
+    presenceText: {
+      fontFamily: fonts.body,
+      fontSize: fontSizes.micro,
+      color: colors.inkMuted,
+    },
+    emptySlot: {
+      minHeight: 56,
+      paddingHorizontal: 12,
+      paddingVertical: 12,
+      borderRadius: radii.card,
+      borderWidth: 2,
+      borderStyle: 'dashed',
+      borderColor: colors.inkMuted,
+      backgroundColor: colors.background,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    emptySlotText: {
+      fontFamily: fonts.body,
+      fontSize: fontSizes.body,
+      color: colors.inkMuted,
+      textAlign: 'center',
+    },
+    scoringNote: {
+      fontFamily: fonts.body,
+      fontSize: fontSizes.secondary,
+      lineHeight: 18,
+      color: colors.inkMuted,
+    },
+    footer: {
+      paddingHorizontal: 16,
+      paddingTop: 10,
+      paddingBottom: 12,
+      gap: 10,
+    },
+    startBlock: {
+      gap: 6,
+    },
+    hint: {
+      fontFamily: fonts.body,
+      fontSize: fontSizes.secondary,
+      color: colors.inkMuted,
+      textAlign: 'center',
+    },
+    waitingText: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.body,
+      color: colors.inkMuted,
+      textAlign: 'center',
+      paddingVertical: 8,
+    },
+  });
+}

@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
-import { palette, radii, shadows } from '@/theme/tokens';
+import { radii, shadows, type ThemeColors } from '@/theme/tokens';
+import { useThemedStyles } from '@/theme/useTheme';
 
 export interface PaperPanelProps {
   children: ReactNode;
@@ -10,6 +11,8 @@ export interface PaperPanelProps {
 }
 
 export function PaperPanel({ children, style, testID }: PaperPanelProps) {
+  const styles = useThemedStyles(createStyles);
+
   return (
     <View style={[styles.wrapper, style]} testID={testID}>
       <View
@@ -29,23 +32,25 @@ export function PaperPanel({ children, style, testID }: PaperPanelProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  wrapper: {
-    position: 'relative',
-  },
-  shadow: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: radii.panel,
-    backgroundColor: palette.ink,
-  },
-  panel: {
-    borderWidth: 2,
-    borderColor: palette.ink,
-    borderRadius: radii.panel,
-    backgroundColor: palette.cream,
-  },
-});
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    wrapper: {
+      position: 'relative',
+    },
+    shadow: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      borderRadius: radii.panel,
+      backgroundColor: colors.shadow,
+    },
+    panel: {
+      borderWidth: 2,
+      borderColor: colors.ink,
+      borderRadius: radii.panel,
+      backgroundColor: colors.surface,
+    },
+  });
+}

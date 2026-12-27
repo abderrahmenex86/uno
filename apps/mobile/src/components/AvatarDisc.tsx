@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
-import { fonts, palette, seatTints } from '@/theme/tokens';
+import { fonts, palette, seatTints, type ThemeColors } from '@/theme/tokens';
+import { useTheme, useThemedStyles } from '@/theme/useTheme';
 
 export interface AvatarDiscProps {
   name: string;
@@ -22,22 +23,24 @@ export function AvatarDisc({
   online,
   showPresence = false,
 }: AvatarDiscProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const tint = seatTints[((tintIndex % seatTints.length) + seatTints.length) % seatTints.length];
   const dotSize = Math.max(10, Math.round(size * 0.3));
   const isOnline = online === true;
 
   return (
     <View
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size / 2,
-        borderWidth: 2,
-        borderColor: palette.ink,
-        backgroundColor: tint,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
+      style={[
+        styles.disc,
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          borderColor: colors.ink,
+          backgroundColor: tint,
+        },
+      ]}
       testID="avatar-disc"
     >
       <Text
@@ -67,26 +70,33 @@ export function AvatarDisc({
   );
 }
 
-const styles = StyleSheet.create({
-  initial: {
-    fontFamily: fonts.display,
-    color: palette.ink,
-    textAlign: 'center',
-    includeFontPadding: false,
-  },
-  presence: {
-    position: 'absolute',
-    right: -3,
-    bottom: -3,
-    borderWidth: 2,
-  },
-  presenceOnline: {
-    backgroundColor: palette.ink,
-    borderColor: palette.cream,
-  },
-  presenceOffline: {
-    backgroundColor: palette.cream,
-    borderColor: palette.inkMuted,
-    borderStyle: 'dashed',
-  },
-});
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    disc: {
+      borderWidth: 2,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    initial: {
+      fontFamily: fonts.display,
+      color: palette.ink,
+      textAlign: 'center',
+      includeFontPadding: false,
+    },
+    presence: {
+      position: 'absolute',
+      right: -3,
+      bottom: -3,
+      borderWidth: 2,
+    },
+    presenceOnline: {
+      backgroundColor: palette.ink,
+      borderColor: palette.cream,
+    },
+    presenceOffline: {
+      backgroundColor: palette.cream,
+      borderColor: colors.inkMuted,
+      borderStyle: 'dashed',
+    },
+  });
+}

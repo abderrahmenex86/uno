@@ -11,8 +11,16 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
 import { durations } from '@/theme/motion';
-import { fonts, fontSizes, palette, radii, shadows } from '@/theme/tokens';
+import {
+  fonts,
+  fontSizes,
+  palette,
+  radii,
+  shadows,
+  type ThemeColors,
+} from '@/theme/tokens';
 import { useReducedMotion } from '@/theme/useReducedMotion';
+import { useTheme, useThemedStyles } from '@/theme/useTheme';
 
 export interface ConfirmDialogProps {
   visible: boolean;
@@ -35,6 +43,8 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const reducedMotion = useReducedMotion();
   const [confirmPressed, setConfirmPressed] = useState(false);
 
@@ -42,8 +52,12 @@ export function ConfirmDialog({
     return null;
   }
 
-  const confirmBackground = destructive ? palette.red : palette.ink;
-  const shadowColor = destructive ? palette.ink : palette.yellowOffset;
+  const confirmBackground = destructive ? colors.dangerFill : colors.primaryFill;
+  const confirmBorder = destructive ? palette.ink : colors.primaryFill;
+  const confirmLabelColor = destructive
+    ? colors.dangerLabel
+    : colors.primaryLabel;
+  const shadowColor = destructive ? colors.dangerShadow : colors.primaryShadow;
 
   return (
     <Modal
@@ -98,7 +112,10 @@ export function ConfirmDialog({
                     onPressOut={() => setConfirmPressed(false)}
                     style={[
                       styles.confirmButton,
-                      { backgroundColor: confirmBackground },
+                      {
+                        backgroundColor: confirmBackground,
+                        borderColor: confirmBorder,
+                      },
                       confirmPressed
                         ? {
                             transform: [
@@ -109,7 +126,11 @@ export function ConfirmDialog({
                         : null,
                     ]}
                   >
-                    <Text style={styles.confirmLabel}>{confirmLabel}</Text>
+                    <Text
+                      style={[styles.confirmLabel, { color: confirmLabelColor }]}
+                    >
+                      {confirmLabel}
+                    </Text>
                   </Pressable>
                 </View>
               </View>
@@ -121,69 +142,69 @@ export function ConfirmDialog({
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    paddingHorizontal: 24,
-    backgroundColor: palette.inkMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dialogWrap: {
-    width: '100%',
-    maxWidth: 360,
-  },
-  panel: {
-    width: '100%',
-  },
-  body: {
-    padding: 20,
-    gap: 10,
-  },
-  title: {
-    fontFamily: fonts.bodyBold,
-    fontSize: 19,
-    color: palette.ink,
-  },
-  message: {
-    fontFamily: fonts.body,
-    fontSize: fontSizes.body,
-    lineHeight: 21,
-    color: palette.inkMuted,
-  },
-  actions: {
-    flexDirection: 'row',
-    gap: 12,
-    marginTop: 10,
-  },
-  cancelButton: {
-    flex: 1,
-  },
-  confirmWrap: {
-    flex: 1,
-    position: 'relative',
-  },
-  confirmShadow: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: radii.button,
-  },
-  confirmButton: {
-    minHeight: 48,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: radii.button,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  confirmLabel: {
-    fontFamily: fonts.bodySemi,
-    fontSize: 16,
-    color: palette.cream,
-  },
-});
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    backdrop: {
+      flex: 1,
+      paddingHorizontal: 24,
+      backgroundColor: colors.scrim,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    dialogWrap: {
+      width: '100%',
+      maxWidth: 360,
+    },
+    panel: {
+      width: '100%',
+    },
+    body: {
+      padding: 20,
+      gap: 10,
+    },
+    title: {
+      fontFamily: fonts.bodyBold,
+      fontSize: 19,
+      color: colors.ink,
+    },
+    message: {
+      fontFamily: fonts.body,
+      fontSize: fontSizes.body,
+      lineHeight: 21,
+      color: colors.inkMuted,
+    },
+    actions: {
+      flexDirection: 'row',
+      gap: 12,
+      marginTop: 10,
+    },
+    cancelButton: {
+      flex: 1,
+    },
+    confirmWrap: {
+      flex: 1,
+      position: 'relative',
+    },
+    confirmShadow: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      borderRadius: radii.button,
+    },
+    confirmButton: {
+      minHeight: 48,
+      paddingHorizontal: 20,
+      paddingVertical: 12,
+      borderRadius: radii.button,
+      borderWidth: 2,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    confirmLabel: {
+      fontFamily: fonts.bodySemi,
+      fontSize: 16,
+    },
+  });
+}

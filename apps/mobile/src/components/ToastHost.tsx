@@ -3,7 +3,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useSession, type SessionStore, type Toast } from '@/store/session';
-import { fonts, fontSizes, palette, radii, shadows } from '@/theme/tokens';
+import {
+  fonts,
+  fontSizes,
+  radii,
+  shadows,
+  type ThemeColors,
+} from '@/theme/tokens';
+import { useThemedStyles } from '@/theme/useTheme';
 
 export const TOAST_DURATION_MS = 3_500;
 
@@ -17,6 +24,8 @@ interface ToastPillProps {
 }
 
 function ToastPill({ toast, onDismiss }: ToastPillProps) {
+  const styles = useThemedStyles(createStyles);
+
   useEffect(() => {
     const timer = setTimeout(() => {
       onDismiss(toast.id);
@@ -66,6 +75,7 @@ function ToastPill({ toast, onDismiss }: ToastPillProps) {
 }
 
 export function ToastHost({ store = useSession }: ToastHostProps) {
+  const styles = useThemedStyles(createStyles);
   const toasts = store((state) => state.toasts);
   const dismissToast = store((state) => state.dismissToast);
 
@@ -82,45 +92,47 @@ export function ToastHost({ store = useSession }: ToastHostProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    zIndex: 100,
-  },
-  pillWrapper: {
-    position: 'relative',
-    marginTop: 8,
-    maxWidth: '92%',
-  },
-  shadow: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: radii.pill,
-    backgroundColor: palette.ink,
-  },
-  pill: {
-    minHeight: 44,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: radii.pill,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    backgroundColor: palette.cream,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  message: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.body,
-    color: palette.ink,
-    textAlign: 'center',
-  },
-});
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    root: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      alignItems: 'center',
+      paddingHorizontal: 16,
+      zIndex: 100,
+    },
+    pillWrapper: {
+      position: 'relative',
+      marginTop: 8,
+      maxWidth: '92%',
+    },
+    shadow: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      borderRadius: radii.pill,
+      backgroundColor: colors.shadow,
+    },
+    pill: {
+      minHeight: 44,
+      paddingHorizontal: 20,
+      paddingVertical: 12,
+      borderRadius: radii.pill,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      backgroundColor: colors.surface,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    message: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.body,
+      color: colors.ink,
+      textAlign: 'center',
+    },
+  });
+}

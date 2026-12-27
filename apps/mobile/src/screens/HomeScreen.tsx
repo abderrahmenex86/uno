@@ -19,11 +19,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import type { SavedRoom } from '@/storage/profile';
 import { useProfile } from '@/store/profile';
 import { useSession } from '@/store/session';
 import { PaperBackground } from '@/theme/PaperBackground';
-import { fonts, fontSizes, palette, radii } from '@/theme/tokens';
+import { fonts, fontSizes, palette, radii, type ThemeColors } from '@/theme/tokens';
+import { useTheme, useThemedStyles } from '@/theme/useTheme';
 
 export interface HomeViewProps {
   initialName: string;
@@ -57,6 +59,8 @@ export function HomeView({
   onRejoin,
   onDismissNotice,
 }: HomeViewProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [name, setName] = useState(initialName);
   const [code, setCode] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
@@ -143,7 +147,7 @@ export function HomeView({
                     maxLength={16}
                     onChangeText={setName}
                     placeholder="Player"
-                    placeholderTextColor={palette.inkMuted}
+                    placeholderTextColor={colors.inkMuted}
                     style={styles.nameInput}
                     value={name}
                   />
@@ -185,6 +189,8 @@ export function HomeView({
                   />
                 </View>
               </PaperPanel>
+
+              <ThemeToggle />
 
               {recentRoom !== null ? (
                 <InkButton
@@ -267,103 +273,105 @@ export function HomeScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
-  flex: {
-    flex: 1,
-  },
-  content: {
-    flexGrow: 1,
-    paddingHorizontal: 20,
-    paddingBottom: 32,
-  },
-  wordmarkWrap: {
-    alignSelf: 'center',
-    position: 'relative',
-    marginTop: 24,
-    marginBottom: 32,
-    paddingHorizontal: 8,
-  },
-  swipe: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 14,
-    height: 24,
-    borderRadius: 4,
-    backgroundColor: palette.yellow,
-    transform: [{ rotate: '-2deg' }],
-  },
-  wordmark: {
-    fontFamily: fonts.display,
-    fontSize: 88,
-    lineHeight: 96,
-    color: palette.ink,
-  },
-  stack: {
-    gap: 16,
-  },
-  panelBody: {
-    padding: 16,
-    gap: 10,
-  },
-  fieldLabel: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.secondary,
-    color: palette.inkMuted,
-  },
-  nameInput: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: radii.card,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    backgroundColor: palette.paper,
-    fontFamily: fonts.body,
-    fontSize: fontSizes.body,
-    color: palette.ink,
-  },
-  codeInput: {
-    minHeight: 48,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: radii.card,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    backgroundColor: palette.paper,
-    fontFamily: fonts.display,
-    fontSize: 30,
-    letterSpacing: 6,
-    textAlign: 'center',
-    color: palette.ink,
-  },
-  error: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.body,
-    color: palette.red,
-  },
-  notice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingLeft: 16,
-    paddingRight: 8,
-    paddingVertical: 4,
-    borderRadius: radii.button,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    backgroundColor: palette.cream,
-  },
-  noticeText: {
-    flex: 1,
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.body,
-    color: palette.ink,
-  },
-  noticeDismiss: {
-    flexShrink: 0,
-  },
-});
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    safeArea: {
+      flex: 1,
+    },
+    flex: {
+      flex: 1,
+    },
+    content: {
+      flexGrow: 1,
+      paddingHorizontal: 20,
+      paddingBottom: 32,
+    },
+    wordmarkWrap: {
+      alignSelf: 'center',
+      position: 'relative',
+      marginTop: 24,
+      marginBottom: 32,
+      paddingHorizontal: 8,
+    },
+    swipe: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 14,
+      height: 24,
+      borderRadius: 4,
+      backgroundColor: palette.yellow,
+      transform: [{ rotate: '-2deg' }],
+    },
+    wordmark: {
+      fontFamily: fonts.display,
+      fontSize: 88,
+      lineHeight: 96,
+      color: colors.ink,
+    },
+    stack: {
+      gap: 16,
+    },
+    panelBody: {
+      padding: 16,
+      gap: 10,
+    },
+    fieldLabel: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.secondary,
+      color: colors.inkMuted,
+    },
+    nameInput: {
+      minHeight: 44,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: radii.card,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      backgroundColor: colors.background,
+      fontFamily: fonts.body,
+      fontSize: fontSizes.body,
+      color: colors.ink,
+    },
+    codeInput: {
+      minHeight: 48,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: radii.card,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      backgroundColor: colors.background,
+      fontFamily: fonts.display,
+      fontSize: 30,
+      letterSpacing: 6,
+      textAlign: 'center',
+      color: colors.ink,
+    },
+    error: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.body,
+      color: palette.red,
+    },
+    notice: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingLeft: 16,
+      paddingRight: 8,
+      paddingVertical: 4,
+      borderRadius: radii.button,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      backgroundColor: colors.surface,
+    },
+    noticeText: {
+      flex: 1,
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.body,
+      color: colors.ink,
+    },
+    noticeDismiss: {
+      flexShrink: 0,
+    },
+  });
+}

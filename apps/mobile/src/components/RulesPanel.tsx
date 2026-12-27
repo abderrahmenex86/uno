@@ -8,7 +8,8 @@ import {
   RULE_TOGGLES,
   type RuleToggleDef,
 } from '@/game/rules';
-import { fonts, fontSizes, palette, radii } from '@/theme/tokens';
+import { fonts, fontSizes, palette, radii, type ThemeColors } from '@/theme/tokens';
+import { useThemedStyles } from '@/theme/useTheme';
 
 export interface RulesPanelProps {
   settings: RulesConfig;
@@ -25,6 +26,7 @@ export function RulesPanel({
   onChange,
   onReset,
 }: RulesPanelProps) {
+  const styles = useThemedStyles(createStyles);
   const official = isOfficialRules(settings);
   const locked = !isHost || disabled;
 
@@ -88,7 +90,14 @@ export function RulesPanel({
                   locked && styles.disabledControl,
                 ]}
               >
-                <Text style={styles.segmentLabel}>{option.label}</Text>
+                <Text
+                  style={[
+                    styles.segmentLabel,
+                    selected && styles.segmentLabelSelected,
+                  ]}
+                >
+                  {option.label}
+                </Text>
               </Pressable>
             );
           })}
@@ -142,129 +151,137 @@ export function RulesPanel({
   );
 }
 
-const styles = StyleSheet.create({
-  body: {
-    padding: 14,
-    gap: 12,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  title: {
-    fontFamily: fonts.bodyBold,
-    fontSize: 18,
-    color: palette.ink,
-  },
-  officialPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: radii.pill,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    backgroundColor: palette.yellow,
-  },
-  officialText: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.micro,
-    color: palette.ink,
-  },
-  resetLink: {
-    alignSelf: 'flex-start',
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: 2,
-  },
-  resetText: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.body,
-    color: palette.ink,
-    textDecorationLine: 'underline',
-  },
-  segmentRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  segment: {
-    flex: 1,
-    minHeight: 44,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-    borderRadius: radii.button,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    backgroundColor: palette.cream,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentSelected: {
-    backgroundColor: palette.yellow,
-  },
-  segmentLabel: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.body,
-    color: palette.ink,
-    textAlign: 'center',
-  },
-  hostHint: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.secondary,
-    color: palette.inkMuted,
-  },
-  ruleList: {
-    gap: 4,
-  },
-  ruleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    minHeight: 48,
-    paddingVertical: 8,
-  },
-  ruleText: {
-    flex: 1,
-    gap: 2,
-  },
-  ruleLabel: {
-    fontFamily: fonts.bodySemi,
-    fontSize: fontSizes.body,
-    color: palette.ink,
-  },
-  ruleDescription: {
-    fontFamily: fonts.body,
-    fontSize: fontSizes.secondary,
-    lineHeight: 18,
-    color: palette.inkMuted,
-  },
-  track: {
-    width: 48,
-    height: 28,
-    paddingHorizontal: 2,
-    borderRadius: radii.pill,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    backgroundColor: palette.cream,
-    alignItems: 'flex-start',
-    justifyContent: 'center',
-  },
-  trackOn: {
-    backgroundColor: palette.yellow,
-  },
-  knob: {
-    width: 20,
-    height: 20,
-    borderRadius: radii.pill,
-    borderWidth: 2,
-    borderColor: palette.ink,
-    backgroundColor: palette.inkMuted,
-  },
-  knobOn: {
-    backgroundColor: palette.ink,
-    transform: [{ translateX: 20 }],
-  },
-  disabledControl: {
-    opacity: 0.5,
-  },
-});
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    body: {
+      padding: 14,
+      gap: 12,
+    },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    title: {
+      fontFamily: fonts.bodyBold,
+      fontSize: 18,
+      color: colors.ink,
+    },
+    officialPill: {
+      paddingHorizontal: 10,
+      paddingVertical: 3,
+      borderRadius: radii.pill,
+      borderWidth: 2,
+      borderColor: palette.ink,
+      backgroundColor: palette.yellow,
+    },
+    officialText: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.micro,
+      color: palette.ink,
+    },
+    resetLink: {
+      alignSelf: 'flex-start',
+      minHeight: 44,
+      justifyContent: 'center',
+      paddingHorizontal: 2,
+    },
+    resetText: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.body,
+      color: colors.ink,
+      textDecorationLine: 'underline',
+    },
+    segmentRow: {
+      flexDirection: 'row',
+      gap: 8,
+    },
+    segment: {
+      flex: 1,
+      minHeight: 44,
+      paddingHorizontal: 10,
+      paddingVertical: 10,
+      borderRadius: radii.button,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      backgroundColor: colors.surface,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    segmentSelected: {
+      backgroundColor: palette.yellow,
+      borderColor: palette.ink,
+    },
+    segmentLabel: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.body,
+      color: colors.ink,
+      textAlign: 'center',
+    },
+    segmentLabelSelected: {
+      color: palette.ink,
+    },
+    hostHint: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.secondary,
+      color: colors.inkMuted,
+    },
+    ruleList: {
+      gap: 4,
+    },
+    ruleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      minHeight: 48,
+      paddingVertical: 8,
+    },
+    ruleText: {
+      flex: 1,
+      gap: 2,
+    },
+    ruleLabel: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.body,
+      color: colors.ink,
+    },
+    ruleDescription: {
+      fontFamily: fonts.body,
+      fontSize: fontSizes.secondary,
+      lineHeight: 18,
+      color: colors.inkMuted,
+    },
+    track: {
+      width: 48,
+      height: 28,
+      paddingHorizontal: 2,
+      borderRadius: radii.pill,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      backgroundColor: colors.surface,
+      alignItems: 'flex-start',
+      justifyContent: 'center',
+    },
+    trackOn: {
+      backgroundColor: palette.yellow,
+      borderColor: palette.ink,
+    },
+    knob: {
+      width: 20,
+      height: 20,
+      borderRadius: radii.pill,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      backgroundColor: colors.inkMuted,
+    },
+    knobOn: {
+      backgroundColor: palette.ink,
+      borderColor: palette.ink,
+      transform: [{ translateX: 20 }],
+    },
+    disabledControl: {
+      opacity: 0.5,
+    },
+  });
+}

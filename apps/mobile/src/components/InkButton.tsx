@@ -8,7 +8,8 @@ import {
   type ViewStyle,
 } from 'react-native';
 
-import { fonts, palette, radii, shadows } from '@/theme/tokens';
+import { fonts, radii, shadows, type ThemeColors } from '@/theme/tokens';
+import { useTheme, useThemedStyles } from '@/theme/useTheme';
 
 export type InkButtonVariant = 'primary' | 'secondary' | 'ghost';
 
@@ -31,11 +32,13 @@ export function InkButton({
   testID,
   style,
 }: InkButtonProps) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [pressed, setPressed] = useState(false);
   const isPressed = pressed && !disabled;
   const hasShadow = variant !== 'ghost';
   const shadowColor =
-    variant === 'primary' ? palette.yellowOffset : palette.ink;
+    variant === 'primary' ? colors.primaryShadow : colors.secondaryShadow;
 
   return (
     <View style={[styles.wrapper, disabled && styles.disabled, style]}>
@@ -85,7 +88,9 @@ export function InkButton({
         <Text
           style={[
             styles.label,
-            variant === 'primary' ? styles.primaryLabel : styles.inkLabel,
+            variant === 'primary' && styles.primaryLabel,
+            variant === 'secondary' && styles.secondaryLabel,
+            variant === 'ghost' && styles.ghostLabel,
           ]}
         >
           {label}
@@ -95,50 +100,55 @@ export function InkButton({
   );
 }
 
-const styles = StyleSheet.create({
-  wrapper: {
-    position: 'relative',
-  },
-  disabled: {
-    opacity: 0.4,
-  },
-  shadow: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: radii.button,
-  },
-  button: {
-    minHeight: 48,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: radii.button,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primary: {
-    backgroundColor: palette.ink,
-    borderColor: palette.ink,
-  },
-  secondary: {
-    backgroundColor: palette.cream,
-    borderColor: palette.ink,
-  },
-  ghost: {
-    backgroundColor: 'transparent',
-    borderColor: 'transparent',
-  },
-  label: {
-    fontFamily: fonts.bodySemi,
-    fontSize: 16,
-  },
-  primaryLabel: {
-    color: palette.cream,
-  },
-  inkLabel: {
-    color: palette.ink,
-  },
-});
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    wrapper: {
+      position: 'relative',
+    },
+    disabled: {
+      opacity: 0.4,
+    },
+    shadow: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      borderRadius: radii.button,
+    },
+    button: {
+      minHeight: 48,
+      paddingHorizontal: 20,
+      paddingVertical: 12,
+      borderRadius: radii.button,
+      borderWidth: 2,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    primary: {
+      backgroundColor: colors.primaryFill,
+      borderColor: colors.primaryFill,
+    },
+    secondary: {
+      backgroundColor: colors.secondaryFill,
+      borderColor: colors.secondaryBorder,
+    },
+    ghost: {
+      backgroundColor: 'transparent',
+      borderColor: 'transparent',
+    },
+    label: {
+      fontFamily: fonts.bodySemi,
+      fontSize: 16,
+    },
+    primaryLabel: {
+      color: colors.primaryLabel,
+    },
+    secondaryLabel: {
+      color: colors.secondaryLabel,
+    },
+    ghostLabel: {
+      color: colors.ghostLabel,
+    },
+  });
+}
