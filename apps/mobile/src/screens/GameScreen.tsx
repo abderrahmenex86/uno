@@ -76,6 +76,8 @@ import {
 } from '@/game/handInteraction';
 import { haptic } from '@/game/haptics';
 import { summarizeResult } from '@/game/results';
+import { playSound, SOUND_CUES, type SoundCue } from '@/game/sounds';
+import { localTurnKey } from '@/game/turn';
 import { useSession, type SessionStore } from '@/store/session';
 import { useWalletStore } from '@/store/wallet';
 import { durations } from '@/theme/motion';
@@ -478,6 +480,9 @@ export function GameScreen({
   const playFlightIdRef = useRef(0);
   const animationEventKeyRef = useRef(0);
   const warningEventKeyRef = useRef(0);
+  const soundEventKeyRef = useRef(0);
+  const turnSoundKeyRef = useRef<string | null>(null);
+  const turnSoundMountedRef = useRef(false);
   const celebratedWinRef = useRef(false);
   const rootRef = useRef<HostInstance>(null);
   const rootMetricsRef = useRef<RootMetrics>(INITIAL_ROOT_METRICS);
@@ -602,17 +607,62 @@ export function GameScreen({
       return;
     }
     celebratedWinRef.current = true;
-    if (connected && !reducedMotion) {
-      void haptic('win', reducedMotion);
+    if (connected) {
+      playSound('win');
+      if (!reducedMotion) {
+        void haptic('win', reducedMotion);
+      }
     }
   }, [connected, reducedMotion, view]);
+
+  useEffect(() => {
+    if (view === null || eventKey === soundEventKeyRef.current) {
+      return;
+    }
+    soundEventKeyRef.current = eventKey;
+    if (!connected) {
+      return;
+    }
+    const cues = new Set<SoundCue>();
+    for (const event of events) {
+      if (event.type === 'cardPlayed' || event.type === 'cardStacked') {
+        cues.add('play');
+      } else if (
+        event.type === 'cardsDrawn' ||
+        event.type === 'penaltyAccepted'
+      ) {
+        cues.add('draw');
+      } else if (event.type === 'unoCalled' || event.type === 'unoCaught') {
+        cues.add('uno');
+      }
+    }
+    for (const cue of SOUND_CUES) {
+      if (cues.has(cue)) {
+        playSound(cue);
+      }
+    }
+  }, [connected, eventKey, events, view]);
+
+  useEffect(() => {
+    const key = localTurnKey(view);
+    if (!turnSoundMountedRef.current) {
+      turnSoundMountedRef.current = true;
+      turnSoundKeyRef.current = key;
+      return;
+    }
+    const previousKey = turnSoundKeyRef.current;
+    turnSoundKeyRef.current = key;
+    if (connected && key !== null && key !== previousKey) {
+      playSound('turn');
+    }
+  }, [connected, eventKey, view]);
 
   useEffect(() => {
     if (view === null || eventKey === warningEventKeyRef.current) {
       return;
     }
     warningEventKeyRef.current = eventKey;
-    if (!connected || reducedMotion || terminal !== null) {
+    if (!connected || terminal !== null) {
       return;
     }
     const viewerId = view.you.id;
@@ -631,7 +681,10 @@ export function GameScreen({
       return false;
     });
     if (shouldWarn) {
-      void haptic('warning', reducedMotion);
+      playSound('warning');
+      if (!reducedMotion) {
+        void haptic('warning', reducedMotion);
+      }
     }
   }, [connected, eventKey, events, reducedMotion, terminal, view]);
 
@@ -957,6 +1010,7 @@ export function GameScreen({
       transition.state.selectedCardId !== null &&
       transition.state.selectedCardId !== current.selectedCardId
     ) {
+      playSound('select');
       void haptic('select', reducedMotion);
     }
     if (transition.command !== null) {

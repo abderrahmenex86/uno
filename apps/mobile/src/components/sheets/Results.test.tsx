@@ -1,5 +1,12 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react-native';
 import type { RoomView } from '@uno/protocol';
 
 import { ChallengeRevealModal } from '@/components/sheets/ChallengeRevealModal';
@@ -7,8 +14,10 @@ import { MatchResultSheet } from '@/components/sheets/MatchResultSheet';
 import { MenuSheet } from '@/components/sheets/MenuSheet';
 import type { ResultRow, ResultSummary } from '@/game/results';
 import { OFFICIAL_RULES, rulesInPlay } from '@/game/rules';
+import { SOUND_MUTED_STORAGE_KEY } from '@/storage/sound';
 import { palette } from '@/theme/tokens';
 import type { ChallengeReveal } from '@/store/session';
+import { useSoundStore } from '@/store/sound';
 
 function styleOf(testID: string): ViewStyle {
   const node = screen.getByTestId(testID);
@@ -639,5 +648,63 @@ describe('MenuSheet', () => {
     expect(screen.queryByRole('button', { name: 'Remove Yacine' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Close room' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Leave room' })).toBeOnTheScreen();
+  });
+
+  it('renders SoundToggle in Appearance for online and training menus and persists mute', async () => {
+    await AsyncStorage.clear();
+    useSoundStore.setState({ muted: false, hydrated: false });
+    const online = await render(
+      <MenuSheet
+        visible
+        view={makeView()}
+        onCopyCode={() => {}}
+        onRemovePlayer={() => {}}
+        onBackToLobby={() => {}}
+        onForfeit={() => {}}
+        onLeave={() => {}}
+        onCloseRoom={() => {}}
+        onDismiss={() => {}}
+      />,
+    );
+
+    expect(screen.getByText('Appearance')).toBeOnTheScreen();
+    expect(screen.getByTestId('sound-toggle')).toBeOnTheScreen();
+    expect(screen.getByText('Sound')).toBeOnTheScreen();
+    expect(
+      screen.getByRole('button', { name: 'Sound on' }).props
+        .accessibilityState,
+    ).toMatchObject({ selected: true });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Sound off' }));
+    await act(async () => {});
+    expect(useSoundStore.getState().muted).toBe(true);
+    expect(await AsyncStorage.getItem(SOUND_MUTED_STORAGE_KEY)).toBe('1');
+    await online.unmount();
+
+    await render(
+      <MenuSheet
+        visible
+        view={makeView()}
+        training
+        onCopyCode={() => {}}
+        onRemovePlayer={() => {}}
+        onBackToLobby={() => {}}
+        onForfeit={() => {}}
+        onLeave={() => {}}
+        onCloseRoom={() => {}}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(screen.getByText('Appearance')).toBeOnTheScreen();
+    expect(screen.getByTestId('sound-toggle')).toBeOnTheScreen();
+    expect(
+      screen.getByRole('button', { name: 'Sound off' }).props
+        .accessibilityState,
+    ).toMatchObject({ selected: true });
+    await fireEvent.press(screen.getByRole('button', { name: 'Sound on' }));
+    await act(async () => {});
+    expect(useSoundStore.getState().muted).toBe(false);
+    expect(await AsyncStorage.getItem(SOUND_MUTED_STORAGE_KEY)).toBe('0');
+    useSoundStore.setState({ muted: false, hydrated: false });
   });
 });

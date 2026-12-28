@@ -10,9 +10,11 @@ import {
   type HomeViewProps,
 } from '@/screens/HomeScreen';
 import type { SavedRoom } from '@/storage/profile';
+import { SOUND_MUTED_STORAGE_KEY } from '@/storage/sound';
 import { useProfile } from '@/store/profile';
 import { useRulesStore } from '@/store/rules';
 import { useSession } from '@/store/session';
+import { useSoundStore } from '@/store/sound';
 
 const mockRouter = {
   push: jest.fn(),
@@ -391,5 +393,29 @@ describe('HomeView', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: 'Buy Truth' }));
     expect(props.onBuyItem).toHaveBeenCalledWith('truth');
+  });
+
+  it('renders the sound toggle near the theme toggle and persists mute changes', async () => {
+    await AsyncStorage.clear();
+    useSoundStore.setState({ muted: false, hydrated: false });
+    await renderHome();
+
+    expect(screen.getByTestId('sound-toggle')).toBeOnTheScreen();
+    expect(screen.getByText('Sound')).toBeOnTheScreen();
+    expect(
+      screen.getByRole('button', { name: 'Sound on' }).props
+        .accessibilityState,
+    ).toMatchObject({ selected: true });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Sound off' }));
+    await act(async () => {});
+
+    expect(useSoundStore.getState().muted).toBe(true);
+    expect(await AsyncStorage.getItem(SOUND_MUTED_STORAGE_KEY)).toBe('1');
+    expect(
+      screen.getByRole('button', { name: 'Sound off' }).props
+        .accessibilityState,
+    ).toMatchObject({ selected: true });
+    useSoundStore.setState({ muted: false, hydrated: false });
   });
 });

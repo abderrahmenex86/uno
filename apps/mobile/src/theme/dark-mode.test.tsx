@@ -24,6 +24,7 @@ import { OFFICIAL_RULES } from '@/game/rules';
 import { shopItem } from '@/game/shop';
 import { HomeView, type HomeViewProps } from '@/screens/HomeScreen';
 import { LobbyView, type LobbyViewProps } from '@/screens/LobbyScreen';
+import { useSoundStore } from '@/store/sound';
 import { useThemeStore } from '@/store/theme';
 import { PaperBackground } from '@/theme/PaperBackground';
 
@@ -174,11 +175,13 @@ describe('dark mode rendering', () => {
     jest.clearAllMocks();
     mockScheme = 'light';
     useThemeStore.setState({ preference: 'system', hydrated: false });
+    useSoundStore.setState({ muted: false, hydrated: false });
   });
 
   afterEach(async () => {
     await act(async () => {
       useThemeStore.setState({ preference: 'system', hydrated: false });
+      useSoundStore.setState({ muted: false, hydrated: false });
     });
     mockScheme = 'light';
   });
@@ -313,6 +316,23 @@ describe('dark mode rendering', () => {
     expect(screen.getByText('System')).toBeOnTheScreen();
     expect(screen.getByText('Light')).toBeOnTheScreen();
     expect(screen.getByText('Dark')).toBeOnTheScreen();
+    expect(screen.getByTestId('sound-toggle')).toBeOnTheScreen();
+    expect(styleOf(screen.getByTestId('sound-toggle'))).toMatchObject({
+      backgroundColor: '#24211C',
+      borderColor: '#F2EBDD',
+    });
+    expect(styleOf(screen.getByText('Sound'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+    expect(
+      styleOf(screen.getByRole('button', { name: 'Sound on' })),
+    ).toMatchObject({ backgroundColor: '#F2EBDD' });
+    expect(styleOf(screen.getByText('On'))).toMatchObject({
+      color: '#171717',
+    });
+    expect(styleOf(screen.getByText('Off'))).toMatchObject({
+      color: '#F2EBDD',
+    });
     expect(screen.getByRole('button', { name: 'Training' })).toBeOnTheScreen();
     expect(
       styleOf(

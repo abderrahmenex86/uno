@@ -11,6 +11,7 @@ import type { RoomPhase, RoomView } from '@uno/protocol';
 
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
+import { SoundToggle } from '@/components/SoundToggle';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { rulesInPlay } from '@/game/rules';
 import { durations } from '@/theme/motion';
@@ -145,6 +146,7 @@ export function MenuSheet({
               <View style={styles.section}>
                 <Text style={styles.sectionTitle}>Appearance</Text>
                 <ThemeToggle />
+                <SoundToggle />
               </View>
 
               {!training && showRemoveRows && offlinePlayers.length > 0 ? (

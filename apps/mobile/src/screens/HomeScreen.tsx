@@ -21,6 +21,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
 import { ShopSheet } from '@/components/sheets/ShopSheet';
+import { SoundToggle } from '@/components/SoundToggle';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import type { SavedRoom } from '@/storage/profile';
 import { useProfile } from '@/store/profile';
@@ -249,6 +250,7 @@ export function HomeView({
               </PaperPanel>
 
               <ThemeToggle />
+              <SoundToggle />
 
               {recentRoom !== null ? (
                 <InkButton

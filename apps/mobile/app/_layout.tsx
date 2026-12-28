@@ -16,6 +16,7 @@ import { ToastHost } from '@/components/ToastHost';
 import { TurnNotificationBridge } from '@/components/TurnNotificationBridge';
 import { WalletReporter } from '@/components/WalletReporter';
 import { useRulesStore } from '@/store/rules';
+import { useSoundStore } from '@/store/sound';
 import { useThemeStore } from '@/store/theme';
 import { useWalletStore } from '@/store/wallet';
 import { useTheme } from '@/theme/useTheme';
@@ -35,18 +36,22 @@ export default function RootLayout() {
   const hydrateWallet = useWalletStore((state) => state.hydrate);
   const rulesHydrated = useRulesStore((state) => state.hydrated);
   const hydrateRules = useRulesStore((state) => state.hydrate);
+  const soundHydrated = useSoundStore((state) => state.hydrated);
+  const hydrateSound = useSoundStore((state) => state.hydrate);
   const { mode, colors } = useTheme();
   const ready =
     (loaded || fontError !== null) &&
     themeHydrated &&
     walletHydrated &&
-    rulesHydrated;
+    rulesHydrated &&
+    soundHydrated;
 
   useEffect(() => {
     void hydrateTheme();
     void hydrateWallet();
     void hydrateRules();
-  }, [hydrateTheme, hydrateWallet, hydrateRules]);
+    void hydrateSound();
+  }, [hydrateTheme, hydrateWallet, hydrateRules, hydrateSound]);
 
   useEffect(() => {
     if (fontError !== null) {

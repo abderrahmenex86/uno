@@ -47,6 +47,7 @@ import {
   type ChallengeReveal,
   type SessionStore,
 } from '@/store/session';
+import { useSoundStore } from '@/store/sound';
 import { useThemeStore } from '@/store/theme';
 import { useWalletStore } from '@/store/wallet';
 
@@ -336,6 +337,7 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     mockScheme = 'light';
     useThemeStore.setState({ preference: 'system', hydrated: false });
     useWalletStore.setState({ points: 0 });
+    useSoundStore.setState({ muted: false, hydrated: false });
   });
 
   afterEach(async () => {
@@ -344,6 +346,9 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     });
     await act(async () => {
       useWalletStore.setState({ points: 0 });
+    });
+    await act(async () => {
+      useSoundStore.setState({ muted: false, hydrated: false });
     });
     await AsyncStorage.clear();
     mockScheme = 'light';
@@ -864,6 +869,23 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     expect(
       screen.getByRole('button', { name: 'Dark' }).props.accessibilityState,
     ).toMatchObject({ selected: true });
+    expect(screen.getByTestId('sound-toggle')).toBeOnTheScreen();
+    expect(styleOf(screen.getByTestId('sound-toggle'))).toMatchObject({
+      backgroundColor: '#24211C',
+      borderColor: '#F2EBDD',
+    });
+    expect(styleOf(screen.getByText('Sound'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+    expect(
+      styleOf(screen.getByRole('button', { name: 'Sound on' })),
+    ).toMatchObject({ backgroundColor: '#F2EBDD' });
+    expect(styleOf(screen.getByText('On'))).toMatchObject({
+      color: '#171717',
+    });
+    expect(styleOf(screen.getByText('Off'))).toMatchObject({
+      color: '#F2EBDD',
+    });
 
     await fireEvent.press(screen.getByRole('button', { name: 'Light' }));
     await act(async () => {});

@@ -1,4 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
+import * as ExpoAudio from 'expo-audio';
+import type { AudioPlayer } from 'expo-audio';
 import * as Haptics from 'expo-haptics';
 import type { ReactNode } from 'react';
 import { AccessibilityInfo, BackHandler } from 'react-native';
@@ -25,6 +27,7 @@ import type { RoomSocketLike, RoomSocketOptions } from '@/net/RoomSocket';
 import { GameScreen } from '@/screens/GameScreen';
 import { OFFICIAL_RULES } from '@/game/rules';
 import { createSessionStore, type SessionStore } from '@/store/session';
+import { useSoundStore } from '@/store/sound';
 import { useWalletStore } from '@/store/wallet';
 
 jest.mock('expo-clipboard', () => ({
@@ -38,6 +41,14 @@ jest.mock('expo-haptics', () => ({
   ImpactFeedbackStyle: { Light: 'Light' },
   NotificationFeedbackType: { Success: 'Success', Warning: 'Warning' },
 }));
+
+jest.mock('@/assets/sounds/select.wav', () => 'select');
+jest.mock('@/assets/sounds/play.wav', () => 'play');
+jest.mock('@/assets/sounds/draw.wav', () => 'draw');
+jest.mock('@/assets/sounds/turn.wav', () => 'turn');
+jest.mock('@/assets/sounds/uno.wav', () => 'uno');
+jest.mock('@/assets/sounds/win.wav', () => 'win');
+jest.mock('@/assets/sounds/warning.wav', () => 'warning');
 
 const INITIAL_METRICS = {
   frame: { x: 0, y: 0, width: 360, height: 800 },
@@ -173,6 +184,63 @@ function drawOnlyView(): RoomView {
   });
 }
 
+function matchOverView(matchWinnerId: 'p1' | 'p2' = 'p1'): RoomView {
+  const p1Wins = matchWinnerId === 'p1';
+  return makeView({
+    phase: 'matchOver',
+    gameOverride: {
+      phase: 'matchOver',
+      roundResult: {
+        round: 1,
+        winnerId: matchWinnerId,
+        roundPoints: 55,
+        scores: p1Wins ? { p1: 55, p2: 0 } : { p1: 0, p2: 55 },
+        hands: {
+          p1: p1Wins ? [] : [red5, wild],
+          p2: p1Wins ? [red5, wild] : [],
+        },
+        matchWinnerId,
+      },
+    },
+  });
+}
+
+function makeSoundPlayerStub(cue: string) {
+  return {
+    seekTo: jest.fn(async (_seconds: number) => {}),
+    play: jest.fn(() => {
+      playedSoundCues.push(cue);
+    }),
+    pause: jest.fn(),
+    remove: jest.fn(),
+  };
+}
+
+type SoundPlayerStub = ReturnType<typeof makeSoundPlayerStub>;
+const soundPlayers = new Map<string, SoundPlayerStub>();
+const playedSoundCues: string[] = [];
+
+function getSoundPlayer(cue: string): SoundPlayerStub {
+  const existing = soundPlayers.get(cue);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const created = makeSoundPlayerStub(cue);
+  soundPlayers.set(cue, created);
+  return created;
+}
+
+function clearSoundCalls(): void {
+  playedSoundCues.length = 0;
+  for (const player of soundPlayers.values()) {
+    player.seekTo.mockClear();
+    player.play.mockClear();
+    player.pause.mockClear();
+    player.remove.mockClear();
+  }
+  jest.mocked(ExpoAudio.createAudioPlayer).mockClear();
+}
+
 class FakeSocket implements RoomSocketLike {
   readonly options: RoomSocketOptions;
   readonly sent: ClientMessage[] = [];
@@ -289,7 +357,20 @@ describe('GameScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.mocked(Clipboard.setStringAsync).mockResolvedValue(true);
+    jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(false);
     useWalletStore.setState({ points: 0 });
+    useSoundStore.setState({ muted: false, hydrated: false });
+    playedSoundCues.length = 0;
+    jest.mocked(ExpoAudio.createAudioPlayer).mockImplementation((source) => {
+      const cue = typeof source === 'string' ? source : String(source);
+      return getSoundPlayer(cue) as unknown as AudioPlayer;
+    });
+    for (const player of soundPlayers.values()) {
+      player.seekTo.mockClear();
+      player.play.mockClear();
+      player.pause.mockClear();
+      player.remove.mockClear();
+    }
   });
 
   afterEach(async () => {
@@ -297,6 +378,7 @@ describe('GameScreen', () => {
     jest.restoreAllMocks();
     await act(async () => {
       useWalletStore.setState({ points: 0 });
+      useSoundStore.setState({ muted: false, hydrated: false });
     });
   });
 
@@ -507,6 +589,243 @@ describe('GameScreen', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('plays select on first card tap and play only when the server event arrives', async () => {
+    const { socket, seq } = await renderGame(makeView());
+    clearSoundCalls();
+
+    const redCard = screen.getByTestId('hand-card-red5');
+    await fireEvent.press(redCard);
+    expect(playedSoundCues).toEqual(['select']);
+
+    clearSoundCalls();
+    await fireEvent.press(redCard);
+    expect(socket.sent).toEqual([
+      { t: 'action', action: { type: 'playCard', cardId: 'red5' } },
+    ]);
+    expect(playedSoundCues).toEqual([]);
+
+    await deliverState(
+      { socket, seq },
+      makeView({ gameOverride: { currentPlayerId: 'p2' } }),
+      [{ type: 'cardPlayed', playerId: 'p1', card: red5 }],
+    );
+    expect(playedSoundCues).toEqual(['play']);
+  });
+
+  it('plays play, draw, and uno once per event frame and skips cues while disconnected', async () => {
+    const { socket, seq } = await renderGame(makeView());
+    clearSoundCalls();
+
+    await deliverState(
+      { socket, seq },
+      makeView({ gameOverride: { currentPlayerId: 'p2' } }),
+      [
+        { type: 'cardPlayed', playerId: 'p2', card: red5 },
+        { type: 'cardPlayed', playerId: 'p1', card: red5 },
+        {
+          type: 'cardStacked',
+          playerId: 'p2',
+          card: blueSkip,
+          count: 2,
+          topKind: 'draw2',
+        },
+        { type: 'cardsDrawn', playerId: 'p2', count: 2 },
+        { type: 'penaltyAccepted', playerId: 'p2', count: 2 },
+        { type: 'unoCalled', playerId: 'p2' },
+        { type: 'unoCaught', targetId: 'p2', catcherId: 'p1', count: 2 },
+      ],
+    );
+    expect(playedSoundCues).toEqual(['play', 'draw', 'uno']);
+
+    await act(async () => {
+      socket.emitStatus('reconnecting');
+    });
+    clearSoundCalls();
+    await deliverState(
+      { socket, seq },
+      makeView({ gameOverride: { currentPlayerId: 'p2' } }),
+      [{ type: 'cardPlayed', playerId: 'p2', card: red5 }],
+    );
+    expect(playedSoundCues).toEqual([]);
+  });
+
+  it('plays turn after initial mount when a new local decision arrives, not on mount or repeated frames', async () => {
+    const { socket, seq } = await renderGame(makeView());
+    expect(playedSoundCues).toEqual([]);
+
+    await deliverState({ socket, seq }, makeView());
+    expect(playedSoundCues).toEqual([]);
+
+    await deliverState(
+      { socket, seq },
+      makeView({ gameOverride: { currentPlayerId: 'p2' } }),
+    );
+    expect(playedSoundCues).toEqual([]);
+
+    await deliverState({ socket, seq }, makeView());
+    expect(playedSoundCues).toEqual(['turn']);
+
+    await deliverState({ socket, seq }, makeView());
+    expect(playedSoundCues).toEqual(['turn']);
+
+    await deliverState(
+      { socket, seq },
+      makeView({
+        gameOverride: {
+          you: makeYou({
+            drawnCardId: 'red5',
+            canPass: true,
+            playableCardIds: ['wild'],
+          }),
+        },
+      }),
+    );
+    expect(playedSoundCues).toEqual(['turn', 'turn']);
+  });
+
+  it('does not play turn while disconnected', async () => {
+    const { socket, seq } = await renderGame(makeView());
+    await act(async () => {
+      socket.emitStatus('reconnecting');
+    });
+    await deliverState(
+      { socket, seq },
+      makeView({ gameOverride: { currentPlayerId: 'p2' } }),
+    );
+    await deliverState({ socket, seq }, makeView());
+    expect(playedSoundCues).toEqual([]);
+  });
+
+  it('plays win once when the local player wins the match, including under reduced motion', async () => {
+    jest
+      .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+      .mockResolvedValue(true);
+    const { socket, seq } = await renderGame(makeView());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    clearSoundCalls();
+    jest.mocked(Haptics.notificationAsync).mockClear();
+
+    await deliverState({ socket, seq }, matchOverView('p1'));
+    expect(playedSoundCues).toEqual(['win']);
+    expect(jest.mocked(Haptics.notificationAsync)).not.toHaveBeenCalled();
+
+    await deliverState({ socket, seq }, matchOverView('p1'));
+    expect(playedSoundCues).toEqual(['win']);
+  });
+
+  it('does not play win when another player wins the match', async () => {
+    const first = await renderGame(matchOverView('p1'));
+    expect(playedSoundCues).toEqual(['win']);
+    clearSoundCalls();
+    await first.unmount();
+    await renderGame(matchOverView('p2'));
+    expect(playedSoundCues).not.toContain('win');
+  });
+
+  it('plays warning alongside the warning haptic for a failed challenge', async () => {
+    const { socket, seq } = await renderGame(makeView());
+    clearSoundCalls();
+    jest.mocked(Haptics.notificationAsync).mockClear();
+
+    await deliverState({ socket, seq }, makeView(), [
+      {
+        type: 'challengeResolved',
+        challengerId: 'p1',
+        sourceId: 'p2',
+        guilty: false,
+        drawn: 4,
+        revealedHand: [red2, wild],
+      },
+    ]);
+    expect(playedSoundCues).toEqual(['warning']);
+    expect(jest.mocked(Haptics.notificationAsync)).toHaveBeenCalledWith(
+      Haptics.NotificationFeedbackType.Warning,
+    );
+  });
+
+  it('plays warning under reduced motion while skipping the warning haptic', async () => {
+    jest
+      .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+      .mockResolvedValue(true);
+    const { socket, seq } = await renderGame(makeView());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    clearSoundCalls();
+    jest.mocked(Haptics.notificationAsync).mockClear();
+
+    await deliverState({ socket, seq }, makeView(), [
+      {
+        type: 'challengeResolved',
+        challengerId: 'p1',
+        sourceId: 'p2',
+        guilty: false,
+        drawn: 4,
+        revealedHand: [red2, wild],
+      },
+    ]);
+    expect(playedSoundCues).toEqual(['warning']);
+    expect(jest.mocked(Haptics.notificationAsync)).not.toHaveBeenCalled();
+  });
+
+  it('suppresses cues immediately when muted and resumes after unmuting', async () => {
+    const { socket, seq } = await renderGame(makeView());
+    clearSoundCalls();
+    useSoundStore.setState({ muted: true });
+    jest.mocked(ExpoAudio.createAudioPlayer).mockClear();
+
+    await fireEvent.press(screen.getByTestId('hand-card-red5'));
+    await deliverState(
+      { socket, seq },
+      makeView({ gameOverride: { currentPlayerId: 'p2' } }),
+      [
+        { type: 'cardPlayed', playerId: 'p2', card: red5 },
+        { type: 'cardsDrawn', playerId: 'p2', count: 2 },
+      ],
+    );
+    expect(playedSoundCues).toEqual([]);
+    expect(ExpoAudio.createAudioPlayer).not.toHaveBeenCalled();
+    for (const player of soundPlayers.values()) {
+      expect(player.seekTo).not.toHaveBeenCalled();
+      expect(player.play).not.toHaveBeenCalled();
+    }
+
+    clearSoundCalls();
+    useSoundStore.setState({ muted: false });
+    await fireEvent.press(screen.getByTestId('hand-card-wild'));
+    expect(playedSoundCues).toEqual(['select']);
+
+    clearSoundCalls();
+    useSoundStore.setState({ muted: true });
+    await deliverState({ socket, seq }, matchOverView('p1'));
+    expect(playedSoundCues).toEqual([]);
+    for (const player of soundPlayers.values()) {
+      expect(player.play).not.toHaveBeenCalled();
+    }
+  });
+
+  it('plays select and event cues in training through the same GameScreen path', async () => {
+    const trainingView = makeView({
+      players: [
+        makePlayer('p1', 'A', { isHost: true, cardCount: 3 }),
+        makePlayer('p2', 'Bot', { cardCount: 4 }),
+      ],
+    });
+    const { socket, seq } = await renderGame(trainingView, { training: true });
+    clearSoundCalls();
+
+    await fireEvent.press(screen.getByTestId('hand-card-red5'));
+    expect(playedSoundCues).toEqual(['select']);
+
+    clearSoundCalls();
+    await deliverState({ socket, seq }, trainingView, [
+      { type: 'cardPlayed', playerId: 'p1', card: red5 },
+    ]);
+    expect(playedSoundCues).toEqual(['play']);
   });
 
   it('renders the game table without direction arrows or a seat highlight banner', async () => {
