@@ -527,6 +527,25 @@ export function GameScreen({
 
   const connected = status === 'open' && synced;
   const active = view !== null && view.phase !== 'lobby';
+  const gameForCue = view?.game ?? null;
+  const needsDraw =
+    connected &&
+    gameForCue !== null &&
+    gameForCue.phase === 'playing' &&
+    gameForCue.you.canDraw &&
+    gameForCue.you.playableCardIds.length === 0;
+
+  useEffect(() => {
+    if (!needsDraw || reducedMotion) {
+      return undefined;
+    }
+    const interval = setInterval(() => {
+      void haptic('nudge', reducedMotion);
+    }, 2000);
+    return () => {
+      clearInterval(interval);
+    };
+  }, [needsDraw, reducedMotion]);
 
   useEffect(() => {
     if (!active) {
@@ -1150,6 +1169,7 @@ export function GameScreen({
               activeColor={game?.activeColor ?? null}
               canDraw={(game?.you.canDraw ?? false) && connected}
               disabled={!connected}
+              needsDraw={needsDraw}
               onDiscardRect={handleDiscardRect}
               onDrawPileRect={handleDrawPileRect}
               onDraw={handleDraw}

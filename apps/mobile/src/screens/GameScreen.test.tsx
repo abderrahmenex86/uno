@@ -1,4 +1,5 @@
 import * as Clipboard from 'expo-clipboard';
+import * as Haptics from 'expo-haptics';
 import type { ReactNode } from 'react';
 import { AccessibilityInfo, BackHandler } from 'react-native';
 import {
@@ -28,6 +29,14 @@ import { useWalletStore } from '@/store/wallet';
 
 jest.mock('expo-clipboard', () => ({
   setStringAsync: jest.fn().mockResolvedValue(true),
+}));
+
+jest.mock('expo-haptics', () => ({
+  impactAsync: jest.fn().mockResolvedValue(undefined),
+  notificationAsync: jest.fn().mockResolvedValue(undefined),
+  selectionAsync: jest.fn().mockResolvedValue(undefined),
+  ImpactFeedbackStyle: { Light: 'Light' },
+  NotificationFeedbackType: { Success: 'Success', Warning: 'Warning' },
 }));
 
 const INITIAL_METRICS = {
@@ -156,6 +165,14 @@ function makeView({
   };
 }
 
+function drawOnlyView(): RoomView {
+  return makeView({
+    gameOverride: {
+      you: makeYou({ hand: [blueSkip], playableCardIds: [], canDraw: true }),
+    },
+  });
+}
+
 class FakeSocket implements RoomSocketLike {
   readonly options: RoomSocketOptions;
   readonly sent: ClientMessage[] = [];
@@ -281,6 +298,215 @@ describe('GameScreen', () => {
     await act(async () => {
       useWalletStore.setState({ points: 0 });
     });
+  });
+
+  it('nudges haptics every 2 seconds while a draw is required and clears on unmount', async () => {
+    jest.useFakeTimers();
+    const selectionAsync = jest.mocked(Haptics.selectionAsync);
+    try {
+      const { unmount } = await renderGame(drawOnlyView());
+
+      await act(async () => {
+        jest.advanceTimersByTime(1_999);
+      });
+      expect(selectionAsync).not.toHaveBeenCalled();
+
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(selectionAsync).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+      });
+      expect(selectionAsync).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+      });
+      expect(selectionAsync).toHaveBeenCalledTimes(3);
+
+      await unmount();
+      await act(async () => {
+        jest.advanceTimersByTime(4_000);
+      });
+      expect(selectionAsync).toHaveBeenCalledTimes(3);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('starts and stops the draw nudge as playable cards and phase change', async () => {
+    jest.useFakeTimers();
+    const selectionAsync = jest.mocked(Haptics.selectionAsync);
+    try {
+      const { socket, seq, unmount } = await renderGame(drawOnlyView());
+
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+      });
+      expect(selectionAsync).toHaveBeenCalledTimes(1);
+
+      await deliverState(
+        { socket, seq },
+        makeView({
+          gameOverride: {
+            you: makeYou({
+              hand: [red5],
+              playableCardIds: ['red5'],
+              canDraw: true,
+            }),
+          },
+        }),
+      );
+      await act(async () => {
+        jest.advanceTimersByTime(4_000);
+      });
+      expect(selectionAsync).toHaveBeenCalledTimes(1);
+
+      await deliverState({ socket, seq }, drawOnlyView());
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+      });
+      expect(selectionAsync).toHaveBeenCalledTimes(2);
+
+      await deliverState(
+        { socket, seq },
+        makeView({
+          gameOverride: {
+            you: makeYou({
+              hand: [blueSkip],
+              playableCardIds: [],
+              canDraw: false,
+            }),
+          },
+        }),
+      );
+      await act(async () => {
+        jest.advanceTimersByTime(4_000);
+      });
+      expect(selectionAsync).toHaveBeenCalledTimes(2);
+
+      await deliverState({ socket, seq }, drawOnlyView());
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+      });
+      expect(selectionAsync).toHaveBeenCalledTimes(3);
+
+      await deliverState(
+        { socket, seq },
+        makeView({
+          phase: 'roundOver',
+          gameOverride: {
+            phase: 'roundOver',
+            you: makeYou({
+              hand: [blueSkip],
+              playableCardIds: [],
+              canDraw: true,
+            }),
+          },
+        }),
+      );
+      await act(async () => {
+        jest.advanceTimersByTime(4_000);
+      });
+      expect(selectionAsync).toHaveBeenCalledTimes(3);
+
+      await unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not nudge when playable cards exist or canDraw is false', async () => {
+    jest.useFakeTimers();
+    const selectionAsync = jest.mocked(Haptics.selectionAsync);
+    try {
+      const playable = await renderGame(makeView());
+      await act(async () => {
+        jest.advanceTimersByTime(6_000);
+      });
+      expect(selectionAsync).not.toHaveBeenCalled();
+      await playable.unmount();
+
+      const cannotDraw = await renderGame(
+        makeView({
+          gameOverride: {
+            you: makeYou({ playableCardIds: [], canDraw: false }),
+          },
+        }),
+      );
+      await act(async () => {
+        jest.advanceTimersByTime(6_000);
+      });
+      expect(selectionAsync).not.toHaveBeenCalled();
+      await cannotDraw.unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not nudge while disconnected and resumes after reconnecting', async () => {
+    jest.useFakeTimers();
+    const selectionAsync = jest.mocked(Haptics.selectionAsync);
+    try {
+      const { socket, seq, unmount } = await renderGame(drawOnlyView());
+
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+      });
+      expect(selectionAsync).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        socket.emitStatus('reconnecting');
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(4_000);
+      });
+      expect(selectionAsync).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        socket.emitStatus('open');
+        socket.emitMessage({
+          t: 'joined',
+          token: 'tok-1',
+          seq: seq(),
+          view: drawOnlyView(),
+        });
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+      });
+      expect(selectionAsync).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        socket.emitStatus('reconnecting');
+      });
+      await unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not nudge when reduce motion is enabled', async () => {
+    jest.useFakeTimers();
+    const selectionAsync = jest.mocked(Haptics.selectionAsync);
+    jest
+      .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+      .mockResolvedValue(true);
+    try {
+      const { unmount } = await renderGame(drawOnlyView());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(6_000);
+      });
+      expect(selectionAsync).not.toHaveBeenCalled();
+      await unmount();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('renders the game table without direction arrows or a seat highlight banner', async () => {

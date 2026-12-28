@@ -1,6 +1,12 @@
 import * as Haptics from 'expo-haptics';
 
-export type HapticCue = 'select' | 'play' | 'draw' | 'win' | 'warning';
+export type HapticCue =
+  | 'select'
+  | 'play'
+  | 'draw'
+  | 'win'
+  | 'warning'
+  | 'nudge';
 
 /**
  * Fire a best-effort haptic cue. Disabled entirely under reduced motion and
@@ -20,6 +26,10 @@ export async function haptic(
     }
     if (cue === 'warning') {
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      return;
+    }
+    if (cue === 'nudge') {
+      await Haptics.selectionAsync();
       return;
     }
     await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);

@@ -1,6 +1,17 @@
 import { type ComponentProps } from 'react';
-import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import {
+  AccessibilityInfo,
+  StyleSheet,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react-native';
 import type { Card, Color } from '@uno/protocol';
 
 import { TableCenter } from '@/components/TableCenter';
@@ -131,6 +142,59 @@ describe('TableCenter', () => {
       'draw-pile-back-2',
     ]) {
       expect(styleOf(id)).toMatchObject({ width: 60, height: 84 });
+    }
+  });
+
+  it('renders the draw pile stack wrapper and still draws with needsDraw true', async () => {
+    const { onDraw, element } = renderTable({ needsDraw: true });
+    const view = await render(element);
+
+    const stack = screen.getByTestId('draw-pile-stack');
+    expect(stack).toBeOnTheScreen();
+    expect(within(stack).getByTestId('draw-pile-back-0')).toBeOnTheScreen();
+    expect(within(stack).getByTestId('draw-pile-back-1')).toBeOnTheScreen();
+    expect(within(stack).getByTestId('draw-pile-back-2')).toBeOnTheScreen();
+    expect(screen.getByText('Draw')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Draw a card' }));
+    expect(onDraw).toHaveBeenCalledTimes(1);
+    await view.unmount();
+  });
+
+  it('renders the draw pile stack wrapper with needsDraw false and keeps draw active', async () => {
+    const { onDraw, element } = renderTable({ needsDraw: false });
+    await render(element);
+
+    const stack = screen.getByTestId('draw-pile-stack');
+    expect(stack).toBeOnTheScreen();
+    expect(screen.getAllByTestId(/^draw-pile-back-/)).toHaveLength(3);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Draw a card' }));
+    expect(onDraw).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the draw pile static and pressable under reduced motion', async () => {
+    const spy = jest
+      .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+      .mockResolvedValue(true);
+    try {
+      const { onDraw, element } = renderTable({ needsDraw: true });
+      const view = await render(element);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const stack = screen.getByTestId('draw-pile-stack');
+      expect(stack).toBeOnTheScreen();
+      expect(styleOf('draw-pile-stack').transform).toEqual([{ scale: 1 }]);
+
+      await fireEvent.press(
+        screen.getByRole('button', { name: 'Draw a card' }),
+      );
+      expect(onDraw).toHaveBeenCalledTimes(1);
+      await view.unmount();
+    } finally {
+      spy.mockRestore();
     }
   });
 

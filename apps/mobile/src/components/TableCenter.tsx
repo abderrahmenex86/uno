@@ -11,6 +11,8 @@ import Animated, {
   cancelAnimation,
   useAnimatedStyle,
   useSharedValue,
+  withRepeat,
+  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 import type { Card, Color } from '@uno/protocol';
@@ -37,6 +39,7 @@ export interface TableCenterProps {
   activeColor: Color | null;
   canDraw: boolean;
   disabled?: boolean;
+  needsDraw?: boolean;
   onDiscardRect?(rect: Rect | null): void;
   onDrawPileRect?(rect: Rect | null): void;
   onDraw(): void;
@@ -75,6 +78,7 @@ export function TableCenter({
   activeColor,
   canDraw,
   disabled = false,
+  needsDraw = false,
   onDiscardRect,
   onDrawPileRect,
   onDraw,
@@ -121,6 +125,30 @@ export function TableCenter({
     ],
   }));
 
+  const attentionScale = useSharedValue(1);
+  useEffect(() => {
+    if (needsDraw && !reducedMotion) {
+      attentionScale.value = withRepeat(
+        withSequence(
+          withTiming(1.06, { duration: 450 }),
+          withTiming(1, { duration: 450 }),
+        ),
+        -1,
+        false,
+      );
+      return () => {
+        cancelAnimation(attentionScale);
+        attentionScale.value = 1;
+      };
+    }
+    cancelAnimation(attentionScale);
+    attentionScale.value = 1;
+    return undefined;
+  }, [attentionScale, needsDraw, reducedMotion]);
+  const attentionStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: attentionScale.value }],
+  }));
+
   const drawPress = useSharedValue(0);
   const drawPressStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: drawPress.value }],
@@ -161,36 +189,38 @@ export function TableCenter({
           ]}
         >
           <Animated.View style={[styles.drawContent, drawPressStyle]}>
-            <View
-              ref={drawPileRef}
-              collapsable={false}
-              onLayout={() =>
-                measureInWindow(
-                  drawPileRef.current,
-                  onDrawPileRectRef.current,
-                )
-              }
-              style={styles.drawStack}
-            >
-              <CardBack
-                size="draw"
-                accessible={false}
-                testID="draw-pile-back-2"
-                style={[styles.backLayer, styles.backLayerFar]}
-              />
-              <CardBack
-                size="draw"
-                accessible={false}
-                testID="draw-pile-back-1"
-                style={[styles.backLayer, styles.backLayerNear]}
-              />
-              <CardBack
-                size="draw"
-                accessible={false}
-                testID="draw-pile-back-0"
-                style={styles.backLayerFront}
-              />
-            </View>
+            <Animated.View testID="draw-pile-stack" style={attentionStyle}>
+              <View
+                ref={drawPileRef}
+                collapsable={false}
+                onLayout={() =>
+                  measureInWindow(
+                    drawPileRef.current,
+                    onDrawPileRectRef.current,
+                  )
+                }
+                style={styles.drawStack}
+              >
+                <CardBack
+                  size="draw"
+                  accessible={false}
+                  testID="draw-pile-back-2"
+                  style={[styles.backLayer, styles.backLayerFar]}
+                />
+                <CardBack
+                  size="draw"
+                  accessible={false}
+                  testID="draw-pile-back-1"
+                  style={[styles.backLayer, styles.backLayerNear]}
+                />
+                <CardBack
+                  size="draw"
+                  accessible={false}
+                  testID="draw-pile-back-0"
+                  style={styles.backLayerFront}
+                />
+              </View>
+            </Animated.View>
             {drawEnabled ? <Text style={styles.drawLabel}>Draw</Text> : null}
           </Animated.View>
         </Pressable>
