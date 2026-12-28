@@ -112,7 +112,7 @@ describe('derivePrompt', () => {
     expect(derivePrompt(view)).toBe("Aya's turn");
   });
 
-  it('shows offline auto-play countdown for the offline opponent actor', () => {
+  it('shows the offline waiting countdown for the offline opponent actor', () => {
     const view = room({
       players: [
         seat('p1', 'You', { isHost: true }),
@@ -123,11 +123,11 @@ describe('derivePrompt', () => {
     });
 
     expect(derivePrompt(view)).toBe(
-      'Aya is offline — playing for them in 12s',
+      'Aya is offline — waiting for them (stops in 12s)',
     );
   });
 
-  it('formats a zero auto-play delay as in 0s', () => {
+  it('formats a zero offline wait as stops in 0s', () => {
     const view = room({
       players: [
         seat('p1', 'You', { isHost: true }),
@@ -138,11 +138,11 @@ describe('derivePrompt', () => {
     });
 
     expect(derivePrompt(view)).toBe(
-      'Aya is offline — playing for them in 0s',
+      'Aya is offline — waiting for them (stops in 0s)',
     );
   });
 
-  it('rounds the auto-play countdown up to whole seconds', () => {
+  it('rounds the offline waiting countdown up to whole seconds', () => {
     const view = room({
       players: [
         seat('p1', 'You', { isHost: true }),
@@ -153,11 +153,11 @@ describe('derivePrompt', () => {
     });
 
     expect(derivePrompt(view)).toBe(
-      'Aya is offline — playing for them in 13s',
+      'Aya is offline — waiting for them (stops in 13s)',
     );
   });
 
-  it('falls through to the turn prompt when the opponent is offline without an auto-play delay', () => {
+  it('shows the offline waiting prompt without a countdown when no wait is set', () => {
     const view = room({
       players: [
         seat('p1', 'You', { isHost: true }),
@@ -167,7 +167,7 @@ describe('derivePrompt', () => {
       offlineWaitInMs: null,
     });
 
-    expect(derivePrompt(view)).toBe("Aya's turn");
+    expect(derivePrompt(view)).toBe('Aya is offline — waiting for them');
   });
 
   it('never shows the offline override for your own seat', () => {
@@ -342,7 +342,7 @@ describe('derivePrompt', () => {
     });
 
     expect(derivePrompt(view)).toBe(
-      'Aya is offline — playing for them in 12s',
+      'Aya is offline — waiting for them (stops in 12s)',
     );
   });
 
@@ -366,7 +366,7 @@ describe('derivePrompt', () => {
     });
 
     expect(derivePrompt(view)).toBe(
-      'Aya is offline — playing for them in 9s',
+      'Aya is offline — waiting for them (stops in 9s)',
     );
   });
 

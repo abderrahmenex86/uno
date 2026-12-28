@@ -24,6 +24,7 @@ import type { RoomSocketLike, RoomSocketOptions } from '@/net/RoomSocket';
 import { GameScreen } from '@/screens/GameScreen';
 import { OFFICIAL_RULES } from '@/game/rules';
 import { createSessionStore, type SessionStore } from '@/store/session';
+import { useWalletStore } from '@/store/wallet';
 
 jest.mock('expo-clipboard', () => ({
   setStringAsync: jest.fn().mockResolvedValue(true),
@@ -271,11 +272,13 @@ describe('GameScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.mocked(Clipboard.setStringAsync).mockResolvedValue(true);
+    useWalletStore.setState({ points: 0 });
   });
 
   afterEach(() => {
     jest.useRealTimers();
     jest.restoreAllMocks();
+    useWalletStore.setState({ points: 0 });
   });
 
   it('renders the game table without direction arrows or a seat highlight banner', async () => {
@@ -283,6 +286,78 @@ describe('GameScreen', () => {
 
     expect(screen.queryByTestId('direction-indicator')).toBeNull();
     expect(screen.queryByTestId('seat-highlight')).toBeNull();
+  });
+
+  it('shows the self status row with hand count and local wallet points', async () => {
+    useWalletStore.setState({ points: 250 });
+    await renderGame(makeView());
+
+    const selfStatus = screen.getByTestId('self-status');
+    expect(selfStatus).toBeOnTheScreen();
+    expect(within(selfStatus).getByText('You')).toBeOnTheScreen();
+    expect(screen.getByTestId('self-card-count')).toHaveTextContent('3');
+    expect(screen.getByTestId('self-wallet-points')).toHaveTextContent(
+      '250 pts',
+    );
+  });
+
+  it('updates the self summary when the hand count and wallet points change', async () => {
+    useWalletStore.setState({ points: 250 });
+    const { socket } = await renderGame(makeView());
+
+    await deliverState(
+      { socket, seq: () => 2 },
+      makeView({
+        gameOverride: {
+          you: makeYou({
+            hand: [red5],
+            playableCardIds: ['red5'],
+          }),
+        },
+      }),
+    );
+
+    expect(screen.getByTestId('self-card-count')).toHaveTextContent('1');
+    await act(async () => {
+      useWalletStore.setState({ points: 320 });
+    });
+    expect(screen.getByTestId('self-wallet-points')).toHaveTextContent(
+      '320 pts',
+    );
+  });
+
+  it('shows opponent wallet points from the room view on their seat', async () => {
+    const view = makeView({
+      players: [
+        makePlayer('p1', 'A', { isHost: true, cardCount: 3 }),
+        makePlayer('p2', 'Aya', { cardCount: 4, walletPoints: 180 }),
+      ],
+    });
+    await renderGame(view);
+
+    expect(screen.getByTestId('seat-points-p2')).toHaveTextContent('180 pts');
+    expect(
+      screen.getByLabelText('Aya, 4 cards, 180 points, online'),
+    ).toBeOnTheScreen();
+  });
+
+  it('shows the local wallet balance in training and 0 pts on the bot seat', async () => {
+    useWalletStore.setState({ points: 250 });
+    const view = makeView({
+      players: [
+        makePlayer('p1', 'A', { isHost: true, cardCount: 3 }),
+        makePlayer('p2', 'Bot', { cardCount: 4, walletPoints: 0 }),
+      ],
+    });
+    await renderGame(view, { training: true });
+
+    expect(screen.getByTestId('self-wallet-points')).toHaveTextContent(
+      '250 pts',
+    );
+    expect(screen.getByTestId('seat-points-p2')).toHaveTextContent('0 pts');
+    expect(
+      screen.getByLabelText('Bot, 4 cards, 0 points, online'),
+    ).toBeOnTheScreen();
   });
 
   it('renders the prompt and hand labels, and double-tap plays a red 5 exactly once', async () => {
@@ -459,7 +534,7 @@ describe('GameScreen', () => {
     ]);
   });
 
-  it('shows the offline prompt and seat auto-play countdown', async () => {
+  it('shows the offline waiting prompt and seat stop countdown', async () => {
     const view = makeView({
       players: [
         makePlayer('p1', 'A', { isHost: true, cardCount: 3 }),
@@ -471,12 +546,29 @@ describe('GameScreen', () => {
     await renderGame(view);
 
     expect(promptLabel()).toBe(
-      'Aya is offline — playing for them in 12s',
+      'Aya is offline — waiting for them (stops in 12s)',
     );
-    expect(screen.getByText('auto-play in 12s')).toBeOnTheScreen();
+    expect(screen.getByTestId('offline-stop-countdown')).toBeOnTheScreen();
+    expect(screen.getByText('stops in 12s')).toBeOnTheScreen();
   });
 
-  it('ticks the offline auto-play prompt and seat countdown down to zero and clears it', async () => {
+  it('shows the offline waiting prompt without countdown when no wait is set', async () => {
+    const view = makeView({
+      players: [
+        makePlayer('p1', 'A', { isHost: true, cardCount: 3 }),
+        makePlayer('p2', 'Aya', { cardCount: 4, online: false }),
+      ],
+      gameOverride: { currentPlayerId: 'p2' },
+      offlineWaitInMs: null,
+    });
+    await renderGame(view);
+
+    expect(promptLabel()).toBe('Aya is offline — waiting for them');
+    expect(screen.queryByTestId('offline-stop-countdown')).toBeNull();
+    expect(screen.queryByText(/stops in/)).toBeNull();
+  });
+
+  it('ticks the offline waiting prompt and seat countdown down to zero and clears it', async () => {
     jest.useFakeTimers();
     jest.setSystemTime(50_000);
     try {
@@ -492,23 +584,25 @@ describe('GameScreen', () => {
       const { socket } = await renderGame(view);
 
       expect(promptLabel()).toBe(
-        'Aya is offline — playing for them in 12s',
+        'Aya is offline — waiting for them (stops in 12s)',
       );
-      expect(screen.getByText('auto-play in 12s')).toBeOnTheScreen();
+      expect(screen.getByText('stops in 12s')).toBeOnTheScreen();
 
       await act(async () => {
         jest.advanceTimersByTime(1_000);
       });
       expect(promptLabel()).toBe(
-        'Aya is offline — playing for them in 11s',
+        'Aya is offline — waiting for them (stops in 11s)',
       );
-      expect(screen.getByText('auto-play in 11s')).toBeOnTheScreen();
+      expect(screen.getByText('stops in 11s')).toBeOnTheScreen();
 
       await act(async () => {
         jest.advanceTimersByTime(11_000);
       });
-      expect(promptLabel()).toBe('Aya is offline — playing for them in 0s');
-      expect(screen.getByText('auto-play in 0s')).toBeOnTheScreen();
+      expect(promptLabel()).toBe(
+        'Aya is offline — waiting for them (stops in 0s)',
+      );
+      expect(screen.getByText('stops in 0s')).toBeOnTheScreen();
 
       await deliverState(
         { socket, seq: () => 2 },
@@ -518,14 +612,15 @@ describe('GameScreen', () => {
           offlineWaitInMs: null,
         }),
       );
-      expect(screen.queryByText(/auto-play in/)).toBeNull();
-      expect(promptLabel()).toBe("Aya's turn");
+      expect(screen.queryByText(/stops in/)).toBeNull();
+      expect(screen.queryByTestId('offline-stop-countdown')).toBeNull();
+      expect(promptLabel()).toBe('Aya is offline — waiting for them');
     } finally {
       jest.useRealTimers();
     }
   });
 
-  it('keeps ticking the auto-play text when reduce motion is enabled', async () => {
+  it('keeps ticking the offline waiting text when reduce motion is enabled', async () => {
     jest.useFakeTimers();
     jest.setSystemTime(50_000);
     jest
@@ -549,9 +644,9 @@ describe('GameScreen', () => {
         jest.advanceTimersByTime(1_000);
       });
       expect(promptLabel()).toBe(
-        'Aya is offline — playing for them in 11s',
+        'Aya is offline — waiting for them (stops in 11s)',
       );
-      expect(screen.getByText('auto-play in 11s')).toBeOnTheScreen();
+      expect(screen.getByText('stops in 11s')).toBeOnTheScreen();
     } finally {
       jest.useRealTimers();
     }
@@ -690,7 +785,7 @@ describe('GameScreen', () => {
     expect(screen.queryByText('Next round')).toBeNull();
   });
 
-  it('shows the match result sheet with rematch and host back to lobby', async () => {
+  it('shows the match result sheet with rematch and back to lobby', async () => {
     const view = makeView({
       phase: 'matchOver',
       gameOverride: {
@@ -721,6 +816,156 @@ describe('GameScreen', () => {
       screen.getByRole('button', { name: 'Back to lobby' }),
     );
     expect(socket.sent).toEqual([{ t: 'rematch' }, { t: 'backToLobby' }]);
+  });
+
+  it('shows Back to lobby to non-host players at matchOver from the result sheet and menu', async () => {
+    const view = makeView({
+      phase: 'matchOver',
+      players: [
+        makePlayer('p1', 'A', { isHost: true, cardCount: 0 }),
+        makePlayer('p2', 'Aya', { cardCount: 2 }),
+      ],
+      you: { id: 'p2', name: 'Aya', isHost: false },
+      gameOverride: {
+        phase: 'matchOver',
+        roundResult: {
+          round: 1,
+          winnerId: 'p1',
+          roundPoints: 55,
+          scores: { p1: 55, p2: 0 },
+          hands: { p1: [], p2: [red5, wild] },
+          matchWinnerId: 'p1',
+        },
+      },
+    });
+    const { socket } = await renderGame(view);
+
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Back to lobby' }),
+    );
+    expect(socket.sent).toEqual([{ t: 'backToLobby' }]);
+
+    await fireEvent.press(screen.getByTestId('result-menu-button'));
+    expect(screen.queryByRole('button', { name: 'Close room' })).toBeNull();
+    const lobbyButtons = screen.getAllByRole('button', {
+      name: 'Back to lobby',
+    });
+    expect(lobbyButtons.length).toBeGreaterThanOrEqual(2);
+    await fireEvent.press(lobbyButtons[lobbyButtons.length - 1]!);
+    expect(socket.sent).toEqual([
+      { t: 'backToLobby' },
+      { t: 'backToLobby' },
+    ]);
+  });
+
+  it('shows Forfeit while playing online and confirms with the named 2P opponent message', async () => {
+    const view = makeView({
+      players: [
+        makePlayer('p1', 'A', { isHost: true, cardCount: 3 }),
+        makePlayer('p2', 'Aya', { cardCount: 4 }),
+      ],
+    });
+    const { socket } = await renderGame(view);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Menu' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Forfeit' }));
+
+    expect(screen.queryByText('Rules in play')).toBeNull();
+    expect(screen.getByText('Forfeit match?')).toBeOnTheScreen();
+    expect(
+      screen.getByText(
+        'You concede the match. Aya gets your hand points + 100.',
+      ),
+    ).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Forfeit' }));
+    expect(socket.sent).toEqual([{ t: 'forfeit' }]);
+    expect(screen.queryByText('Forfeit match?')).toBeNull();
+  });
+
+  it('cancels the forfeit confirmation without sending anything', async () => {
+    const { socket } = await renderGame(makeView());
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Menu' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Forfeit' }));
+    expect(screen.getByText('Forfeit match?')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText('Forfeit match?')).toBeNull();
+    expect(socket.sent).toEqual([]);
+  });
+
+  it('uses the leave-room forfeit message with three or more players', async () => {
+    const view = makeView({
+      players: [
+        makePlayer('p1', 'A', { isHost: true, cardCount: 3 }),
+        makePlayer('p2', 'Aya', { cardCount: 4 }),
+        makePlayer('p3', 'Yacine', { cardCount: 2 }),
+      ],
+    });
+    const { socket } = await renderGame(view);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Menu' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Forfeit' }));
+
+    expect(screen.getByText('Forfeit match?')).toBeOnTheScreen();
+    expect(
+      screen.getByText(
+        'You concede and leave the room. Every other player gets your hand points + 100.',
+      ),
+    ).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Forfeit' }));
+    expect(socket.sent).toEqual([{ t: 'forfeit' }]);
+  });
+
+  it('hides Forfeit at matchOver and roundOver', async () => {
+    const matchOverView = makeView({
+      phase: 'matchOver',
+      gameOverride: {
+        phase: 'matchOver',
+        roundResult: {
+          round: 1,
+          winnerId: 'p1',
+          roundPoints: 55,
+          scores: { p1: 55, p2: 0 },
+          hands: { p1: [], p2: [red5, wild] },
+          matchWinnerId: 'p1',
+        },
+      },
+    });
+    const first = await renderGame(matchOverView);
+    await fireEvent.press(screen.getByTestId('result-menu-button'));
+    expect(screen.queryByRole('button', { name: 'Forfeit' })).toBeNull();
+    await first.unmount();
+
+    const roundOverView = makeView({
+      phase: 'roundOver',
+      gameOverride: {
+        phase: 'roundOver',
+        roundResult: {
+          round: 1,
+          winnerId: 'p1',
+          roundPoints: 55,
+          scores: { p1: 55, p2: 0 },
+          hands: { p1: [], p2: [red5, wild] },
+        },
+      },
+    });
+    await renderGame(roundOverView);
+    await fireEvent.press(screen.getByRole('button', { name: 'Menu' }));
+    expect(screen.queryByRole('button', { name: 'Forfeit' })).toBeNull();
+  });
+
+  it('hides Forfeit in training while playing', async () => {
+    await renderGame(makeView(), { training: true });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Menu' }));
+    expect(screen.queryByRole('button', { name: 'Forfeit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back to lobby' })).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Leave training' }),
+    ).toBeOnTheScreen();
   });
 
   it('confirms leaving mid-round from the menu', async () => {

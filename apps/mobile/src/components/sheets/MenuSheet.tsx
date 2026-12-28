@@ -30,6 +30,7 @@ export interface MenuSheetProps {
   onCopyCode(): void;
   onRemovePlayer(playerId: string): void;
   onBackToLobby(): void;
+  onForfeit(): void;
   onLeave(): void;
   onCloseRoom(): void;
   onDismiss(): void;
@@ -49,6 +50,7 @@ export function MenuSheet({
   onCopyCode,
   onRemovePlayer,
   onBackToLobby,
+  onForfeit,
   onLeave,
   onCloseRoom,
   onDismiss,
@@ -67,7 +69,8 @@ export function MenuSheet({
   const offlinePlayers = view.players.filter(
     (player) => !player.online && player.id !== view.you.id,
   );
-  const showBackToLobby = view.you.isHost && view.phase === 'matchOver';
+  const showBackToLobby = view.phase === 'matchOver';
+  const showForfeit = !training && view.phase === 'playing';
 
   return (
     <Modal
@@ -166,6 +169,14 @@ export function MenuSheet({
                   <InkButton
                     label="Back to lobby"
                     onPress={onBackToLobby}
+                    variant="secondary"
+                    disabled={disabled}
+                  />
+                ) : null}
+                {showForfeit ? (
+                  <InkButton
+                    label="Forfeit"
+                    onPress={onForfeit}
                     variant="secondary"
                     disabled={disabled}
                   />

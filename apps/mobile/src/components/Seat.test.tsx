@@ -13,6 +13,7 @@ const aya: RoomPlayerInfo = {
   online: true,
   cardCount: 4,
   score: 0,
+  walletPoints: 120,
 };
 
 function styleOf(testID: string): ViewStyle {
@@ -43,12 +44,14 @@ function renderSeat(
 }
 
 describe('Seat', () => {
-  it('exposes the pinned accessible seat label with name, count and presence', async () => {
+  it('exposes the pinned accessible seat label with name, count, points and presence', async () => {
     const { element } = renderSeat();
     await render(element);
 
-    expect(screen.getByLabelText('Aya, 4 cards, online')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Aya, 4 cards, online')).toBe(
+    expect(
+      screen.getByLabelText('Aya, 4 cards, 120 points, online'),
+    ).toBeOnTheScreen();
+    expect(screen.getByLabelText('Aya, 4 cards, 120 points, online')).toBe(
       screen.getByTestId('seat-info-p2'),
     );
   });
@@ -61,7 +64,9 @@ describe('Seat', () => {
     await render(element);
 
     expect(
-      screen.getByLabelText('Aya, 4 cards, online, host, their turn'),
+      screen.getByLabelText(
+        'Aya, 4 cards, 120 points, online, host, their turn',
+      ),
     ).toBeOnTheScreen();
   });
 
@@ -71,21 +76,46 @@ describe('Seat', () => {
     });
     await render(element);
 
-    expect(screen.getByLabelText('Aya, 4 cards, offline')).toBeOnTheScreen();
+    expect(
+      screen.getByLabelText('Aya, 4 cards, 120 points, offline'),
+    ).toBeOnTheScreen();
     expect(styleOf('seat-p2').opacity).toBeLessThan(1);
     expect(screen.getByText('offline')).toBeOnTheScreen();
     expect(styleOf('avatar-presence').backgroundColor).toBe(palette.cream);
   });
 
-  it('renders the name, card count, mini card icon and presence dot', async () => {
+  it('renders the name, card count, wallet points, mini card icon and presence dot', async () => {
     const { element } = renderSeat();
     await render(element);
 
     expect(screen.getByText('Aya')).toBeOnTheScreen();
     expect(screen.getByText('4')).toBeOnTheScreen();
+    expect(screen.getByTestId('seat-points-p2')).toBeOnTheScreen();
+    expect(
+      within(screen.getByTestId('seat-points-p2')).getByText('120 pts'),
+    ).toBeOnTheScreen();
     expect(screen.getByTestId('avatar-presence')).toBeOnTheScreen();
     expect(styleOf('avatar-presence').backgroundColor).toBe(palette.ink);
     expect(styleOf('seat-p2').opacity).toBeUndefined();
+  });
+
+  it('defaults the wallet points pill and label to 0 when the field is missing', async () => {
+    const { element } = renderSeat({
+      player: {
+        id: 'p2',
+        name: 'Aya',
+        isHost: false,
+        online: true,
+        cardCount: 4,
+        score: 0,
+      },
+    });
+    await render(element);
+
+    expect(
+      within(screen.getByTestId('seat-points-p2')).getByText('0 pts'),
+    ).toBeOnTheScreen();
+    expect(screen.getByLabelText('Aya, 4 cards, 0 points, online')).toBeOnTheScreen();
   });
 
   it('shows the host star only for the host', async () => {
@@ -106,7 +136,7 @@ describe('Seat', () => {
     expect(screen.queryByTestId('seat-highlight')).toBeNull();
   });
 
-  it('shows the auto-play countdown only for an offline current player with a delay', async () => {
+  it('shows the offline stop countdown only for an offline current player with a delay', async () => {
     const { element } = renderSeat({
       player: { ...aya, online: false },
       isCurrent: true,
@@ -114,21 +144,20 @@ describe('Seat', () => {
     });
     await render(element);
 
+    expect(screen.getByTestId('offline-stop-countdown')).toBeOnTheScreen();
     expect(
-      within(screen.getByTestId('seat-info-p2')).getByText(
-        'auto-play in 12s',
-      ),
+      within(screen.getByTestId('seat-info-p2')).getByText('stops in 12s'),
     ).toBeOnTheScreen();
   });
 
-  it('rounds the auto-play countdown up and clamps at zero', async () => {
+  it('rounds the offline stop countdown up and clamps at zero', async () => {
     const roundedView = renderSeat({
       player: { ...aya, online: false },
       isCurrent: true,
       offlineWaitInMs: 1_001,
     });
     const rounded = await render(roundedView.element);
-    expect(screen.getByText('auto-play in 2s')).toBeOnTheScreen();
+    expect(screen.getByText('stops in 2s')).toBeOnTheScreen();
     await rounded.unmount();
 
     const zeroView = renderSeat({
@@ -137,7 +166,7 @@ describe('Seat', () => {
       offlineWaitInMs: 0,
     });
     await render(zeroView.element);
-    expect(screen.getByText('auto-play in 0s')).toBeOnTheScreen();
+    expect(screen.getByText('stops in 0s')).toBeOnTheScreen();
   });
 
   it('hides the countdown when online, not current, or without a delay', async () => {
@@ -149,7 +178,8 @@ describe('Seat', () => {
     for (const overrides of cases) {
       const { element } = renderSeat(overrides);
       const view = await render(element);
-      expect(screen.queryByText(/auto-play in/)).toBeNull();
+      expect(screen.queryByText(/stops in/)).toBeNull();
+      expect(screen.queryByTestId('offline-stop-countdown')).toBeNull();
       await view.unmount();
     }
   });
@@ -183,7 +213,9 @@ describe('Seat', () => {
     await render(element);
 
     const info = screen.getByTestId('seat-info-p2');
-    expect(info).toBe(screen.getByLabelText('Aya, 1 cards, online'));
+    expect(info).toBe(
+      screen.getByLabelText('Aya, 1 cards, 120 points, online'),
+    );
     expect(
       within(info).queryByRole('button', { name: 'Catch UNO, Aya' }),
     ).toBeNull();

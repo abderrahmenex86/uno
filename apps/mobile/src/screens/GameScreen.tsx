@@ -77,6 +77,7 @@ import {
 import { haptic } from '@/game/haptics';
 import { summarizeResult } from '@/game/results';
 import { useSession, type SessionStore } from '@/store/session';
+import { useWalletStore } from '@/store/wallet';
 import { durations } from '@/theme/motion';
 import { PaperBackground } from '@/theme/PaperBackground';
 import {
@@ -451,6 +452,7 @@ export function GameScreen({
   const events = useStore(store, (state) => state.events);
   const reveal = useStore(store, (state) => state.reveal);
   const terminal = useStore(store, (state) => state.terminal);
+  const walletPoints = useWalletStore((state) => state.points);
   const reducedMotion = useReducedMotion();
   const styles = useThemedStyles(createStyles);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -459,11 +461,12 @@ export function GameScreen({
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
+  const [confirmForfeit, setConfirmForfeit] = useState(false);
   const [pendingRemove, setPendingRemove] = useState<RoomPlayerInfo | null>(
     null,
   );
   const [now, setNow] = useState(() => Date.now());
-  const [autoPlayDeadline, setAutoPlayDeadline] = useState<number | null>(null);
+  const [offlineDeadline, setOfflineDeadline] = useState<number | null>(null);
   const [flight, setFlight] = useState<CardFlightInfo | null>(null);
   const [playFlight, setPlayFlight] = useState<PlayFlightInfo | null>(null);
   const [seatRects, setSeatRects] = useState<Record<string, SeatRect>>({});
@@ -547,15 +550,15 @@ export function GameScreen({
       view.phase !== 'playing' ||
       view.offlineWaitInMs === null
     ) {
-      setAutoPlayDeadline(null);
+      setOfflineDeadline(null);
       return;
     }
-    setAutoPlayDeadline(Date.now() + view.offlineWaitInMs);
+    setOfflineDeadline(Date.now() + view.offlineWaitInMs);
   }, [eventKey, view]);
 
   const shouldTick =
     (!connected && statusSince !== null && terminal === null) ||
-    autoPlayDeadline !== null;
+    offlineDeadline !== null;
 
   useEffect(() => {
     if (!shouldTick) {
@@ -866,6 +869,7 @@ export function GameScreen({
       setMenuOpen(false);
       setConfirmLeave(false);
       setConfirmClose(false);
+      setConfirmForfeit(false);
       setPendingRemove(null);
     }
   }, [active, terminal]);
@@ -877,12 +881,12 @@ export function GameScreen({
   const game = view.game;
   const elapsed =
     statusSince === null ? 0 : Math.max(0, now - statusSince);
-  const remainingAutoPlayMs =
-    autoPlayDeadline === null
+  const remainingOfflineMs =
+    offlineDeadline === null
       ? null
-      : Math.max(0, autoPlayDeadline - now);
+      : Math.max(0, offlineDeadline - now);
   const promptText = connected
-    ? derivePrompt({ ...view, offlineWaitInMs: remainingAutoPlayMs })
+    ? derivePrompt({ ...view, offlineWaitInMs: remainingOfflineMs })
     : reconnectPrompt(elapsed);
   const penaltyBanner = derivePenaltyBanner(view);
   const seatSlots = deriveSeatSlots(view);
@@ -1009,6 +1013,16 @@ export function GameScreen({
     setPendingRemove(player);
   };
 
+  const handleMenuForfeit = () => {
+    setMenuOpen(false);
+    setConfirmForfeit(true);
+  };
+
+  const handleConfirmForfeit = () => {
+    setConfirmForfeit(false);
+    store.getState().forfeit();
+  };
+
   const handleConfirmLeave = () => {
     setConfirmLeave(false);
     store.getState().leaveRoom();
@@ -1033,6 +1047,13 @@ export function GameScreen({
     : view.phase === 'playing'
       ? 'Leaving mid-round returns your cards to the draw pile.'
       : 'You can rejoin with this code while your seat is still open.';
+
+  const opponentName =
+    view.players.find((player) => player.id !== view.you.id)?.name ?? 'Player';
+  const forfeitMessage =
+    view.players.length === 2
+      ? `You concede the match. ${opponentName} gets your hand points + 100.`
+      : 'You concede and leave the room. Every other player gets your hand points + 100.';
 
   return (
     <PaperBackground>
@@ -1095,7 +1116,7 @@ export function GameScreen({
                   isCurrent={game?.currentPlayerId === slot.player.id}
                   unoWindowOpen={game?.unoWindow?.playerId === slot.player.id}
                   canCatchUno={game?.you.canCatchUno ?? false}
-                  offlineWaitInMs={remainingAutoPlayMs}
+                  offlineWaitInMs={remainingOfflineMs}
                   disabled={!connected}
                   countPulseKey={
                     flight !== null && flight.playerId === slot.player.id
@@ -1128,6 +1149,28 @@ export function GameScreen({
           </View>
 
           <View style={styles.bottomArea}>
+            <View
+              accessible
+              accessibilityLabel={`You, ${hand.length} cards, ${walletPoints} points`}
+              testID="self-status"
+              style={styles.selfStatus}
+            >
+              <Text style={styles.selfName}>You</Text>
+              <View style={styles.selfPill}>
+                <CardBack size="mini" accessible={false} />
+                <Text testID="self-card-count" style={styles.selfCountText}>
+                  {hand.length}
+                </Text>
+              </View>
+              <View style={styles.selfPill}>
+                <Text
+                  testID="self-wallet-points"
+                  style={styles.selfPointsText}
+                >
+                  {walletPoints} pts
+                </Text>
+              </View>
+            </View>
             <PromptBar text={promptText} />
             {pendingPenalty !== null ? (
               <PenaltyTray
@@ -1197,7 +1240,6 @@ export function GameScreen({
         {view.phase === 'matchOver' && summary !== null ? (
           <MatchResultSheet
             summary={summary}
-            isHost={view.you.isHost}
             training={training}
             disabled={!connected}
             reconnectText={connected ? null : reconnectPrompt(elapsed)}
@@ -1217,6 +1259,7 @@ export function GameScreen({
             setMenuOpen(false);
             store.getState().backToLobby();
           }}
+          onForfeit={handleMenuForfeit}
           onLeave={() => {
             setMenuOpen(false);
             setConfirmLeave(true);
@@ -1238,6 +1281,16 @@ export function GameScreen({
           onConfirm={handleConfirmLeave}
           title={training ? 'Leave training?' : 'Leave the room?'}
           visible={confirmLeave}
+        />
+
+        <ConfirmDialog
+          confirmLabel="Forfeit"
+          destructive
+          message={forfeitMessage}
+          onCancel={() => setConfirmForfeit(false)}
+          onConfirm={handleConfirmForfeit}
+          title="Forfeit match?"
+          visible={confirmForfeit && !training && view.phase === 'playing'}
         />
 
         <ConfirmDialog
@@ -1364,6 +1417,37 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: 12,
       paddingBottom: 8,
       gap: 8,
+    },
+    selfStatus: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    selfName: {
+      fontFamily: fonts.bodyBold,
+      fontSize: fontSizes.body,
+      color: colors.ink,
+    },
+    selfPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 6,
+      paddingVertical: 1,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surface,
+    },
+    selfCountText: {
+      fontFamily: fonts.display,
+      fontSize: 15,
+      color: colors.ink,
+    },
+    selfPointsText: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.micro,
+      color: colors.ink,
     },
     unoRow: {
       flexDirection: 'row',

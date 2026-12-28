@@ -48,6 +48,7 @@ import {
   type SessionStore,
 } from '@/store/session';
 import { useThemeStore } from '@/store/theme';
+import { useWalletStore } from '@/store/wallet';
 
 let mockScheme: ColorSchemeName | null = 'light';
 
@@ -131,6 +132,7 @@ const aya: RoomPlayerInfo = {
   online: true,
   cardCount: 4,
   score: 0,
+  walletPoints: 120,
 };
 
 function makePlayer(
@@ -333,12 +335,14 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     jest.clearAllMocks();
     mockScheme = 'light';
     useThemeStore.setState({ preference: 'system', hydrated: false });
+    useWalletStore.setState({ points: 0 });
   });
 
   afterEach(async () => {
     await act(async () => {
       useThemeStore.setState({ preference: 'system', hydrated: false });
     });
+    useWalletStore.setState({ points: 0 });
     await AsyncStorage.clear();
     mockScheme = 'light';
     jest.useRealTimers();
@@ -453,6 +457,13 @@ describe('dark mode game table, sheets, and GameScreen', () => {
       color: '#F2EBDD',
     });
     expect(styleOf(screen.getByText('4'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+    expect(styleOf(screen.getByTestId('seat-points-p2'))).toMatchObject({
+      backgroundColor: '#24211C',
+      borderColor: '#F2EBDD',
+    });
+    expect(styleOf(screen.getByText('120 pts'))).toMatchObject({
       color: '#F2EBDD',
     });
     await first.unmount();
@@ -779,7 +790,6 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     await render(
       <MatchResultSheet
         summary={summary}
-        isHost={false}
         onMenu={noop}
         onRequestLeave={noop}
         onRematch={noop}
@@ -813,6 +823,7 @@ describe('dark mode game table, sheets, and GameScreen', () => {
         onCopyCode={noop}
         onRemovePlayer={noop}
         onBackToLobby={noop}
+        onForfeit={noop}
         onLeave={noop}
         onCloseRoom={noop}
         onDismiss={onDismiss}
@@ -838,6 +849,14 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     ).not.toBeNull();
     expect(screen.getByText('Rules in play')).toBeOnTheScreen();
     expect(screen.getByText('Appearance')).toBeOnTheScreen();
+    const forfeit = screen.getByRole('button', { name: 'Forfeit' });
+    expect(styleOf(forfeit)).toMatchObject({
+      backgroundColor: '#24211C',
+      borderColor: '#F2EBDD',
+    });
+    expect(styleOf(screen.getByText('Forfeit'))).toMatchObject({
+      color: '#F2EBDD',
+    });
     expect(screen.getByRole('button', { name: 'System' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Light' })).toBeOnTheScreen();
     expect(
@@ -866,6 +885,7 @@ describe('dark mode game table, sheets, and GameScreen', () => {
 
   it('themes GameScreen surfaces in dark and keeps gameplay interactions working', async () => {
     useThemeStore.setState({ preference: 'dark' });
+    useWalletStore.setState({ points: 250 });
     const { socket } = await renderGame(makeView());
 
     const paper = screen.getByTestId('paper-dots').parent;
@@ -874,6 +894,22 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     expect(styleOf(screen.getByText('Aya'))).toMatchObject({
       color: '#F2EBDD',
     });
+    expect(styleOf(screen.getByText('You'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+    expect(styleOf(screen.getByTestId('self-card-count'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+    const selfWallet = screen.getByTestId('self-wallet-points');
+    expect(styleOf(selfWallet)).toMatchObject({ color: '#F2EBDD' });
+    expect(
+      findAncestor(
+        selfWallet,
+        (node) =>
+          styleOf(node).backgroundColor === '#24211C' &&
+          styleOf(node).borderColor === '#F2EBDD',
+      ),
+    ).not.toBeNull();
     expect(styleOf(screen.getByTestId('active-color-chip'))).toMatchObject({
       backgroundColor: '#24211C',
       borderColor: '#F2EBDD',

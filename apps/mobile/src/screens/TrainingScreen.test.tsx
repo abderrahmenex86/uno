@@ -79,7 +79,7 @@ describe('TrainingScreen', () => {
 
     expect(screen.getByTestId('table-center')).toBeOnTheScreen();
     expect(
-      screen.getByLabelText(/Bot, 7 cards, online/),
+      screen.getByLabelText(/Bot, 7 cards, 0 points, online/),
     ).toBeOnTheScreen();
     expect(screen.getByTestId('hand')).toBeOnTheScreen();
     expect(screen.queryByText('Room code')).toBeNull();

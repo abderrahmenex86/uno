@@ -101,7 +101,8 @@ export function Seat({
     offlineWaitInMs === null
       ? 0
       : Math.max(0, Math.ceil(offlineWaitInMs / 1000));
-  const seatLabel = `${player.name}, ${player.cardCount} cards, ${
+  const walletPoints = player.walletPoints ?? 0;
+  const seatLabel = `${player.name}, ${player.cardCount} cards, ${walletPoints} points, ${
     player.online ? 'online' : 'offline'
   }${player.isHost ? ', host' : ''}${isCurrent ? ', their turn' : ''}`;
 
@@ -142,15 +143,19 @@ export function Seat({
             />
             <Text style={styles.countText}>{player.cardCount}</Text>
           </Animated.View>
+          <View
+            testID={`seat-points-${player.id}`}
+            style={styles.pointsPill}
+          >
+            <Text style={styles.pointsText}>{walletPoints} pts</Text>
+          </View>
           {!player.online ? (
             <Text style={styles.offlineText}>offline</Text>
           ) : null}
         </View>
         {showCountdown ? (
-          <View testID="auto-play-countdown" style={styles.countdown}>
-            <Text style={styles.countdownText}>
-              auto-play in {seconds}s
-            </Text>
+          <View testID="offline-stop-countdown" style={styles.countdown}>
+            <Text style={styles.countdownText}>stops in {seconds}s</Text>
           </View>
         ) : null}
       </View>
@@ -257,6 +262,8 @@ function createStyles(colors: ThemeColors) {
     statusRow: {
       flexDirection: 'row',
       alignItems: 'center',
+      justifyContent: 'center',
+      flexWrap: 'wrap',
       gap: 6,
     },
     countPill: {
@@ -273,6 +280,19 @@ function createStyles(colors: ThemeColors) {
     countText: {
       fontFamily: fonts.display,
       fontSize: 15,
+      color: colors.ink,
+    },
+    pointsPill: {
+      paddingHorizontal: 6,
+      paddingVertical: 1,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surface,
+    },
+    pointsText: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.micro,
       color: colors.ink,
     },
     offlineText: {

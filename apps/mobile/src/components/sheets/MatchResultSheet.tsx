@@ -17,7 +17,6 @@ import { useThemedStyles } from '@/theme/useTheme';
 
 export interface MatchResultSheetProps {
   summary: ResultSummary;
-  isHost: boolean;
   disabled?: boolean;
   reconnectText?: string | null;
   training?: boolean;
@@ -29,7 +28,6 @@ export interface MatchResultSheetProps {
 
 export function MatchResultSheet({
   summary,
-  isHost,
   disabled = false,
   reconnectText = null,
   training = false,
@@ -121,7 +119,7 @@ export function MatchResultSheet({
                   onPress={onRematch}
                   disabled={disabled}
                 />
-                {isHost && !training ? (
+                {!training ? (
                   <InkButton
                     label="Back to lobby"
                     onPress={onBackToLobby}

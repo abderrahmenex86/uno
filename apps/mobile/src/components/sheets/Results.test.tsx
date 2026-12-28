@@ -205,7 +205,6 @@ describe('MatchResultSheet', () => {
     await render(
       <MatchResultSheet
         summary={summary}
-        isHost
         onMenu={() => {}}
         onRequestLeave={() => {}}
         onRematch={() => {}}
@@ -225,14 +224,12 @@ describe('MatchResultSheet', () => {
     expect(screen.queryByText('First to 500')).toBeNull();
   });
 
-  it('calls onRematch and hides host-only Back to lobby for non-hosts', async () => {
+  it('calls onRematch and shows Back to lobby for every online player', async () => {
     const onRematch = jest.fn();
     const onBackToLobby = jest.fn();
-    const summary = makeSummary();
-    const host = await render(
+    await render(
       <MatchResultSheet
-        summary={summary}
-        isHost
+        summary={makeSummary()}
         onMenu={() => {}}
         onRequestLeave={() => {}}
         onRematch={onRematch}
@@ -244,26 +241,28 @@ describe('MatchResultSheet', () => {
     expect(onRematch).toHaveBeenCalledTimes(1);
     await fireEvent.press(screen.getByRole('button', { name: 'Back to lobby' }));
     expect(onBackToLobby).toHaveBeenCalledTimes(1);
-    await host.unmount();
+  });
 
+  it('disables Rematch and Back to lobby while disconnected', async () => {
     await render(
       <MatchResultSheet
-        summary={summary}
-        isHost={false}
+        summary={makeSummary()}
+        disabled
         onMenu={() => {}}
         onRequestLeave={() => {}}
         onRematch={() => {}}
         onBackToLobby={() => {}}
       />,
     );
-    expect(screen.queryByRole('button', { name: 'Back to lobby' })).toBeNull();
+
+    expect(screen.getByRole('button', { name: 'Rematch' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Back to lobby' })).toBeDisabled();
   });
 
   it('shows the training note and hides Back to lobby on the result sheet', async () => {
     await render(
       <MatchResultSheet
         summary={makeSummary()}
-        isHost
         training
         onMenu={() => {}}
         onRequestLeave={() => {}}
@@ -286,7 +285,6 @@ describe('MatchResultSheet', () => {
     await render(
       <MatchResultSheet
         summary={makeSummary()}
-        isHost
         reconnectText="Still reconnecting… retrying"
         onMenu={onMenu}
         onRequestLeave={onRequestLeave}
@@ -313,6 +311,7 @@ describe('MenuSheet', () => {
         onCopyCode={() => {}}
         onRemovePlayer={() => {}}
         onBackToLobby={() => {}}
+        onForfeit={() => {}}
         onLeave={() => {}}
         onCloseRoom={() => {}}
         onDismiss={() => {}}
@@ -345,6 +344,7 @@ describe('MenuSheet', () => {
         onCopyCode={onCopyCode}
         onRemovePlayer={() => {}}
         onBackToLobby={() => {}}
+        onForfeit={() => {}}
         onLeave={() => {}}
         onCloseRoom={() => {}}
         onDismiss={() => {}}
@@ -371,7 +371,8 @@ describe('MenuSheet', () => {
     expect(onCopyCode).toHaveBeenCalledTimes(1);
   });
 
-  it('shows no host extras to non-hosts, only Leave room and rules', async () => {
+  it('shows Back to lobby to non-hosts at matchOver without host extras', async () => {
+    const onBackToLobby = jest.fn();
     const view = makeView({
       phase: 'matchOver',
       you: { id: 'p2', name: 'Yacine', isHost: false },
@@ -386,7 +387,8 @@ describe('MenuSheet', () => {
         view={view}
         onCopyCode={() => {}}
         onRemovePlayer={() => {}}
-        onBackToLobby={() => {}}
+        onBackToLobby={onBackToLobby}
+        onForfeit={() => {}}
         onLeave={() => {}}
         onCloseRoom={() => {}}
         onDismiss={() => {}}
@@ -396,13 +398,16 @@ describe('MenuSheet', () => {
     expect(screen.getByRole('button', { name: 'Leave room' })).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Remove Aya' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Close room' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Back to lobby' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Forfeit' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Back to lobby' }));
+    expect(onBackToLobby).toHaveBeenCalledTimes(1);
   });
 
   it('shows host extras at matchOver and fires every callback', async () => {
     const onCopyCode = jest.fn();
     const onRemovePlayer = jest.fn();
     const onBackToLobby = jest.fn();
+    const onForfeit = jest.fn();
     const onLeave = jest.fn();
     const onCloseRoom = jest.fn();
     const onDismiss = jest.fn();
@@ -421,6 +426,7 @@ describe('MenuSheet', () => {
         onCopyCode={onCopyCode}
         onRemovePlayer={onRemovePlayer}
         onBackToLobby={onBackToLobby}
+        onForfeit={onForfeit}
         onLeave={onLeave}
         onCloseRoom={onCloseRoom}
         onDismiss={onDismiss}
@@ -433,6 +439,8 @@ describe('MenuSheet', () => {
     expect(onRemovePlayer).toHaveBeenCalledWith('p2');
     expect(screen.queryByRole('button', { name: 'Remove Aya' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Remove Sam' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Forfeit' })).toBeNull();
+    expect(onForfeit).not.toHaveBeenCalled();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Back to lobby' }));
     expect(onBackToLobby).toHaveBeenCalledTimes(1);
@@ -447,6 +455,72 @@ describe('MenuSheet', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
+  it('shows Forfeit while playing online, calls onForfeit, and hides back to lobby', async () => {
+    const onForfeit = jest.fn();
+    await render(
+      <MenuSheet
+        visible
+        view={makeView({ phase: 'playing' })}
+        onCopyCode={() => {}}
+        onRemovePlayer={() => {}}
+        onBackToLobby={() => {}}
+        onForfeit={onForfeit}
+        onLeave={() => {}}
+        onCloseRoom={() => {}}
+        onDismiss={() => {}}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Back to lobby' })).toBeNull();
+    const forfeit = screen.getByRole('button', { name: 'Forfeit' });
+    expect(forfeit).toBeOnTheScreen();
+    await fireEvent.press(forfeit);
+    expect(onForfeit).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables Forfeit while disconnected', async () => {
+    const onForfeit = jest.fn();
+    await render(
+      <MenuSheet
+        visible
+        view={makeView({ phase: 'playing' })}
+        disabled
+        onCopyCode={() => {}}
+        onRemovePlayer={() => {}}
+        onBackToLobby={() => {}}
+        onForfeit={onForfeit}
+        onLeave={() => {}}
+        onCloseRoom={() => {}}
+        onDismiss={() => {}}
+      />,
+    );
+
+    const forfeit = screen.getByRole('button', { name: 'Forfeit' });
+    expect(forfeit).toBeDisabled();
+    await fireEvent.press(forfeit);
+    expect(onForfeit).not.toHaveBeenCalled();
+  });
+
+  it('hides Forfeit at roundOver and matchOver', async () => {
+    for (const phase of ['roundOver', 'matchOver'] as const) {
+      const view = await render(
+        <MenuSheet
+          visible
+          view={makeView({ phase })}
+          onCopyCode={() => {}}
+          onRemovePlayer={() => {}}
+          onBackToLobby={() => {}}
+          onForfeit={() => {}}
+          onLeave={() => {}}
+          onCloseRoom={() => {}}
+          onDismiss={() => {}}
+        />,
+      );
+      expect(screen.queryByRole('button', { name: 'Forfeit' })).toBeNull();
+      await view.unmount();
+    }
+  });
+
   it('shows Back to lobby only at matchOver for the host', async () => {
     const roundOver = await render(
       <MenuSheet
@@ -455,6 +529,7 @@ describe('MenuSheet', () => {
         onCopyCode={() => {}}
         onRemovePlayer={() => {}}
         onBackToLobby={() => {}}
+        onForfeit={() => {}}
         onLeave={() => {}}
         onCloseRoom={() => {}}
         onDismiss={() => {}}
@@ -473,6 +548,7 @@ describe('MenuSheet', () => {
         onCopyCode={() => {}}
         onRemovePlayer={() => {}}
         onBackToLobby={() => {}}
+        onForfeit={() => {}}
         onLeave={() => {}}
         onCloseRoom={() => {}}
         onDismiss={() => {}}
@@ -498,6 +574,7 @@ describe('MenuSheet', () => {
         onCopyCode={() => {}}
         onRemovePlayer={() => {}}
         onBackToLobby={() => {}}
+        onForfeit={() => {}}
         onLeave={onLeave}
         onCloseRoom={() => {}}
         onDismiss={() => {}}
@@ -511,6 +588,7 @@ describe('MenuSheet', () => {
     expect(screen.queryByRole('button', { name: 'Remove Yacine' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Close room' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Back to lobby' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Forfeit' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Leave room' })).toBeNull();
     expect(screen.getByText('Rules in play')).toBeOnTheScreen();
     expect(screen.getByText('Appearance')).toBeOnTheScreen();
@@ -520,7 +598,27 @@ describe('MenuSheet', () => {
     expect(onLeave).toHaveBeenCalledTimes(1);
   });
 
-  it('hides Back to lobby during play and Remove rows for online players', async () => {
+  it('hides Forfeit in training while playing', async () => {
+    await render(
+      <MenuSheet
+        visible
+        view={makeView({ phase: 'playing' })}
+        training
+        onCopyCode={() => {}}
+        onRemovePlayer={() => {}}
+        onBackToLobby={() => {}}
+        onForfeit={() => {}}
+        onLeave={() => {}}
+        onCloseRoom={() => {}}
+        onDismiss={() => {}}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Forfeit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back to lobby' })).toBeNull();
+  });
+
+  it('shows Forfeit but hides Back to lobby during play and Remove rows for online players', async () => {
     const view = makeView({ phase: 'playing' });
     await render(
       <MenuSheet
@@ -529,6 +627,7 @@ describe('MenuSheet', () => {
         onCopyCode={() => {}}
         onRemovePlayer={() => {}}
         onBackToLobby={() => {}}
+        onForfeit={() => {}}
         onLeave={() => {}}
         onCloseRoom={() => {}}
         onDismiss={() => {}}
@@ -536,6 +635,7 @@ describe('MenuSheet', () => {
     );
 
     expect(screen.queryByRole('button', { name: 'Back to lobby' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Forfeit' })).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Remove Yacine' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Close room' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Leave room' })).toBeOnTheScreen();
