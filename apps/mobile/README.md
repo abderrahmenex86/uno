@@ -15,9 +15,10 @@ on-device against one bot (see Training (offline) below).
 The app supports **Light**, **Dark**, and **System** appearance, with System as
 the default (it follows the phone's color scheme unless overridden). A shared
 System / Light / Dark toggle appears on Home below the Join panel and in the
-room Menu under "Rules in play", so appearance can change mid-room. The choice
-is saved on device in AsyncStorage under `uno.theme.preference`; unreadable or
-invalid values fall back to System.
+room Menu under "Appearance", so appearance can change mid-room. The Menu's
+Appearance section also holds the `Sound` toggle (see Sound & mute). The theme
+choice is saved on device in AsyncStorage under `uno.theme.preference`;
+unreadable or invalid values fall back to System.
 
 Light is the original Paper & Ink look. Dark is inverted Ink & Paper: warm
 charcoal paper (`#161513`), dark panels (`#24211C`), warm cream ink (`#F2EBDD`),
@@ -30,7 +31,7 @@ seat tints stay identical in both themes.
 Matches are always a single round: the game ends as soon as one player empties
 their hand, and the result sheet shows the winner (`X wins!`), round scores
 (the winner earns the sum of opponents' remaining cards), `Rematch`, and
-host-only `Back to lobby`. 7s and 0s are ordinary number cards.
+`Back to lobby` for every online player. 7s and 0s are ordinary number cards.
 
 The lobby Rules panel has **8 switches** and shows an "Official rules" badge
 when the settings match the defaults; the host can change them or use
@@ -45,19 +46,81 @@ when the settings match the defaults; the host can change them or use
 - Wild Draw Four challenge (on by default)
 - Call UNO (on by default)
 
+**Last-used rules:** each explicit host rule change in the lobby (including
+`Reset to official`) is saved on-device in AsyncStorage under `uno.rules.last`
+(invalid or missing values fall back to no saved rules). When the host creates
+a new online room, the saved rules are auto-applied once after joining if they
+differ from the room's initial defaults. Joining another host's room, rematch,
+host transfer, and Training never overwrite or apply the saved rules; the
+server keeps a room's rules across `Rematch` and `Back to lobby` as before.
+Training always uses `OFFICIAL_RULES`.
+
+## Online rooms: offline wait and forfeit
+
+Online auto-play is gone: nobody plays cards for an absent player. When the
+current actor's seat is offline, the table waits at that turn. The prompt
+shows `<name> is offline — waiting for them (stops in Ns)` and the seat shows
+`stops in Ns` (up to 60 seconds, `OFFLINE_ABORT_MS` on the server). A reconnect
+resumes the same match and clears the wait; if the 60 s wait expires, the match
+aborts back to the lobby with every seat still present, no result sheet, no
+round points, and no wallet changes. Backgrounding the app counts as offline
+once the server detects it (socket close, or the 45 s heartbeat-stale check),
+and the wait keeps running even if every seat is offline. Hosts can still
+remove offline players from the Menu, and host transfer after 30 s offline
+(`HOST_TRANSFER_MS`) is unchanged.
+
+Only an explicit forfeit concedes points. While online and `playing` (not in
+Training, and not on the result screen), Menu shows a `Forfeit` action
+(disabled while disconnected). It opens the destructive confirm dialog
+`Forfeit match?` with confirm label `Forfeit`:
+
+- **2 players:** message `You concede the match. <name> gets your hand points +
+  100.` The match ends immediately with the other player as winner; both
+  players stay seated and see the result sheet (`X wins!`). The winner gets the
+  forfeiter's current hand card points + 100 in their wallet (credited through
+  the match-scoped round result, once across reconnects); the forfeiter's
+  wallet is untouched.
+- **3–4 players:** message `You concede and leave the room. Every other player
+  gets your hand points + 100.` The forfeiter is removed from the room (their
+  cards return to the draw pile, pending items involving them are dropped, and
+  host transfers to the next online seat if needed) and their device returns
+  Home with the notice `You forfeited the match` (`forfeited` close reason).
+  The match continues for everyone else, and every remaining player receives
+  the forfeiter's current hand card points + 100 in their wallet (stored as
+  room awards and applied once per device, even across a later reconnect). The
+  forfeiter's wallet is untouched.
+
+An offline timeout is **not** a forfeit and awards no points. Forfeit is not
+available in Training.
+
 ## Points, shop & items
 
 The wallet is **device-local** (AsyncStorage key `uno.wallet`): there are no
 accounts and no server-side balance, and balances, inventory and penalties are
-not verified by the server (friends-only trust model). Clearing app data
+not verified by the server (friends-only trust model). To show wallet points at
+the table, each app reports its current local balance to the room server
+(`{ t: 'wallet', points }`) whenever it is connected and synced in an online
+room and whenever the balance changes; the server only stores and broadcasts
+those reported numbers to room members and does not verify them. Points are
+therefore visible to everyone in the room (trust-based). Clearing app data
 resets the wallet to 0 points and an empty inventory. The balance never goes
 below 0, and a purchase is only allowed when points cover the price.
 
+- **Table display:** opponent seats show a card count plus a `<points> pts`
+  pill (accessibility labels include `, N points`), and the self summary row at
+  the bottom of the table shows `You`, your card count, and your local wallet
+  balance. Opponents see the last balance your app reported; in Training the
+  self summary still shows the local balance (Bot shows `0 pts`), nothing is
+  reported, and no points change.
 - **Earning points:** winning a round credits the official UNO round points
-  for that win (sum of opponents' remaining cards). Each match gets a fresh
-  server match id, so every completed win — including `Rematch` and new games
-  in the same room — is credited once even across reconnects; aborted rounds
-  earn nothing.
+  for that win (sum of opponents' remaining cards), and a 2-player forfeit win
+  credits the forfeiter's hand card points + 100 through the same round result.
+  Each match gets a fresh server match id, so every completed win — including
+  `Rematch` and new games in the same room — is credited once even across
+  reconnects; offline-timeout aborted rounds earn nothing. In 3–4 player
+  forfeits, each remaining player is credited the forfeiter's hand card points
+  + 100 via room wallet awards (idempotent across reconnects and kept across
+  `Back to lobby` / `Rematch`); the forfeiter earns nothing.
 - **Catalog** (constants in `src/game/shop.ts`):
 
   | Item | Price | Buyer prompt |
@@ -93,24 +156,27 @@ The Home `Training` panel starts a single-round match against one bot named
 as Create/Join). No network or Worker is needed, so it works offline or with
 the server down. Rules are always the official defaults from `@uno/engine`
 (`OFFICIAL_RULES`) and use the same engine reducer and `autoPlayActions` bot
-policy as auto-play online: lowest legal play, most common color for wilds,
-calls UNO when playing to one card, draws/passes when it cannot play, and
-accepts penalties. The bot takes its turns after a short (~800 ms) pause.
+policy (now used only by Training): lowest legal play, most common color for
+wilds, calls UNO when playing to one card, draws/passes when it cannot play,
+and accepts penalties. The bot takes its turns after a short (~800 ms) pause.
 
-Training reuses the Game table, animations, sheets, haptics, dark mode, and the
-result sheet:
+Training reuses the Game table, animations, sheets, haptics, sound effects,
+the draw cue, dark mode, and the result sheet:
 
 - **Online-only controls are hidden:** no room code, no offline/remove-player
-  rows, no `Back to lobby`, no `Close room`, and no shop/items.
-- **Result sheet:** shows `X wins!`, scores, and the muted note
-  `Training match — no points are earned.`; `Rematch` starts a fresh
-  single-round match against the bot.
+  rows, no `Forfeit`, no `Back to lobby`, no `Close room`, no local turn
+  notifications, and no shop/items. Menu still shows Appearance (theme +
+  `Sound`).
+- **Result sheet:** shows `X wins!`, scores, the muted note
+  `Training match — no points are earned.`, and `Rematch` only (no `Back to
+  lobby`); `Rematch` starts a fresh single-round match against the bot.
 - **Leaving:** Menu → `Leave training` confirms with `Leave training?` /
   `Return to Home? Training progress is not saved.` and returns to Home.
-- **Wallet and saved room untouched:** no points are earned or lost, no
-  inventory or penalties change, no wallet toasts appear, and the recent room
-  is not written or cleared. The training store is a separate in-memory
-  session with wallet sync disabled.
+- **Wallet and saved state untouched:** no points are earned or lost, no
+  inventory or penalties change, no wallet toasts appear, the recent room is
+  not written or cleared, and saved last-used rules are not overwritten or
+  applied. The training store is a separate in-memory session with wallet sync
+  disabled and no wallet reporting or notifications.
 
 ## Play animations
 
@@ -121,6 +187,58 @@ the flight lands); cards drawn or taken as a penalty fly from the draw pile to
 the acting player's hand/seat one after another, up to four card backs per draw
 event. Existing UNO sticker pop, catch shake, sheet slide-ups, result stagger,
 and hand reflow remain. With system reduce motion on, flights are skipped.
+
+## Draw cue
+
+When it is your turn and you have no playable card (and the app is connected),
+the draw pile pulses `1 → 1.06 → 1` (about 900 ms per cycle) and a haptic nudge
+fires every 2 seconds (first at 2 s). The cue stops as soon as a playable card
+appears, your turn ends, you disconnect, or the screen unmounts. With system
+reduce motion on, the pulse is skipped and the haptic interval does not run.
+
+## Sound & mute
+
+In-game SFX use `expo-audio` with seven small generated WAV cues in
+`apps/mobile/assets/sounds/`:
+
+- `select` — selecting a hand card
+- `play` — any card played or stacked
+- `draw` — any cards drawn or accepted penalty
+- `turn` — it becomes your turn or pending decision
+- `uno` — UNO called or caught
+- `win` — you win the match
+- `warning` — penalty/challenge warnings aimed at you
+
+A `Sound` toggle with `On` / `Off` appears on Home next to the theme toggle and
+in the room Menu under Appearance; it is on by default, takes effect
+immediately, and persists in AsyncStorage under `uno.sound.muted` (`'1'` muted,
+`'0'` unmuted). Sound is independent of reduce motion: with reduce motion on,
+animations, card flights, the draw pulse, and haptics turn off, but sound still
+plays unless you mute it. Playback is best-effort and silently skipped when
+muted or when audio is unavailable, so it never interrupts gameplay. The
+`expo-audio` plugin config disables microphone permission, Android audio
+recording, background playback, and background recording.
+
+## Local turn notifications
+
+The app schedules **local** turn notifications with `expo-notifications`
+(there is no push/FCM and no server push). On first entering an online room
+(lobby or game), it creates the Android channel `Turn alerts` (`turn-alerts`,
+high importance, default sound and vibration) and requests notification
+permission once; `uno.notifications.asked` prevents repeat prompts, and if
+permission is denied the user must enable notifications in Android settings.
+While the app is not active (backgrounded or inactive), a new demand for you
+in an online match — your turn, choosing a color, responding to a penalty, or
+an available UNO call — schedules one notification titled `UNO — your turn`
+with the same prompt text shown in the prompt bar as the body. Repeated state
+frames for the same demand do not notify again, the foreground never notifies,
+and Training never notifies.
+
+**Limitations:** notifications are generated by the running app process, so
+they only arrive while the app is alive and the room socket still receives
+state — if the app is killed or the socket is gone, no notification is sent.
+They are one-shot local notifications (no notification-center actions or deep
+links) and respect Android's notification permission and channel settings.
 
 ## Stack
 
@@ -133,17 +251,19 @@ and hand reflow remain. With system reduce motion on, flights are skipped.
 | Cards / icons | React Native SVG | `react-native-svg 15.16.0` |
 | State | Zustand | `zustand ^5.1.1` |
 | Persistence | AsyncStorage | `@react-native-async-storage/async-storage 2.2.0` |
-| Native helpers | Expo modules | `expo-haptics ~58.0.8`, `expo-crypto ~58.0.9`, `expo-clipboard ~58.0.4`, `expo-font ~58.0.12`, `expo-splash-screen ~58.0.16`, `expo-constants ~58.0.16`, `expo-linking ~58.0.18`, `expo-status-bar ~58.0.6`, `expo-system-ui ~58.0.7` |
+| Native helpers | Expo modules | `expo-haptics ~58.0.8`, `expo-audio ~58.0.12`, `expo-notifications ~58.1.12`, `expo-crypto ~58.0.9`, `expo-clipboard ~58.0.4`, `expo-font ~58.0.12`, `expo-splash-screen ~58.0.16`, `expo-constants ~58.0.16`, `expo-linking ~58.0.18`, `expo-status-bar ~58.0.6`, `expo-system-ui ~58.0.7` |
 | Layout | Safe area / screens | `react-native-safe-area-context ~5.11.1`, `react-native-screens ~4.31.0` |
 | Fonts | Archivo Black + Space Grotesk | `@expo-google-fonts/archivo-black ^0.4.1`, `@expo-google-fonts/space-grotesk ^0.4.1` |
 | Tests | Jest + RNTL | `jest-expo ~58.0.18`, `@testing-library/react-native ^14.1.1`, `jest ^30.5.2` |
 | Language | TypeScript strict | `typescript ~6.0.3` |
 
 Android-only, portrait locked, Light/Dark/System appearance, English copy. No
-accounts or analytics. Online rooms enforce rules server-side; offline training
-runs the shared `@uno/engine` reducer on-device. Haptics and animations honor
-the system reduce-motion setting (`AccessibilityInfo.isReduceMotionEnabled` /
-`reduceMotionChanged`).
+accounts, analytics, or remote push. Online rooms enforce rules server-side;
+offline training runs the shared `@uno/engine` reducer on-device. Haptics and
+animations honor the system reduce-motion setting
+(`AccessibilityInfo.isReduceMotionEnabled` / `reduceMotionChanged`); sound
+effects have their own persisted mute toggle, and local turn notifications are
+scheduled by the app with `expo-notifications`.
 
 ## Environment
 
@@ -232,8 +352,9 @@ pnpm -r typecheck
 
 Jest setup (`jest.config.js` / `jest.setup.ts`): `jest-expo` preset, the
 Reanimated Jest resolver + `react-native-reanimated/mock`, AsyncStorage mock,
-and `@/` → `src/` mapping. Reanimated animations are no-ops in tests; tests
-assert behavior, labels, and state rather than animation internals.
+`expo-notifications` / `expo-audio` mocks, and `@/` → `src/` mapping.
+Reanimated animations are no-ops in tests; tests assert behavior, labels, and
+state rather than animation internals.
 
 Production JS bundle smoke test (writes outside the repo, exercises the Android
 bundle/asset pipeline):
@@ -261,6 +382,16 @@ constants (`PAPER`, `INK`, `YELLOW`, `DOT_ALPHA`, `GRID`) mirror the Paper & Ink
 tokens but are hardcoded in `generate_assets.py` — if `src/theme/tokens.ts`
 changes, update those constants in the script too before re-running it.
 
+Generated sound effects live in `apps/mobile/assets/sounds/` (`select.wav`,
+`play.wav`, `draw.wav`, `turn.wav`, `uno.wav`, `win.wav`, `warning.wav`):
+small mono 16-bit PCM WAV files synthesized deterministically with the Python
+standard library (short sine-note segments with soft attack/release envelopes)
+and verified for format/duration after writing:
+
+```sh
+python3 apps/mobile/scripts/generate_sounds.py
+```
+
 ## Deploy the server
 
 From `apps/server` (Cloudflare account login required once via `wrangler login`):
@@ -277,10 +408,12 @@ and restart Metro. `.env` is for local/Metro development only; cloud EAS builds
 need the URL in `eas.json` env or as an EAS environment variable (see the APK
 section below).
 
-Deploy the Worker before (or together with) the app: item messages require the
-new server, so a new app against an old Worker has `useItem` rejected while the
-local item is still consumed. The new server remains compatible with the old
-app.
+Deploy the Worker before (or together with) the app: the room protocol must
+match the client build. Item messages plus this release's `wallet` and
+`forfeit` messages and `offlineWaitInMs` / `walletPoints` / `walletAwards` view
+fields require the updated Worker — against an old Worker, `useItem` is
+rejected while the local item is still consumed, and the new commands fail.
+Update the server first, then install the new app build.
 
 ## Android preview APK
 
@@ -359,7 +492,7 @@ final manual acceptance gate from the design):
    6-character code + display name; both see each other online with host tag.
 2. **Full official round:** play a complete single-round match with default
    rules on; verify prompts, playable emphasis, draw/pass, the result sheet
-   (`X wins!`, round scores), `Rematch`, and `Back to lobby` (host).
+   (`X wins!`, round scores), `Rematch`, and `Back to lobby` (every player).
 3. **Each toggle set:** host changes and verifies all eight switches: +2
    stacking, +4 stacking, +4 on +2, +2 on +4, jump-in, draw-until-playable,
    Wild Draw Four challenge, and Call UNO, plus `Reset to official` and the
@@ -367,15 +500,18 @@ final manual acceptance gate from the design):
 4. **Wild / +4 / challenge / UNO flows:** color picker sheet, +4
    accept/challenge with reveal modal for the challenger, UNO arm/late
    call/catch-window close, and all copy.
-5. **Disconnect → auto-play → reconnect:** enable airplane mode on the current
-   player's phone; verify offline presence, "auto-play in Ns" countdown, and
-   auto-play after the grace period; disable airplane mode and verify state
-   resyncs with the seat/hand intact.
+5. **Disconnect → offline wait → reconnect:** enable airplane mode on the
+   current player's phone; verify offline presence, the prompt
+   `<name> is offline — waiting for them (stops in Ns)`, and the seat countdown
+   `stops in Ns`, with no cards played for the offline player; disable airplane
+   mode before 60 s and verify state resyncs with the seat/hand intact and the
+   wait clears.
 6. **Background / foreground:** background the app, bring it back after a pause;
    verify heartbeat stops/resumes and `sync` restores current state.
 7. **Host transfer:** host leaves (or stays offline past 30 s) while another
-   player is online; host role moves to the next online seat; host-only controls
-   update on both devices.
+   player is online; host role moves to the next online seat; host-only
+   controls (`Close room`, `Remove`, rule switches, `Start`) update on both
+   devices.
 8. **Room expiry / closed:** close the room from the host menu and verify the
    other device shows "This room has ended" and returns Home; verify room
    expiry message after the 24 h inactivity expiry (the server timings are
@@ -413,14 +549,75 @@ final manual acceptance gate from the design):
     fly from the draw pile on draws and accepted penalties (sequentially for
     multi-card draws, up to four); then enable system reduce motion and verify
     flights are skipped.
-15. **Training (offline):** note the Home wallet balance and recent room;
-    enable airplane mode (with the dev Worker stopped or unreachable), enter a
-    name, and press `Training`. Play a full single-round match against `Bot`:
-    observe bot plays, wild color choice, penalty acceptance, UNO calls, and
-    draw/pass turns after the short pause. Verify the result sheet shows
-    `Training match — no points are earned.`, press `Rematch`, and confirm a
-    fresh match starts. Open Menu → `Leave training`, confirm the dialog, and
-    verify it returns Home with the wallet balance and recent room unchanged.
+15. **Training (offline):** note the Home wallet balance, recent room, and
+    saved rules; enable airplane mode (with the dev Worker stopped or
+    unreachable), enter a name, and press `Training`. Play a full single-round
+    match against `Bot`: observe bot plays, wild color choice, penalty
+    acceptance, UNO calls, and draw/pass turns after the short pause. Verify
+    Menu has no `Forfeit` and no notifications fire while backgrounded. Verify
+    the result sheet shows `Training match — no points are earned.` with
+    `Rematch` only (no `Back to lobby`), press `Rematch`, and confirm a fresh
+    match starts. Open Menu → `Leave training`, confirm the dialog, and verify
+    it returns Home with the wallet balance, recent room, and saved rules
+    unchanged.
+16. **Online fair-play, notifications, sound & polish (two devices; add a
+    third for 3–4 player checks):**
+    - **Offline abort (60 s):** during a match, background or airplane-mode the
+      device whose turn it is (or whose turn comes up); verify the prompt and
+      seat countdown, with no auto-play. Let the wait expire past 60 s and
+      verify the match aborts back to the lobby with both/all seats still
+      present, no result sheet, and no wallet points changed on either device.
+      Also verify backgrounding counts as offline once the server detects it
+      (socket close or 45 s heartbeat stale).
+    - **Wallet points on the table:** verify each opponent seat shows a card
+      count and `N pts`, and the bottom self summary shows `You`, your card
+      count, and your local wallet balance. Earn or spend points (for example
+      buy in Shop) and verify the other device's seat pill updates and survives
+      reconnect.
+    - **Forfeit 2P:** note both wallets and the forfeiter's hand points, open
+      Menu → `Forfeit`, and check `Forfeit match?` / `You concede the match.
+      <name> gets your hand points + 100.` Confirm and verify the result sheet
+      appears on both devices with the other player as winner, both stay
+      seated, the winner's wallet increases by the forfeiter's hand points +
+      100, and the forfeiter's wallet is unchanged.
+    - **Forfeit 3–4P:** have one player forfeit and verify the confirm copy `You
+      concede and leave the room. Every other player gets your hand points +
+      100.`, the forfeiter returns Home with `You forfeited the match` (host
+      transfers to the next online seat if the forfeiter was host), the match
+      continues for everyone else, every remaining player's wallet gains the
+      forfeiter's hand points + 100, and the forfeiter's wallet is unchanged.
+      Verify `Forfeit` is hidden in Training and outside `playing`.
+    - **Back to lobby (non-host):** as a non-host, finish a match and verify the
+      result sheet shows `Rematch` and `Back to lobby`; press `Back to lobby`
+      and verify everyone returns to the lobby with seats and rules intact.
+    - **Last-used rules:** as host, change several lobby switches (or `Reset to
+      official`), leave, and create a new room: verify those rules are
+      auto-applied on creation (with the "Official rules" badge matching).
+      Join another host's room, rematch, and enter Training and verify saved
+      rules are not overwritten; create another room and confirm the previous
+      saved rules still apply.
+    - **Local turn notifications:** on a fresh install (or after revoking
+      notification permission), enter an online room and verify the Android
+      permission prompt appears once and Settings → Apps → UNO → Notifications
+      lists the `Turn alerts` channel (sound/vibration enabled). Background the
+      app before your turn/decision and verify exactly one notification titled
+      `UNO — your turn` with the prompt text arrives; verify repeated state
+      frames do not
+      duplicate it and foreground play does not notify. If nothing appears,
+      check Android notification permission/channel settings; confirm no
+      notification arrives in Training or after the app is killed (local-only
+      limitation).
+    - **Sound & mute:** with media volume up, verify distinct SFX for selecting
+      a card, playing/drawing, your turn, UNO, win, and warnings. Toggle
+      `Sound` `Off` on Home and again in Menu → Appearance, verify silence
+      immediately, restart the app and verify the mute choice persisted
+      (`uno.sound.muted`); toggle back `On` and verify sound returns. Then
+      enable system reduce motion and verify haptics/flights/draw pulse stop
+      while SFX still play.
+    - **Draw cue:** get a turn with no playable card and verify the draw pile
+      pulses (~1→1.06) and a haptic nudge fires every 2 s; play/draw a card,
+      end the turn, or disconnect and verify both stop. With reduce motion on,
+      verify the pulse and haptic nudge are skipped.
 
 ## Troubleshooting
 
@@ -449,6 +646,17 @@ final manual acceptance gate from the design):
   a dev build is stale.
 - **Metro can't connect over USB:** run `adb reverse tcp:8081 tcp:8081`.
 - **Haptics/animations do nothing:** check Android system settings — reduce
-  motion disables all app animations and haptics by design.
+  motion disables all app animations, haptics, card flights, and the draw pulse
+  by design (sound still plays unless muted).
+- **No local turn notifications:** check Android Settings → Apps → UNO →
+  Notifications has permission and the `Turn alerts` channel enabled with
+  sound/vibration. Notifications only fire while the app is backgrounded or
+  inactive, only in online rooms (never Training), and only while the app
+  process/room socket is alive — there is no push/FCM, so a killed app or lost
+  socket receives nothing. Permission is requested once when first entering an
+  online room; if denied, re-enable it in system settings.
+- **No sound:** check `Sound` is `On` on Home or Menu → Appearance (persisted in
+  `uno.sound.muted`), raise media volume, and check device mute mode; reduce
+  motion does not affect sound.
 - **`Invalid token` / rejoin falls back to join:** expected when a room was
   closed/expired or the host removed the seat; enter the code to join again.
