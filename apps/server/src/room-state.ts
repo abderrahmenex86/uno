@@ -35,6 +35,12 @@ export interface WalletPenaltyState {
   points: number;
 }
 
+export interface WalletAwardState {
+  id: string;
+  playerId: string;
+  points: number;
+}
+
 export interface RoomSnapshot {
   code: string;
   createdAt: number;
@@ -50,6 +56,7 @@ export interface RoomSnapshot {
   offlineAbortAt: number | null;
   pendingItems: PendingItemState[];
   walletPenalties: WalletPenaltyState[];
+  walletAwards: WalletAwardState[];
 }
 
 export interface SocketAttachment {
@@ -67,6 +74,7 @@ export function normalizeRoomSnapshot(room: RoomSnapshot): RoomSnapshot {
   room.offlineAbortAt ??= null;
   room.pendingItems ??= [];
   room.walletPenalties ??= [];
+  room.walletAwards ??= [];
   for (const seat of room.seats) {
     seat.nextRoundExtraCards ??= 0;
     seat.walletPoints = Number.isFinite(seat.walletPoints)
@@ -111,6 +119,7 @@ export function createLobbyRoom(input: {
     offlineAbortAt: null,
     pendingItems: [],
     walletPenalties: [],
+    walletAwards: [],
   };
   return { room, seat };
 }

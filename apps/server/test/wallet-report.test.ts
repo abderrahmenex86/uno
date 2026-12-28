@@ -227,6 +227,7 @@ describe('Wallet balance reporting', () => {
       const raw = await state.storage.get<Record<string, unknown>>(ROOM_KEY);
       if (!raw) throw new Error('room missing');
       delete raw.offlineAbortAt;
+      delete raw.walletAwards;
       const seats = raw.seats;
       if (!Array.isArray(seats)) throw new Error('seats missing');
       for (const candidate of seats) {
@@ -241,12 +242,14 @@ describe('Wallet balance reporting', () => {
     b.send({ t: 'sync' });
     const stateB = expectState(await b.next((m) => m.t === 'state'));
     expect(stateB.view.offlineWaitInMs).toBeNull();
+    expect(stateB.view.walletAwards).toEqual([]);
     for (const player of stateB.view.players) {
       expect(player.walletPoints).toBe(0);
     }
 
     const normalized = await getRoom(code);
     expect(normalized?.offlineAbortAt).toBeNull();
+    expect(normalized?.walletAwards).toEqual([]);
     expect(normalized?.seats.every((seat) => seat.walletPoints === 0)).toBe(true);
   });
 });

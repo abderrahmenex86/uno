@@ -40,5 +40,6 @@ export function buildRoomView(room: RoomSnapshot, viewerId: string, now: number)
       : {}),
     pendingItems: (room.pendingItems ?? []).map((item) => ({ ...item })),
     walletPenalties: (room.walletPenalties ?? []).map((penalty) => ({ ...penalty })),
+    walletAwards: (room.walletAwards ?? []).map((award) => ({ ...award })),
   };
 }

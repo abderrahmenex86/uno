@@ -88,6 +88,7 @@ function emptyView(): RoomView {
     you: { id: '', name: '', isHost: false },
     game: null,
     offlineWaitInMs: null,
+    walletAwards: [],
   };
 }
 

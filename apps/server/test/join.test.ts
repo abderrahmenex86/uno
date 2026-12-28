@@ -67,6 +67,7 @@ describe('RoomDO create and join', () => {
       offlineWaitInMs: null,
       pendingItems: [],
       walletPenalties: [],
+      walletAwards: [],
     });
 
     const snapshot = await getRoom(code);
@@ -81,6 +82,7 @@ describe('RoomDO create and join', () => {
     expect(snapshot.offlineAbortAt).toBeNull();
     expect(snapshot.pendingItems).toEqual([]);
     expect(snapshot.walletPenalties).toEqual([]);
+    expect(snapshot.walletAwards).toEqual([]);
     expect(seat.tokenHash).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(snapshot)).not.toContain(joined.token);
     expect(seat.activeConnId).not.toBeNull();

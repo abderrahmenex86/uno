@@ -9,6 +9,7 @@ import type {
   RoomView,
   ServerMessage,
   StateMessage,
+  WalletAwardInfo,
   WalletPenaltyInfo,
 } from '@uno/protocol';
 import {
@@ -103,6 +104,7 @@ function structuralSnapshot(room: RoomSnapshot): {
   nextRoundExtraCards: number[];
   pendingItems: PendingItemInfo[];
   walletPenalties: WalletPenaltyInfo[];
+  walletAwards: WalletAwardInfo[];
   engine: RoomSnapshot['engine'];
 } {
   return {
@@ -115,6 +117,7 @@ function structuralSnapshot(room: RoomSnapshot): {
     nextRoundExtraCards: room.seats.map((seat) => seat.nextRoundExtraCards),
     pendingItems: room.pendingItems,
     walletPenalties: room.walletPenalties,
+    walletAwards: room.walletAwards,
     engine: room.engine,
   };
 }
@@ -868,11 +871,13 @@ describe('Legacy snapshot normalization', () => {
     });
     expect(room.pendingItems).toEqual([]);
     expect(room.walletPenalties).toEqual([]);
+    expect(room.walletAwards).toEqual([]);
     expect(room.matchId).toBeNull();
     expect(seat.nextRoundExtraCards).toBe(0);
 
     Reflect.deleteProperty(room, 'pendingItems');
     Reflect.deleteProperty(room, 'walletPenalties');
+    Reflect.deleteProperty(room, 'walletAwards');
     Reflect.deleteProperty(room, 'matchId');
     Reflect.deleteProperty(seat, 'nextRoundExtraCards');
 
@@ -880,6 +885,7 @@ describe('Legacy snapshot normalization', () => {
     expect(normalized).toBe(room);
     expect(normalized.pendingItems).toEqual([]);
     expect(normalized.walletPenalties).toEqual([]);
+    expect(normalized.walletAwards).toEqual([]);
     expect(normalized.matchId).toBeNull();
     const normalizedSeat = normalized.seats[0];
     if (!normalizedSeat) throw new Error('missing seat');
@@ -893,11 +899,13 @@ describe('Legacy snapshot normalization', () => {
       prompt: 'Question?',
     });
     normalized.walletPenalties.push({ id: 'w1', playerId: 'seat-b', points: -100 });
+    normalized.walletAwards.push({ id: 'a1', playerId: 'seat-a', points: 249 });
     normalizedSeat.nextRoundExtraCards = 7;
 
     const again = normalizeRoomSnapshot(normalized);
     expect(again.pendingItems).toHaveLength(1);
     expect(again.walletPenalties).toHaveLength(1);
+    expect(again.walletAwards).toEqual([{ id: 'a1', playerId: 'seat-a', points: 249 }]);
     expect(again.seats[0]?.nextRoundExtraCards).toBe(7);
   });
 
@@ -911,6 +919,7 @@ describe('Legacy snapshot normalization', () => {
       if (!raw) throw new Error('room missing');
       delete raw.pendingItems;
       delete raw.walletPenalties;
+      delete raw.walletAwards;
       delete raw.matchId;
       const seats = raw.seats;
       if (!Array.isArray(seats)) throw new Error('seats missing');
@@ -925,6 +934,7 @@ describe('Legacy snapshot normalization', () => {
     const before = await requireRoom(code);
     expect('pendingItems' in before).toBe(false);
     expect('walletPenalties' in before).toBe(false);
+    expect('walletAwards' in before).toBe(false);
     expect('matchId' in before).toBe(false);
     expect(before.seats.every((seat) => !('nextRoundExtraCards' in seat))).toBe(true);
 
@@ -938,12 +948,14 @@ describe('Legacy snapshot normalization', () => {
     const pending = onlyPending(after);
     expect(pending.prompt).toBe('Legacy room question?');
     expect(after.walletPenalties).toEqual([]);
+    expect(after.walletAwards).toEqual([]);
     expect(after.matchId).toBeNull();
     expect(after.seats.every((seat) => seat.nextRoundExtraCards === 0)).toBe(true);
 
     const stored = await requireRoom(code);
     expect(stored.pendingItems).toEqual([pending]);
     expect(stored.walletPenalties).toEqual([]);
+    expect(stored.walletAwards).toEqual([]);
     expect(stored.matchId).toBeNull();
     expect(stored.seats.every((seat) => seat.nextRoundExtraCards === 0)).toBe(true);
 
@@ -951,6 +963,7 @@ describe('Legacy snapshot normalization', () => {
     for (const state of states) {
       expect(state.view.pendingItems).toEqual([pending]);
       expect(state.view.walletPenalties).toEqual([]);
+      expect(state.view.walletAwards).toEqual([]);
       expect('matchId' in state.view).toBe(false);
       expect(state.view.players.every((player) => player.nextRoundExtraCards === 0)).toBe(
         true,

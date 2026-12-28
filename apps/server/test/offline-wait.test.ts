@@ -412,10 +412,13 @@ describe('Offline wait and abort', () => {
     expect(room.offlineAbortAt).toBeNull();
     expect(seat.walletPoints).toBe(0);
 
+    expect(room.walletAwards).toEqual([]);
     Reflect.deleteProperty(room, 'offlineAbortAt');
+    Reflect.deleteProperty(room, 'walletAwards');
     Reflect.deleteProperty(seat, 'walletPoints');
     const normalized = normalizeRoomSnapshot(room);
     expect(normalized.offlineAbortAt).toBeNull();
+    expect(normalized.walletAwards).toEqual([]);
     expect(normalized.seats[0]?.walletPoints).toBe(0);
 
     const other = createLobbyRoom({

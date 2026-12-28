@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   CLOSE_CODES,
+  FORFEIT_BONUS_POINTS,
   ITEM_REFUSAL_EXTRA_CARDS,
   ITEM_REFUSAL_POINTS,
   MAX_FRAME_BYTES,
@@ -16,6 +17,7 @@ import {
 } from '@uno/protocol';
 import {
   createMatch,
+  forfeitPlayer,
   makeConfig,
   reduce,
   removePlayer as removeEnginePlayer,
@@ -244,6 +246,21 @@ export class RoomDO extends DurableObject<Env> {
         this.closeWith(other, reason, code);
       }
     }
+  }
+
+  private transferHostAfterRemoval(room: RoomSnapshot, oldIndex: number): void {
+    const start = oldIndex % room.seats.length;
+    const fallback = room.seats[start];
+    if (!fallback) throw new Error('Host transfer target missing');
+    let nextHost = fallback;
+    for (let i = 0; i < room.seats.length; i += 1) {
+      const candidate = room.seats[(start + i) % room.seats.length];
+      if (candidate?.online) {
+        nextHost = candidate;
+        break;
+      }
+    }
+    room.hostId = nextHost.id;
   }
 
   private applyEngineRemoval(room: RoomSnapshot, playerId: string): EngineEvent[] {
@@ -542,24 +559,66 @@ export class RoomDO extends DurableObject<Env> {
         );
         const events = this.applyEngineRemoval(room, seatId);
         if (wasHost) {
-          const start = oldIndex % room.seats.length;
-          const fallback = room.seats[start];
-          if (!fallback) throw new Error('Host transfer target missing');
-          let nextHost = fallback;
-          for (let i = 0; i < room.seats.length; i += 1) {
-            const candidate = room.seats[(start + i) % room.seats.length];
-            if (candidate?.online) {
-              nextHost = candidate;
-              break;
-            }
-          }
-          room.hostId = nextHost.id;
+          this.transferHostAfterRemoval(room, oldIndex);
         }
         refreshOfflineAbort(room, now);
         room.seq += 1;
         await this.persist(room, now);
         this.closeWith(ws, 'left', CLOSE_CODES.left);
         this.broadcastState(room, now, events);
+        return;
+      }
+
+      case 'forfeit': {
+        if (room.phase !== 'playing' || !room.engine) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            stateChanged,
+            'wrong_phase',
+            'Forfeit is only allowed while playing',
+          );
+          return;
+        }
+        const forfeiterId = seat.id;
+        const result = forfeitPlayer(room.engine, forfeiterId, FORFEIT_BONUS_POINTS);
+        if (room.seats.length === 2) {
+          room.engine = result.state;
+          room.phase = phaseFromEngine(result.state.phase);
+          room.offlineAbortAt = null;
+          room.seq += 1;
+          await this.persist(room, now);
+          this.broadcastState(room, now, result.events);
+          return;
+        }
+        const oldIndex = room.seats.findIndex((candidate) => candidate.id === forfeiterId);
+        const wasHost = room.hostId === forfeiterId;
+        room.engine = result.state;
+        room.phase = phaseFromEngine(result.state.phase);
+        const remainingSeats = room.seats.filter(
+          (candidate) => candidate.id !== forfeiterId,
+        );
+        room.seats = remainingSeats;
+        room.pendingItems = room.pendingItems.filter(
+          (item) => item.buyerId !== forfeiterId && item.targetId !== forfeiterId,
+        );
+        for (const remaining of remainingSeats) {
+          room.walletAwards.push({
+            id: crypto.randomUUID(),
+            playerId: remaining.id,
+            points: result.handPoints + FORFEIT_BONUS_POINTS,
+          });
+        }
+        if (wasHost) {
+          this.transferHostAfterRemoval(room, oldIndex);
+        }
+        room.offlineAbortAt = null;
+        refreshOfflineAbort(room, now);
+        room.seq += 1;
+        await this.persist(room, now);
+        this.closeWith(ws, 'forfeited', CLOSE_CODES.forfeited);
+        this.broadcastState(room, now, result.events);
         return;
       }
 
