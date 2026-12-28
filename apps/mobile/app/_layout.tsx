@@ -13,6 +13,7 @@ import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ToastHost } from '@/components/ToastHost';
+import { TurnNotificationBridge } from '@/components/TurnNotificationBridge';
 import { WalletReporter } from '@/components/WalletReporter';
 import { useRulesStore } from '@/store/rules';
 import { useThemeStore } from '@/store/theme';
@@ -78,6 +79,7 @@ export default function RootLayout() {
       />
       <ToastHost />
       <WalletReporter />
+      <TurnNotificationBridge />
     </SafeAreaProvider>
   );
 }
