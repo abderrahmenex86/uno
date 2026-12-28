@@ -13,6 +13,8 @@ import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ToastHost } from '@/components/ToastHost';
+import { WalletReporter } from '@/components/WalletReporter';
+import { useRulesStore } from '@/store/rules';
 import { useThemeStore } from '@/store/theme';
 import { useWalletStore } from '@/store/wallet';
 import { useTheme } from '@/theme/useTheme';
@@ -30,14 +32,20 @@ export default function RootLayout() {
   const hydrateTheme = useThemeStore((state) => state.hydrate);
   const walletHydrated = useWalletStore((state) => state.hydrated);
   const hydrateWallet = useWalletStore((state) => state.hydrate);
+  const rulesHydrated = useRulesStore((state) => state.hydrated);
+  const hydrateRules = useRulesStore((state) => state.hydrate);
   const { mode, colors } = useTheme();
   const ready =
-    (loaded || fontError !== null) && themeHydrated && walletHydrated;
+    (loaded || fontError !== null) &&
+    themeHydrated &&
+    walletHydrated &&
+    rulesHydrated;
 
   useEffect(() => {
     void hydrateTheme();
     void hydrateWallet();
-  }, [hydrateTheme, hydrateWallet]);
+    void hydrateRules();
+  }, [hydrateTheme, hydrateWallet, hydrateRules]);
 
   useEffect(() => {
     if (fontError !== null) {
@@ -69,6 +77,7 @@ export default function RootLayout() {
         }}
       />
       <ToastHost />
+      <WalletReporter />
     </SafeAreaProvider>
   );
 }

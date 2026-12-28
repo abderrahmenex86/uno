@@ -536,4 +536,72 @@ describe('syncWalletFromView', () => {
       appliedPenaltyIds: ['pen-1'],
     });
   });
+
+  it('credits self wallet awards once and ignores other players', () => {
+    const view = makeView({
+      walletAwards: [
+        { id: 'award-self', playerId: 'p1', points: 150 },
+        { id: 'award-other', playerId: 'p2', points: 90 },
+      ],
+    });
+
+    expect(syncWalletFromView(view)).toBe(0);
+    expect(useWalletStore.getState()).toMatchObject({
+      points: 150,
+      creditedRounds: ['award:award-self'],
+    });
+
+    expect(syncWalletFromView(view)).toBe(0);
+    expect(useWalletStore.getState()).toMatchObject({
+      points: 150,
+      creditedRounds: ['award:award-self'],
+    });
+
+    const otherOnly = makeView({
+      walletAwards: [{ id: 'award-other-2', playerId: 'p2', points: 80 }],
+    });
+    expect(syncWalletFromView(otherOnly)).toBe(0);
+    expect(useWalletStore.getState()).toMatchObject({
+      points: 150,
+      creditedRounds: ['award:award-self'],
+    });
+  });
+
+  it('applies round credit, then penalties, then awards in order', () => {
+    useWalletStore.getState().creditRound('seed', 50);
+    const view: RoomView = {
+      ...makeRoundOverView(20),
+      walletPenalties: [{ id: 'pen-1', playerId: 'p1', points: -100 }],
+      walletAwards: [{ id: 'award-1', playerId: 'p1', points: 150 }],
+    };
+
+    expect(syncWalletFromView(view)).toBe(100);
+    expect(useWalletStore.getState()).toMatchObject({
+      points: 150,
+      creditedRounds: ['seed', 'K7M2QX:1', 'award:award-1'],
+      appliedPenaltyIds: ['pen-1'],
+    });
+
+    expect(syncWalletFromView(view)).toBe(0);
+    expect(useWalletStore.getState()).toMatchObject({
+      points: 150,
+      creditedRounds: ['seed', 'K7M2QX:1', 'award:award-1'],
+    });
+  });
+
+  it('applies round credit, penalties, and awards on a higher balance', () => {
+    useWalletStore.getState().creditRound('seed', 300);
+    const view: RoomView = {
+      ...makeRoundOverView(20),
+      walletPenalties: [{ id: 'pen-1', playerId: 'p1', points: -100 }],
+      walletAwards: [{ id: 'award-1', playerId: 'p1', points: 150 }],
+    };
+
+    expect(syncWalletFromView(view)).toBe(100);
+    expect(useWalletStore.getState()).toMatchObject({
+      points: 370,
+      creditedRounds: ['seed', 'K7M2QX:1', 'award:award-1'],
+      appliedPenaltyIds: ['pen-1'],
+    });
+  });
 });

@@ -17,6 +17,7 @@ import {
   type RoomSocketLike,
   type RoomSocketOptions,
 } from '@/net/RoomSocket';
+import { useRulesStore } from '@/store/rules';
 import {
   createSessionStore,
   JOIN_TIMEOUT_MS,
@@ -777,6 +778,309 @@ describe('session store', () => {
     );
   });
 
+  describe('forfeit and wallet report commands', () => {
+    it('sends exact forfeit and wallet frames and returns true when open and synced', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+
+      expect(h.store.getState().forfeit()).toBe(true);
+      expect(h.store.getState().reportWallet(120)).toBe(true);
+      expect(h.store.getState().reportWallet(0)).toBe(true);
+
+      expect(socket.sent).toEqual([
+        { t: 'forfeit' },
+        { t: 'wallet', points: 120 },
+        { t: 'wallet', points: 0 },
+      ]);
+    });
+
+    it('returns false and sends nothing without an open synced socket', () => {
+      const h = createHarness();
+
+      expect(h.store.getState().forfeit()).toBe(false);
+      expect(h.store.getState().reportWallet(50)).toBe(false);
+
+      h.store.getState().joinRoom('K7M2QX', 'Aya');
+      const socket = h.lastSocket();
+      expect(h.store.getState().forfeit()).toBe(false);
+      expect(h.store.getState().reportWallet(50)).toBe(false);
+
+      socket.open();
+      expect(h.store.getState().forfeit()).toBe(false);
+      expect(h.store.getState().reportWallet(50)).toBe(false);
+      expect(socket.sent).toEqual([]);
+
+      socket.emitMessage({
+        t: 'joined',
+        token: 'tok1',
+        seq: 1,
+        view: makeView(),
+      });
+      expect(h.store.getState().forfeit()).toBe(true);
+      expect(h.store.getState().reportWallet(50)).toBe(true);
+
+      socket.emitStatus('reconnecting');
+      expect(h.store.getState().forfeit()).toBe(false);
+      expect(h.store.getState().reportWallet(60)).toBe(false);
+      expect(socket.sent).toEqual([
+        { t: 'forfeit' },
+        { t: 'wallet', points: 50 },
+      ]);
+
+      h.store.getState().leaveRoom();
+      expect(h.store.getState().forfeit()).toBe(false);
+      expect(h.store.getState().reportWallet(70)).toBe(false);
+    });
+  });
+
+  describe('closed forfeit reason', () => {
+    it('sets terminal forfeited, clears the view, and shows the forfeit notice', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      socket.emitMessage({
+        t: 'state',
+        seq: 2,
+        view: basicPlayingView(),
+        events: [],
+      });
+
+      socket.emitMessage({ t: 'closed', reason: 'forfeited' });
+
+      const state = h.store.getState();
+      expect(state.terminal).toBe('forfeited');
+      expect(state.view).toBeNull();
+      expect(state.code).toBeNull();
+      expect(state.status).toBe('closed');
+      expect(state.synced).toBe(false);
+      expect(state.notice).toBe('You forfeited the match');
+      expect(socket.disposed).toBe(1);
+    });
+  });
+
+  describe('updateSettings rules memory', () => {
+    beforeEach(async () => {
+      jest.restoreAllMocks();
+      await AsyncStorage.clear();
+      jest.clearAllMocks();
+      useRulesStore.setState({ lastRules: null, hydrated: false });
+    });
+
+    afterEach(() => {
+      useRulesStore.setState({ lastRules: null, hydrated: false });
+    });
+
+    it('merges a host lobby patch into a full RulesConfig and saves it', () => {
+      const h = createHarness();
+      const socket = openRoom(
+        h,
+        makeView({
+          settings: makeSettings({ jumpIn: true, callUno: false }),
+        }),
+      );
+
+      h.store.getState().updateSettings({
+        stackDraw2: true,
+        matchMode: 'to500',
+      });
+
+      expect(socket.sent).toEqual([
+        {
+          t: 'updateSettings',
+          patch: { stackDraw2: true, matchMode: 'to500' },
+        },
+      ]);
+      expect(useRulesStore.getState().lastRules).toEqual(
+        makeSettings({
+          jumpIn: true,
+          callUno: false,
+          stackDraw2: true,
+          matchMode: 'to500',
+        }),
+      );
+    });
+
+    it('does not save rules for a non-host player but still sends the command', () => {
+      const h = createHarness();
+      const socket = openRoom(
+        h,
+        makeView({ you: { id: 'p2', name: 'Yacine', isHost: false } }),
+      );
+
+      h.store.getState().updateSettings({ stackDraw2: true });
+
+      expect(socket.sent).toEqual([
+        { t: 'updateSettings', patch: { stackDraw2: true } },
+      ]);
+      expect(useRulesStore.getState().lastRules).toBeNull();
+    });
+
+    it('does not save rules outside the lobby even for the host', () => {
+      const h = createHarness();
+      const socket = openRoom(h, basicPlayingView());
+
+      h.store.getState().updateSettings({ stackDraw2: true });
+
+      expect(socket.sent).toEqual([
+        { t: 'updateSettings', patch: { stackDraw2: true } },
+      ]);
+      expect(useRulesStore.getState().lastRules).toBeNull();
+    });
+
+    it('does not save rules without a view', () => {
+      const h = createHarness();
+
+      h.store.getState().updateSettings({ stackDraw2: true });
+
+      expect(useRulesStore.getState().lastRules).toBeNull();
+    });
+  });
+
+  describe('createRoom rules auto-apply', () => {
+    const customRules = makeSettings({
+      stackDraw2: true,
+      stackDraw4: true,
+      matchMode: 'to500',
+    });
+
+    beforeEach(async () => {
+      jest.restoreAllMocks();
+      await AsyncStorage.clear();
+      jest.clearAllMocks();
+      useRulesStore.setState({ lastRules: null, hydrated: false });
+    });
+
+    afterEach(() => {
+      useRulesStore.setState({ lastRules: null, hydrated: false });
+    });
+
+    it('sends updateSettings once after joined when rules differ, without saving', () => {
+      const h = createHarness({ codes: ['AAAAAA'] });
+      h.store.getState().createRoom('Aya', customRules);
+      const socket = h.lastSocket();
+      socket.open();
+      socket.emitMessage({
+        t: 'joined',
+        token: 'tok1',
+        seq: 1,
+        view: makeView({ code: 'AAAAAA' }),
+      });
+
+      expect(socket.sent).toEqual([
+        { t: 'updateSettings', patch: customRules },
+      ]);
+      expect(useRulesStore.getState().lastRules).toBeNull();
+
+      socket.emitMessage({
+        t: 'state',
+        seq: 2,
+        view: makeView({ code: 'AAAAAA', settings: customRules }),
+        events: [],
+      });
+      socket.emitMessage({
+        t: 'joined',
+        token: 'tok1',
+        seq: 3,
+        view: makeView({ code: 'AAAAAA', settings: customRules }),
+      });
+
+      expect(socket.sent).toEqual([
+        { t: 'updateSettings', patch: customRules },
+      ]);
+    });
+
+    it('does not send when the create rules equal the view settings', () => {
+      const h = createHarness({ codes: ['AAAAAA'] });
+      h.store.getState().createRoom('Aya', customRules);
+      const socket = h.lastSocket();
+      socket.open();
+      socket.emitMessage({
+        t: 'joined',
+        token: 'tok1',
+        seq: 1,
+        view: makeView({ code: 'AAAAAA', settings: customRules }),
+      });
+
+      expect(socket.sent).toEqual([]);
+    });
+
+    it('does not send when createRoom is called without rules', () => {
+      const h = createHarness({ codes: ['AAAAAA'] });
+      h.store.getState().createRoom('Aya');
+      const socket = h.lastSocket();
+      socket.open();
+      socket.emitMessage({
+        t: 'joined',
+        token: 'tok1',
+        seq: 1,
+        view: makeView({ code: 'AAAAAA' }),
+      });
+
+      expect(socket.sent).toEqual([]);
+    });
+
+    it('never auto-sends or saves for joinRoom and rejoinRoom', () => {
+      useRulesStore.setState({ lastRules: customRules, hydrated: true });
+      const h = createHarness();
+      const socket = openRoom(h, makeView());
+      expect(socket.sent).toEqual([]);
+      expect(useRulesStore.getState().lastRules).toEqual(customRules);
+
+      const rejoin = createHarness();
+      rejoin.store.getState().rejoinRoom('K7M2QX', 'tok1', 'Aya');
+      const rejoinSocket = rejoin.lastSocket();
+      rejoinSocket.open();
+      rejoinSocket.emitMessage({
+        t: 'joined',
+        token: 'tok1',
+        seq: 1,
+        view: makeView(),
+      });
+      expect(rejoinSocket.sent).toEqual([]);
+      expect(useRulesStore.getState().lastRules).toEqual(customRules);
+    });
+
+    it('never auto-sends on rematch', () => {
+      useRulesStore.setState({ lastRules: customRules, hydrated: true });
+      const h = createHarness();
+      const socket = openRoom(h, basicPlayingView({ phase: 'matchOver' }));
+
+      h.store.getState().rematch();
+
+      expect(socket.sent).toEqual([{ t: 'rematch' }]);
+      expect(useRulesStore.getState().lastRules).toEqual(customRules);
+    });
+
+    it('clears pending create rules on reset and leave before joined', () => {
+      const h = createHarness({ codes: ['AAAAAA', 'BBBBBB'] });
+      h.store.getState().createRoom('Aya', customRules);
+      h.store.getState().reset();
+      h.store.getState().joinRoom('K7M2QX', 'Aya');
+      let socket = h.lastSocket();
+      socket.open();
+      socket.emitMessage({
+        t: 'joined',
+        token: 'tok1',
+        seq: 1,
+        view: makeView(),
+      });
+      expect(socket.sent).toEqual([]);
+
+      h.store.getState().createRoom('Aya', customRules);
+      socket = h.lastSocket();
+      h.store.getState().leaveRoom();
+      h.store.getState().joinRoom('K7M2QX', 'Aya');
+      socket = h.lastSocket();
+      socket.open();
+      socket.emitMessage({
+        t: 'joined',
+        token: 'tok2',
+        seq: 1,
+        view: makeView(),
+      });
+      expect(socket.sent).toEqual([]);
+    });
+  });
+
   describe('leaveRoom and closeRoom', () => {
     it('sends leaveRoom, disposes the socket and sets terminal left', () => {
       const h = createHarness();
@@ -1460,6 +1764,30 @@ describe('session store', () => {
         inventory: { truth: 0, dare: 0 },
         creditedRounds: [],
         appliedPenaltyIds: [],
+      });
+      expect(h.store.getState().toasts).toHaveLength(0);
+    });
+
+    it('applies self wallet awards on state frames without a toast', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      const view = basicPlayingView({
+        walletAwards: [{ id: 'aw-1', playerId: 'p1', points: 150 }],
+      });
+
+      socket.emitMessage({ t: 'state', seq: 2, view, events: [] });
+
+      expect(useWalletStore.getState()).toMatchObject({
+        points: 150,
+        creditedRounds: ['award:aw-1'],
+      });
+      expect(h.store.getState().toasts).toHaveLength(0);
+
+      socket.emitMessage({ t: 'state', seq: 3, view, events: [] });
+
+      expect(useWalletStore.getState()).toMatchObject({
+        points: 150,
+        creditedRounds: ['award:aw-1'],
       });
       expect(h.store.getState().toasts).toHaveLength(0);
     });

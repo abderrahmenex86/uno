@@ -24,6 +24,7 @@ import { ShopSheet } from '@/components/sheets/ShopSheet';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import type { SavedRoom } from '@/storage/profile';
 import { useProfile } from '@/store/profile';
+import { useRulesStore } from '@/store/rules';
 import { useSession } from '@/store/session';
 import { useWalletStore } from '@/store/wallet';
 import { PaperBackground } from '@/theme/PaperBackground';
@@ -310,7 +311,8 @@ export function HomeScreen() {
 
   const handleCreate = (name: string) => {
     void useProfile.getState().setName(name);
-    useSession.getState().createRoom(name);
+    const rules = useRulesStore.getState().lastRules ?? undefined;
+    useSession.getState().createRoom(name, rules);
   };
 
   const handleJoin = (roomCode: string, name: string) => {

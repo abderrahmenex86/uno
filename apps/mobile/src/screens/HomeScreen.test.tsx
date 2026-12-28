@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { RulesConfig } from '@uno/protocol';
 import type { ReactNode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -10,6 +11,7 @@ import {
 } from '@/screens/HomeScreen';
 import type { SavedRoom } from '@/storage/profile';
 import { useProfile } from '@/store/profile';
+import { useRulesStore } from '@/store/rules';
 import { useSession } from '@/store/session';
 
 const mockRouter = {
@@ -321,6 +323,41 @@ describe('HomeView', () => {
       expect(useSession.getState().view).toBeNull();
     } finally {
       createRoom.mockRestore();
+      useProfile.setState({ name: '', recent: null, hydrated: false });
+    }
+  });
+
+  it('passes the remembered last rules to createRoom when creating a room', async () => {
+    await AsyncStorage.clear();
+    useProfile.setState({ name: '', recent: null, hydrated: false });
+    useSession.getState().reset();
+    const rules: RulesConfig = {
+      stackDraw2: true,
+      stackDraw4: false,
+      stackDraw4OnDraw2: false,
+      stackDraw2OnDraw4: false,
+      sevenZero: true,
+      jumpIn: false,
+      drawUntilPlayable: false,
+      challengeWild4: true,
+      callUno: true,
+      matchMode: 'to500',
+    };
+    useRulesStore.setState({ lastRules: rules, hydrated: true });
+    const createRoom = jest
+      .spyOn(useSession.getState(), 'createRoom')
+      .mockImplementation(() => {});
+
+    try {
+      await render(<HomeScreen />, { wrapper: SafeAreaWrapper });
+      await act(async () => {});
+      await fireEvent.changeText(screen.getByLabelText('Your name'), 'Aya');
+      await fireEvent.press(screen.getByRole('button', { name: 'Create room' }));
+
+      expect(createRoom).toHaveBeenCalledWith('Aya', rules);
+    } finally {
+      createRoom.mockRestore();
+      useRulesStore.setState({ lastRules: null, hydrated: false });
       useProfile.setState({ name: '', recent: null, hydrated: false });
     }
   });

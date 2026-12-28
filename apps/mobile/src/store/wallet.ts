@@ -141,5 +141,11 @@ export function syncWalletFromView(view: RoomView): number {
       total += amount;
     }
   }
+  for (const award of view.walletAwards ?? []) {
+    if (award.playerId !== view.you.id) {
+      continue;
+    }
+    useWalletStore.getState().creditRound(`award:${award.id}`, award.points);
+  }
   return total;
 }

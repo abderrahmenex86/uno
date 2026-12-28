@@ -7,6 +7,7 @@ import type {
   ItemId,
   PublicEvent,
   RoomView,
+  RulesConfig,
   RulesConfigPatch,
   ServerMessage,
 } from '@uno/protocol';
@@ -28,6 +29,7 @@ import {
   type SavedRoom,
 } from '@/storage/profile';
 import { useProfile } from '@/store/profile';
+import { useRulesStore } from '@/store/rules';
 import { syncWalletFromView } from '@/store/wallet';
 
 export type SessionStatus = 'idle' | ConnectionStatus;
@@ -59,7 +61,7 @@ export interface SessionState {
   notice: string | null;
   terminal: ClosedReason | null;
   reveal: ChallengeReveal | null;
-  createRoom(name: string): void;
+  createRoom(name: string, rules?: RulesConfig): void;
   joinRoom(code: string, name: string): void;
   rejoinRoom(code: string, token: string, name: string): void;
   leaveRoom(): void;
@@ -73,6 +75,8 @@ export interface SessionState {
   sendAction(action: Action): void;
   useItem(itemId: ItemId, targetId: string, prompt: string): boolean;
   respondItem(pendingItemId: string, done: boolean): boolean;
+  forfeit(): boolean;
+  reportWallet(points: number): boolean;
   setForeground(foreground: boolean): void;
   toast(message: string): void;
   dismissToast(id: number): void;
@@ -128,6 +132,39 @@ function playerName(view: RoomView, playerId: string): string {
   );
 }
 
+function mergeRulesPatch(
+  base: RulesConfig,
+  patch: RulesConfigPatch,
+): RulesConfig {
+  return {
+    stackDraw2: patch.stackDraw2 ?? base.stackDraw2,
+    stackDraw4: patch.stackDraw4 ?? base.stackDraw4,
+    stackDraw4OnDraw2: patch.stackDraw4OnDraw2 ?? base.stackDraw4OnDraw2,
+    stackDraw2OnDraw4: patch.stackDraw2OnDraw4 ?? base.stackDraw2OnDraw4,
+    sevenZero: patch.sevenZero ?? base.sevenZero,
+    jumpIn: patch.jumpIn ?? base.jumpIn,
+    drawUntilPlayable: patch.drawUntilPlayable ?? base.drawUntilPlayable,
+    challengeWild4: patch.challengeWild4 ?? base.challengeWild4,
+    callUno: patch.callUno ?? base.callUno,
+    matchMode: patch.matchMode ?? base.matchMode,
+  };
+}
+
+function rulesEqual(first: RulesConfig, second: RulesConfig): boolean {
+  return (
+    first.stackDraw2 === second.stackDraw2 &&
+    first.stackDraw4 === second.stackDraw4 &&
+    first.stackDraw4OnDraw2 === second.stackDraw4OnDraw2 &&
+    first.stackDraw2OnDraw4 === second.stackDraw2OnDraw4 &&
+    first.sevenZero === second.sevenZero &&
+    first.jumpIn === second.jumpIn &&
+    first.drawUntilPlayable === second.drawUntilPlayable &&
+    first.challengeWild4 === second.challengeWild4 &&
+    first.callUno === second.callUno &&
+    first.matchMode === second.matchMode
+  );
+}
+
 function defaultCreateSocket(options: RoomSocketOptions): RoomSocketLike {
   return new RoomSocket(options);
 }
@@ -161,6 +198,7 @@ export function createSessionStore(
     let joinName = '';
     let joinToken: string | null = null;
     let sessionToken: string | null = null;
+    let pendingCreateRules: RulesConfig | null = null;
     let createAttempts = 0;
     let toastCounter = 0;
     let joinTimer: ReturnType<typeof setTimeout> | null = null;
@@ -217,6 +255,7 @@ export function createSessionStore(
       joinName = '';
       joinToken = null;
       sessionToken = null;
+      pendingCreateRules = null;
       createAttempts = 0;
     }
 
@@ -268,6 +307,7 @@ export function createSessionStore(
 
     function failJoin(code: ErrorCode): void {
       clearSocket();
+      pendingCreateRules = null;
       set({
         joining: false,
         status: 'closed',
@@ -285,11 +325,12 @@ export function createSessionStore(
     return {
       ...cleanState(),
 
-      createRoom: (name) => {
+      createRoom: (name, rules) => {
         clearSocket();
         clearJoinContext();
         mode = 'create';
         joinName = name;
+        pendingCreateRules = rules ?? null;
         const code = deps.generateCode();
         targetCode = code;
         set({
@@ -378,6 +419,17 @@ export function createSessionStore(
       },
 
       updateSettings: (patch) => {
+        const view = get().view;
+        if (view !== null && view.you.isHost && view.phase === 'lobby') {
+          const next = mergeRulesPatch(view.settings, patch);
+          try {
+            void Promise.resolve(
+              useRulesStore.getState().setLastRules(next),
+            ).catch(() => undefined);
+          } catch {
+            // Best effort persistence must not block the settings command.
+          }
+        }
         sendCommand({ t: 'updateSettings', patch });
       },
 
@@ -406,6 +458,10 @@ export function createSessionStore(
 
       respondItem: (pendingItemId, done) =>
         sendCommand({ t: 'respondItem', pendingItemId, done }),
+
+      forfeit: () => sendCommand({ t: 'forfeit' }),
+
+      reportWallet: (points) => sendCommand({ t: 'wallet', points }),
 
       setForeground: (foreground) => {
         socket?.setForeground(foreground);
@@ -444,6 +500,8 @@ export function createSessionStore(
           sessionToken = activeToken;
           joinToken = activeToken;
           createAttempts = 0;
+          const createRules = mode === 'create' ? pendingCreateRules : null;
+          pendingCreateRules = null;
           if (activeToken !== null) {
             const savedAt = deps.now();
             void Promise.resolve(
@@ -468,6 +526,12 @@ export function createSessionStore(
             events: [],
             eventKey: state.eventKey + 1,
           }));
+          if (
+            createRules !== null &&
+            !rulesEqual(createRules, message.view.settings)
+          ) {
+            sendCommand({ t: 'updateSettings', patch: createRules });
+          }
           const penalized = deps.walletSync(message.view);
           if (penalized > 0) {
             get().toast(
