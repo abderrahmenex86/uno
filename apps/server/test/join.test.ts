@@ -59,6 +59,7 @@ describe('RoomDO create and join', () => {
           cardCount: 0,
           score: 0,
           nextRoundExtraCards: 0,
+          walletPoints: 0,
         },
       ],
       you: { id: playerId, name: 'Aya', isHost: true },
@@ -76,6 +77,8 @@ describe('RoomDO create and join', () => {
     expect(seat).toBeDefined();
     if (!seat) return;
     expect(seat.nextRoundExtraCards).toBe(0);
+    expect(seat.walletPoints).toBe(0);
+    expect(snapshot.offlineAbortAt).toBeNull();
     expect(snapshot.pendingItems).toEqual([]);
     expect(snapshot.walletPenalties).toEqual([]);
     expect(seat.tokenHash).toMatch(/^[0-9a-f]{64}$/);

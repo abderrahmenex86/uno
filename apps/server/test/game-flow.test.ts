@@ -306,10 +306,6 @@ describe('Game flow', () => {
 
     const seqBeforeLobby = s.seq;
     b.send({ t: 'backToLobby' });
-    expect((await nextError(b)).code).toBe('not_host');
-    expect((await getRoom(code))?.seq).toBe(seqBeforeLobby);
-
-    a.send({ t: 'backToLobby' });
     const lobbyA = expectState(await waitForClientSeq(a, seqBeforeLobby + 1));
     const lobbyB = expectState(await waitForClientSeq(b, seqBeforeLobby + 1));
     for (const state of [lobbyA, lobbyB]) {
@@ -340,6 +336,10 @@ describe('Game flow', () => {
     const b = await joinRoom(code, 'Bilal');
     await waitForClientSeq(a, 2);
 
+    b.send({ t: 'backToLobby' });
+    expect((await nextError(b)).code).toBe('wrong_phase');
+    expect((await getRoom(code))?.seq).toBe(2);
+
     a.send({ t: 'updateSettings', patch: { matchMode: 'to500' } });
     await waitForClientSeq(a, 3);
     await waitForClientSeq(b, 3);
@@ -351,6 +351,8 @@ describe('Game flow', () => {
     expect((await nextError(b)).code).toBe('wrong_phase');
     a.send({ t: 'backToLobby' });
     expect((await nextError(a)).code).toBe('wrong_phase');
+    b.send({ t: 'backToLobby' });
+    expect((await nextError(b)).code).toBe('wrong_phase');
 
     const map = new Map<string, TestClient>([
       [a.playerId, a],
@@ -362,5 +364,74 @@ describe('Game flow', () => {
     b.send({ t: 'rematch' });
     expect((await nextError(b)).code).toBe('wrong_phase');
     expect((await getRoom(code))?.seq).toBe(seqBeforeRematch);
+  });
+
+  it('allows a non-host to return to the lobby from roundOver and keeps settings', async () => {
+    const code = 'BCDEFG';
+    const a = await createRoom(code, 'Aya');
+    const b = await joinRoom(code, 'Bilal');
+    await waitForClientSeq(a, 2);
+    a.send({ t: 'updateSettings', patch: { matchMode: 'to500', stackDraw2: true } });
+    const configured = expectState(await waitForClientSeq(a, 3));
+    await waitForClientSeq(b, 3);
+    a.send({ t: 'startGame' });
+    await waitForClientSeq(a, 4);
+    await waitForClientSeq(b, 4);
+
+    const roundOver = await driveToNonPlaying(
+      code,
+      new Map<string, TestClient>([
+        [a.playerId, a],
+        [b.playerId, b],
+      ]),
+    );
+    expect(roundOver.phase).toBe('roundOver');
+    expect(roundOver.engine?.roundResult).not.toBeNull();
+
+    b.send({ t: 'backToLobby' });
+    const lobbyA = expectState(await waitForClientSeq(a, roundOver.seq + 1));
+    const lobbyB = expectState(await waitForClientSeq(b, roundOver.seq + 1));
+    for (const state of [lobbyA, lobbyB]) {
+      expect(state.seq).toBe(roundOver.seq + 1);
+      expect(state.view.phase).toBe('lobby');
+      expect(state.view.game).toBeNull();
+      expect(state.events).toEqual([]);
+      expect(state.view.players).toHaveLength(2);
+      expect(state.view.settings).toEqual(configured.view.settings);
+    }
+    const lobbySnapshot = await getRoom(code);
+    expect(lobbySnapshot?.engine).toBeNull();
+    expect(lobbySnapshot?.matchId).toBeNull();
+    expect(lobbySnapshot?.offlineAbortAt).toBeNull();
+    expect(lobbySnapshot?.phase).toBe('lobby');
+
+    a.send({ t: 'startGame' });
+    const restarted = expectState(await waitForClientSeq(a, roundOver.seq + 2));
+    expect(restarted.view.phase).toBe('playing');
+    expect(restarted.view.settings.stackDraw2).toBe(true);
+  });
+
+  it('still allows the host to return to the lobby from matchOver', async () => {
+    const code = 'CDEFGH';
+    const a = await createRoom(code, 'Aya');
+    const b = await joinRoom(code, 'Bilal');
+    await waitForClientSeq(a, 2);
+    a.send({ t: 'startGame' });
+    await waitForClientSeq(a, 3);
+    await waitForClientSeq(b, 3);
+    const ended = await driveToNonPlaying(
+      code,
+      new Map<string, TestClient>([
+        [a.playerId, a],
+        [b.playerId, b],
+      ]),
+    );
+    expect(ended.phase).toBe('matchOver');
+
+    a.send({ t: 'backToLobby' });
+    const lobbyA = expectState(await waitForClientSeq(a, ended.seq + 1));
+    expect(lobbyA.view.phase).toBe('lobby');
+    expect(lobbyA.view.hostId).toBe(a.playerId);
+    expect(lobbyA.view.game).toBeNull();
   });
 });

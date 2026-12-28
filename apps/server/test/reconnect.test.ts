@@ -72,6 +72,13 @@ describe('Reconnect, replacement, and hibernation', () => {
     const bHandBefore = engineBefore.players.find((player) => player.id === b.playerId)?.hand;
     if (!bHandBefore) throw new Error('missing B hand');
     const bWasActor = engineBefore.currentPlayerId === b.playerId;
+    if (bWasActor) {
+      expect(offline.offlineAbortAt).not.toBeNull();
+      expect(offlineState.view.offlineWaitInMs).not.toBeNull();
+    } else {
+      expect(offline.offlineAbortAt).toBeNull();
+      expect(offlineState.view.offlineWaitInMs).toBeNull();
+    }
 
     if (!b.token) throw new Error('missing B token');
     const b2 = await connect(code);
@@ -79,6 +86,7 @@ describe('Reconnect, replacement, and hibernation', () => {
     const joined = expectJoined(await b2.next((m) => m.t === 'joined'));
     expect('token' in joined).toBe(false);
     expect(joined.view.you.id).toBe(b.playerId);
+    expect(joined.view.offlineWaitInMs).toBeNull();
     expect(
       joined.view.players.find((player) => player.id === b.playerId)?.online,
     ).toBe(true);
@@ -95,8 +103,10 @@ describe('Reconnect, replacement, and hibernation', () => {
       return room.seq > offline.seq && seat?.online === true;
     });
     expect(online.seq).toBe(offline.seq + 1);
+    expect(online.offlineAbortAt).toBeNull();
     expect(joined.seq).toBe(online.seq);
     const stateA = expectState(await waitForClientSeq(a, online.seq));
+    expect(stateA.view.offlineWaitInMs).toBeNull();
     expect(
       stateA.view.players.find((player) => player.id === b.playerId)?.online,
     ).toBe(true);

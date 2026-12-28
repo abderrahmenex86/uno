@@ -7,7 +7,7 @@ import {
   type StateMessage,
 } from '@uno/protocol';
 import {
-  AUTOPLAY_DELAY_MS,
+  OFFLINE_ABORT_MS,
   HEARTBEAT_STALE_MS,
   HOST_TRANSFER_MS,
 } from '../src/timings';
@@ -54,8 +54,8 @@ async function waitForRoomGone(code: string): Promise<void> {
   }
 }
 
-describe('Presence deadlines, alarms, auto-play, host transfer, and expiry', () => {
-  it('marks the actor offline on close and schedules the auto-play alarm', async () => {
+describe('Presence deadlines, alarms, offline wait, host transfer, and expiry', () => {
+  it('marks the actor offline on close and schedules the offline-abort alarm', async () => {
     const code = 'ABCDEF';
     const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
     if (!a || !b) throw new Error('missing clients');
@@ -82,6 +82,11 @@ describe('Presence deadlines, alarms, auto-play, host transfer, and expiry', () 
     }
     expect(actorSeat.offlineSince).toBeGreaterThanOrEqual(closedAt - 50);
     expect(actorSeat.offlineSince).toBeLessThanOrEqual(Date.now() + 50);
+    expect(offline.offlineAbortAt).not.toBeNull();
+    if (offline.offlineAbortAt === null) {
+      throw new Error('missing offlineAbortAt');
+    }
+    expect(offline.offlineAbortAt).toBe(actorSeat.offlineSince + OFFLINE_ABORT_MS);
 
     const state = expectState(await waitForClientSeq(watcher, offline.seq));
     expect(state.seq).toBe(offline.seq);
@@ -93,18 +98,16 @@ describe('Presence deadlines, alarms, auto-play, host transfer, and expiry', () 
       throw new Error('missing offlineWaitInMs');
     }
     expect(state.view.offlineWaitInMs).toBeGreaterThan(0);
-    expect(state.view.offlineWaitInMs).toBeLessThanOrEqual(AUTOPLAY_DELAY_MS);
+    expect(state.view.offlineWaitInMs).toBeLessThanOrEqual(OFFLINE_ABORT_MS);
 
     const alarm = await getAlarm(code);
     expect(alarm).not.toBeNull();
     if (alarm === null) throw new Error('missing alarm');
-    expect(alarm).toBeLessThanOrEqual(
-      actorSeat.offlineSince + AUTOPLAY_DELAY_MS + 50,
-    );
+    expect(alarm).toBeLessThanOrEqual(offline.offlineAbortAt + 50);
     await actor.closed;
   });
 
-  it('auto-plays for an offline actor after the grace period', async () => {
+  it('aborts the match to the lobby when the offline wait expires', async () => {
     const code = 'GHJKMN';
     const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
     if (!a || !b) throw new Error('missing clients');
@@ -115,35 +118,39 @@ describe('Presence deadlines, alarms, auto-play, host transfer, and expiry', () 
     const watcher = actor === a ? b : a;
 
     const offline = await closeAndAwaitOffline(code, actor, watcher);
+    expect(offline.offlineAbortAt).not.toBeNull();
     await patchRoom(code, (room) => {
-      const seat = room.seats.find((candidate) => candidate.id === actorId);
-      if (!seat) throw new Error('missing actor seat');
-      seat.offlineSince = Date.now() - (AUTOPLAY_DELAY_MS + 50);
+      room.offlineAbortAt = Date.now() - 50;
     });
 
     await triggerAlarm(code);
-    const after = await waitForSnapshot(code, (room) => room.seq > offline.seq);
+    const after = await waitForSnapshot(
+      code,
+      (room) => room.seq > offline.seq && room.phase === 'lobby',
+    );
+    expect(after.engine).toBeNull();
+    expect(after.matchId).toBeNull();
+    expect(after.offlineAbortAt).toBeNull();
+    expect(after.seats).toHaveLength(2);
+    expect(after.seats.find((seat) => seat.id === actorId)?.online).toBe(false);
+    expect(after.seats.every((seat) => seat.walletPoints === 0)).toBe(true);
+    expect(after.walletPenalties).toEqual([]);
+
     const state = expectState(await waitForClientSeq(watcher, after.seq));
     expect(state.seq).toBe(after.seq);
-    expect(state.events.length).toBeGreaterThan(0);
-    if (after.phase === 'matchOver') {
-      expect(after.engine?.roundResult).not.toBeNull();
-    } else {
-      expect(after.phase).toBe('playing');
-      expect(after.engine?.currentPlayerId).toBe(watcher.playerId);
-      expect(state.view.offlineWaitInMs).toBeNull();
-    }
+    expect(state.events).toEqual([]);
+    expect(state.view.phase).toBe('lobby');
+    expect(state.view.game).toBeNull();
+    expect(state.view.players).toHaveLength(2);
+    expect(state.view.offlineWaitInMs).toBeNull();
   });
 
-  it('pauses auto-play when everyone is offline and resumes on reconnect', async () => {
+  it('aborts at the deadline even when every seat is offline', async () => {
     const code = 'PQRSTU';
     const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
     if (!a || !b) throw new Error('missing clients');
     const started = await startGame(code, a);
     if (!started.engine) throw new Error('missing engine');
-    const actorId = started.engine.currentPlayerId;
-    const actor = actorId === a.playerId ? a : b;
-    const other = actor === a ? b : a;
 
     a.close(1000);
     b.close(1000);
@@ -154,43 +161,31 @@ describe('Presence deadlines, alarms, auto-play, host transfer, and expiry', () 
         room.seats.length === 2 &&
         room.seats.every((seat) => !seat.online && seat.activeConnId === null),
     );
-    const engineBefore = JSON.stringify(offline.engine);
+    expect(offline.offlineAbortAt).not.toBeNull();
+    if (offline.offlineAbortAt === null) throw new Error('missing offlineAbortAt');
+    const alarm = await getAlarm(code);
+    expect(alarm).not.toBeNull();
+    if (alarm === null) throw new Error('missing alarm');
+    expect(alarm).toBeLessThanOrEqual(offline.offlineAbortAt + 50);
+
     const seqBefore = offline.seq;
-
     await patchRoom(code, (room) => {
-      const seat = room.seats.find((candidate) => candidate.id === actorId);
-      if (!seat) throw new Error('missing actor seat');
-      seat.offlineSince = Date.now() - (AUTOPLAY_DELAY_MS + 50);
+      room.offlineAbortAt = Date.now() - 50;
     });
-
     await triggerAlarm(code);
-    const paused = await getRoom(code);
-    if (!paused) throw new Error('missing room after paused alarm');
-    expect(JSON.stringify(paused.engine)).toBe(engineBefore);
-    expect(paused.seq).toBe(seqBefore);
-
-    if (!other.token) throw new Error('missing token');
-    const reconnected = await connect(code);
-    reconnected.send({ t: 'join', token: other.token });
-    const joined = expectJoined(await reconnected.next((m) => m.t === 'joined'));
-    expect(joined.view.you.id).toBe(other.playerId);
-    expect(joined.view.offlineWaitInMs).not.toBeNull();
-    expect(joined.view.offlineWaitInMs).toBe(0);
-
-    await triggerAlarm(code);
-    const resumed = await waitForSnapshot(
+    const after = await waitForSnapshot(
       code,
-      (room) =>
-        room.seq > joined.seq &&
-        (room.phase === 'matchOver' ||
-          room.engine?.currentPlayerId === other.playerId),
+      (room) => room.seq > seqBefore && room.phase === 'lobby',
     );
-    expect(resumed.seq).toBeGreaterThan(joined.seq);
-    const state = expectState(await waitForClientSeq(reconnected, resumed.seq));
-    expect(state.seq).toBe(resumed.seq);
+    expect(after.engine).toBeNull();
+    expect(after.matchId).toBeNull();
+    expect(after.offlineAbortAt).toBeNull();
+    expect(after.seats).toHaveLength(2);
+    expect(after.seats.every((seat) => !seat.online)).toBe(true);
+    expect(after.walletPenalties).toEqual([]);
   });
 
-  it('auto-plays multiple consecutive offline actors in one alarm', async () => {
+  it('does not auto-play or skip multiple consecutive offline actors', async () => {
     const code = 'CDEFGH';
     const clients = await invitePlayers(code, ['Aya', 'Bilal', 'Chloé', 'Dina']);
     const [a] = clients;
@@ -209,32 +204,56 @@ describe('Presence deadlines, alarms, auto-play, host transfer, and expiry', () 
     const nextId = nextPlayer.id;
     expect(nextId).not.toBe(actorId);
 
-    const dueAt = Date.now() - (AUTOPLAY_DELAY_MS + 50);
-    await patchRoom(code, (room) => {
-      for (const seat of room.seats) {
-        if (seat.id === actorId || seat.id === nextId) {
-          seat.online = false;
-          seat.offlineSince = dueAt;
-        }
-      }
-    });
-
-    await triggerAlarm(code);
-    const after = await waitForSnapshot(code, (room) => room.seq > started.seq);
-    if (after.phase !== 'matchOver') {
-      expect(after.phase).toBe('playing');
-      const currentSeat = after.seats.find(
-        (seat) => seat.id === after.engine?.currentPlayerId,
-      );
-      expect(currentSeat?.online).toBe(true);
-    }
+    const actorClient = clients.find((client) => client.playerId === actorId);
+    const nextClient = clients.find((client) => client.playerId === nextId);
     const watcher = clients.find(
       (client) => client.playerId !== actorId && client.playerId !== nextId,
     );
-    if (!watcher) throw new Error('missing online watcher');
+    if (!actorClient || !nextClient || !watcher) {
+      throw new Error('missing clients');
+    }
+    actorClient.close(1000);
+    nextClient.close(1000);
+    await Promise.all([actorClient.closed, nextClient.closed]);
+
+    const offline = await waitForSnapshot(
+      code,
+      (room) =>
+        room.seats.length === 4 &&
+        room.seats.find((seat) => seat.id === actorId)?.online === false &&
+        room.seats.find((seat) => seat.id === nextId)?.online === false,
+    );
+    expect(offline.offlineAbortAt).not.toBeNull();
+    const engineBefore = JSON.stringify(offline.engine);
+
+    await triggerAlarm(code);
+    const beforeDeadline = await getRoom(code);
+    if (!beforeDeadline) throw new Error('missing room before deadline');
+    expect(JSON.stringify(beforeDeadline.engine)).toBe(engineBefore);
+    expect(beforeDeadline.seq).toBe(offline.seq);
+    expect(beforeDeadline.engine?.currentPlayerId).toBe(actorId);
+
+    await waitForClientSeq(watcher, offline.seq);
+    await patchRoom(code, (room) => {
+      room.offlineAbortAt = Date.now() - 50;
+    });
+    await triggerAlarm(code);
+    const after = await waitForSnapshot(
+      code,
+      (room) => room.seq > offline.seq && room.phase === 'lobby',
+    );
+    expect(after.engine).toBeNull();
+    expect(after.offlineAbortAt).toBeNull();
+    expect(after.seats).toHaveLength(4);
     const state = expectState(await waitForClientSeq(watcher, after.seq));
     expect(state.seq).toBe(after.seq);
-    expect(state.events.length).toBeGreaterThan(0);
+    expect(state.events).toEqual([]);
+    expect(state.view.phase).toBe('lobby');
+    expect(state.view.offlineWaitInMs).toBeNull();
+    expect(state.view.players).toHaveLength(4);
+    expect(state.view.players.filter((player) => !player.online).length).toBeGreaterThanOrEqual(
+      2,
+    );
   });
 
   it('does not mutate the game when the current actor is online', async () => {
@@ -251,7 +270,7 @@ describe('Presence deadlines, alarms, auto-play, host transfer, and expiry', () 
     expect(JSON.stringify(after.engine)).toBe(engineBefore);
   });
 
-  it('auto-plays the final card and ends the round', async () => {
+  it('does not auto-play an offline actor final card', async () => {
     const code = 'JKMN23';
     const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
     if (!a || !b) throw new Error('missing clients');
@@ -261,34 +280,29 @@ describe('Presence deadlines, alarms, auto-play, host transfer, and expiry', () 
     const actor = actorId === a.playerId ? a : b;
     const watcher = actor === a ? b : a;
 
+    const offline = await closeAndAwaitOffline(code, actor, watcher);
+    expect(offline.offlineAbortAt).not.toBeNull();
+
     await patchRoom(code, (room) => {
-      const seat = room.seats.find((candidate) => candidate.id === actorId);
-      if (!seat) throw new Error('missing actor seat');
-      seat.online = false;
-      seat.offlineSince = Date.now() - (AUTOPLAY_DELAY_MS + 50);
       const currentEngine = room.engine;
       if (!currentEngine) throw new Error('missing engine');
       const player = currentEngine.players.find((candidate) => candidate.id === actorId);
       if (!player) throw new Error('missing actor engine player');
       player.hand = [{ id: 'test:wild', kind: 'wild', color: null, value: null }];
     });
+    const before = await getRoom(code);
+    if (!before) throw new Error('missing room');
+    const engineBefore = JSON.stringify(before.engine);
 
     await triggerAlarm(code);
-    const ended = await waitForSnapshot(
-      code,
-      (room) => room.seq > started.seq && room.phase === 'matchOver',
-    );
-    expect(ended.engine?.phase).toBe('matchOver');
-    expect(ended.engine?.roundResult).not.toBeNull();
-    expect(ended.engine?.roundResult?.matchWinnerId).toBe(actorId);
-
-    const state = expectState(await waitForClientSeq(watcher, ended.seq));
-    expect(state.seq).toBe(ended.seq);
-    expect(state.view.phase).toBe('matchOver');
-    expect(state.view.game).not.toBeNull();
-    expect(state.view.game?.roundResult).not.toBeNull();
-    expect(state.events.some((event) => event.type === 'roundEnded')).toBe(true);
-    expect(state.view.offlineWaitInMs).toBeNull();
+    const after = await getRoom(code);
+    if (!after) throw new Error('missing room after alarm');
+    expect(after.phase).toBe('playing');
+    expect(after.seq).toBe(before.seq);
+    expect(JSON.stringify(after.engine)).toBe(engineBefore);
+    expect(after.engine?.phase).toBe('playing');
+    expect(after.engine?.roundResult).toBeNull();
+    expect(after.offlineAbortAt).not.toBeNull();
   });
 
   it('marks a stale heartbeat offline and restores presence on hb', async () => {
@@ -322,11 +336,22 @@ describe('Presence deadlines, alarms, auto-play, host transfer, and expiry', () 
     const staleSeat = stale.seats.find((seat) => seat.id === actorId);
     expect(staleSeat?.online).toBe(false);
     expect(typeof staleSeat?.offlineSince).toBe('number');
+    expect(stale.offlineAbortAt).not.toBeNull();
+    if (stale.offlineAbortAt === null || staleSeat?.offlineSince == null) {
+      throw new Error('missing offline deadline');
+    }
+    expect(stale.offlineAbortAt).toBe(staleSeat.offlineSince + OFFLINE_ABORT_MS);
     const offlineState = expectState(await waitForClientSeq(watcher, stale.seq));
     expect(offlineState.seq).toBe(stale.seq);
     expect(
       offlineState.view.players.find((player) => player.id === actorId)?.online,
     ).toBe(false);
+    expect(offlineState.view.offlineWaitInMs).not.toBeNull();
+    if (offlineState.view.offlineWaitInMs === null) {
+      throw new Error('missing offlineWaitInMs');
+    }
+    expect(offlineState.view.offlineWaitInMs).toBeGreaterThan(0);
+    expect(offlineState.view.offlineWaitInMs).toBeLessThanOrEqual(OFFLINE_ABORT_MS);
     expect(actor.ws.readyState).toBe(1);
 
     actor.send({ t: 'hb' });
@@ -343,11 +368,13 @@ describe('Presence deadlines, alarms, auto-play, host transfer, and expiry', () 
       },
     );
     expect(restored.seq).toBe(stale.seq + 1);
+    expect(restored.offlineAbortAt).toBeNull();
     const onlineState = expectState(await waitForClientSeq(watcher, restored.seq));
     expect(onlineState.seq).toBe(restored.seq);
     expect(
       onlineState.view.players.find((player) => player.id === actorId)?.online,
     ).toBe(true);
+    expect(onlineState.view.offlineWaitInMs).toBeNull();
   });
 
   it('transfers host to the next online seat when the host stays offline', async () => {

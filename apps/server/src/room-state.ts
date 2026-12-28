@@ -18,6 +18,7 @@ export interface SeatState {
   offlineSince: number | null;
   lastSeenAt: number;
   nextRoundExtraCards: number;
+  walletPoints: number;
 }
 
 export interface PendingItemState {
@@ -46,6 +47,7 @@ export interface RoomSnapshot {
   seats: SeatState[];
   engine: GameState | null;
   matchId: string | null;
+  offlineAbortAt: number | null;
   pendingItems: PendingItemState[];
   walletPenalties: WalletPenaltyState[];
 }
@@ -62,10 +64,14 @@ export function touchRoom(room: RoomSnapshot, now: number): void {
 
 export function normalizeRoomSnapshot(room: RoomSnapshot): RoomSnapshot {
   room.matchId ??= null;
+  room.offlineAbortAt ??= null;
   room.pendingItems ??= [];
   room.walletPenalties ??= [];
   for (const seat of room.seats) {
     seat.nextRoundExtraCards ??= 0;
+    seat.walletPoints = Number.isFinite(seat.walletPoints)
+      ? Math.max(0, Math.floor(seat.walletPoints))
+      : 0;
   }
   return room;
 }
@@ -88,6 +94,7 @@ export function createLobbyRoom(input: {
     offlineSince: null,
     lastSeenAt: input.now,
     nextRoundExtraCards: 0,
+    walletPoints: 0,
   };
   const room: RoomSnapshot = {
     code: input.code,
@@ -101,6 +108,7 @@ export function createLobbyRoom(input: {
     seats: [seat],
     engine: null,
     matchId: null,
+    offlineAbortAt: null,
     pendingItems: [],
     walletPenalties: [],
   };

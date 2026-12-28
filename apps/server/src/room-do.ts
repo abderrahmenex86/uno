@@ -15,7 +15,6 @@ import {
   type ServerMessage,
 } from '@uno/protocol';
 import {
-  autoPlayActions,
   createMatch,
   makeConfig,
   reduce,
@@ -38,11 +37,11 @@ import {
   type SocketAttachment,
 } from './room-state';
 import {
-  AUTOPLAY_DELAY_MS,
   HEARTBEAT_STALE_MS,
   HOST_TRANSFER_MS,
+  OFFLINE_ABORT_MS,
 } from './timings';
-import { autoPlayAt, buildRoomView } from './views';
+import { buildRoomView } from './views';
 
 type JoinMessage = Extract<ClientMessage, { t: 'join' }>;
 
@@ -75,6 +74,34 @@ function freshSeed(): number {
 
 function matchPlayers(room: RoomSnapshot): { id: string; name: string }[] {
   return room.seats.map((seat) => ({ id: seat.id, name: seat.name }));
+}
+
+function hasOfflineAbort(room: RoomSnapshot): boolean {
+  return room.offlineAbortAt !== null && room.offlineAbortAt !== undefined;
+}
+
+function refreshOfflineAbort(room: RoomSnapshot, now: number): boolean {
+  if (room.phase !== 'playing' || room.engine === null || room.engine.phase !== 'playing') {
+    if (hasOfflineAbort(room)) {
+      room.offlineAbortAt = null;
+      return true;
+    }
+    return false;
+  }
+  const engine = room.engine;
+  const actorSeat = room.seats.find((seat) => seat.id === engine.currentPlayerId);
+  if (!actorSeat || actorSeat.online) {
+    if (hasOfflineAbort(room)) {
+      room.offlineAbortAt = null;
+      return true;
+    }
+    return false;
+  }
+  if (!hasOfflineAbort(room)) {
+    room.offlineAbortAt = now + OFFLINE_ABORT_MS;
+    return true;
+  }
+  return false;
 }
 
 function hostOfflineDueAt(room: RoomSnapshot): number | null {
@@ -152,8 +179,9 @@ export class RoomDO extends DurableObject<Env> {
     }
     const hostDue = hostOfflineDueAt(room);
     if (hostDue !== null && hostDue < deadline) deadline = hostDue;
-    const autoPlay = autoPlayAt(room);
-    if (autoPlay !== null && autoPlay < deadline) deadline = autoPlay;
+    if (hasOfflineAbort(room) && room.offlineAbortAt !== null && room.offlineAbortAt < deadline) {
+      deadline = room.offlineAbortAt;
+    }
     return deadline;
   }
 
@@ -241,15 +269,15 @@ export class RoomDO extends DurableObject<Env> {
     ws: WebSocket,
     room: RoomSnapshot,
     now: number,
-    presenceChanged: boolean,
+    stateChanged: boolean,
     code: ErrorCode,
     message: string,
   ): Promise<void> {
-    if (presenceChanged) {
+    if (stateChanged) {
       room.seq += 1;
     }
     await this.persist(room, now);
-    if (presenceChanged) {
+    if (stateChanged) {
       this.broadcastState(room, now, [], ws);
     }
     this.sendError(ws, code, message);
@@ -352,16 +380,19 @@ export class RoomDO extends DurableObject<Env> {
 
     seat.lastSeenAt = now;
     touchRoom(room, now);
-    let presenceChanged = false;
+    let stateChanged = false;
     if (!seat.online) {
       seat.online = true;
       seat.offlineSince = null;
-      presenceChanged = true;
+      stateChanged = true;
+    }
+    if (refreshOfflineAbort(room, now)) {
+      stateChanged = true;
     }
 
     switch (msg.t) {
       case 'hb': {
-        if (presenceChanged) {
+        if (stateChanged) {
           room.seq += 1;
           await this.persist(room, now);
           this.broadcastState(room, now, []);
@@ -372,7 +403,7 @@ export class RoomDO extends DurableObject<Env> {
       }
 
       case 'sync': {
-        if (presenceChanged) {
+        if (stateChanged) {
           room.seq += 1;
           await this.persist(room, now);
           this.broadcastState(room, now, []);
@@ -394,7 +425,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'not_host',
             'Only the host can change settings',
           );
@@ -405,7 +436,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'wrong_phase',
             'Settings can only be changed in the lobby',
           );
@@ -418,7 +449,7 @@ export class RoomDO extends DurableObject<Env> {
         if (settingsChanged) {
           room.settings = nextSettings;
         }
-        if (settingsChanged || presenceChanged) {
+        if (settingsChanged || stateChanged) {
           room.seq += 1;
           await this.persist(room, now);
           this.broadcastState(room, now, []);
@@ -434,7 +465,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'not_host',
             'Only the host can remove players',
           );
@@ -446,7 +477,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'unknown_player',
             'Player not found',
           );
@@ -457,7 +488,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'illegal_action',
             'The host cannot remove themselves',
           );
@@ -468,7 +499,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'player_online',
             'Players can only be removed while offline mid-game',
           );
@@ -486,6 +517,7 @@ export class RoomDO extends DurableObject<Env> {
           this.closeBoundSocket(targetId, targetConnId, 'removed', CLOSE_CODES.removed);
           return;
         }
+        refreshOfflineAbort(room, now);
         room.seq += 1;
         await this.persist(room, now);
         this.closeBoundSocket(targetId, targetConnId, 'removed', CLOSE_CODES.removed);
@@ -523,6 +555,7 @@ export class RoomDO extends DurableObject<Env> {
           }
           room.hostId = nextHost.id;
         }
+        refreshOfflineAbort(room, now);
         room.seq += 1;
         await this.persist(room, now);
         this.closeWith(ws, 'left', CLOSE_CODES.left);
@@ -536,7 +569,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'not_host',
             'Only the host can close the room',
           );
@@ -575,7 +608,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'not_host',
             'Only the host can start the game',
           );
@@ -586,7 +619,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'wrong_phase',
             'The game can only be started in the lobby',
           );
@@ -597,7 +630,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'not_enough_players',
             'At least two players are required to start',
           );
@@ -627,6 +660,7 @@ export class RoomDO extends DurableObject<Env> {
         }
         room.pendingItems = [];
         room.phase = 'playing';
+        refreshOfflineAbort(room, now);
         room.seq += 1;
         await this.persist(room, now);
         this.broadcastState(room, now, []);
@@ -639,7 +673,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'wrong_phase',
             'Actions are only allowed while playing',
           );
@@ -651,7 +685,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'illegal_action',
             result.error.message,
           );
@@ -662,6 +696,7 @@ export class RoomDO extends DurableObject<Env> {
         if (room.engine === null) {
           room.matchId = null;
         }
+        refreshOfflineAbort(room, now);
         room.seq += 1;
         await this.persist(room, now);
         this.broadcastState(room, now, result.events);
@@ -674,7 +709,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'wrong_phase',
             'The next round can only be started after a round ends',
           );
@@ -685,7 +720,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'not_enough_players',
             'At least two players are required to start the next round',
           );
@@ -693,6 +728,7 @@ export class RoomDO extends DurableObject<Env> {
         }
         room.engine = startNextRound(room.engine, freshSeed());
         room.phase = 'playing';
+        refreshOfflineAbort(room, now);
         room.seq += 1;
         await this.persist(room, now);
         this.broadcastState(room, now, []);
@@ -705,7 +741,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'wrong_phase',
             'A rematch can only be started after the match ends',
           );
@@ -716,7 +752,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'not_enough_players',
             'At least two players are required for a rematch',
           );
@@ -729,6 +765,7 @@ export class RoomDO extends DurableObject<Env> {
         });
         room.matchId = crypto.randomUUID();
         room.phase = 'playing';
+        refreshOfflineAbort(room, now);
         room.seq += 1;
         await this.persist(room, now);
         this.broadcastState(room, now, []);
@@ -736,23 +773,12 @@ export class RoomDO extends DurableObject<Env> {
       }
 
       case 'backToLobby': {
-        if (room.hostId !== seat.id) {
-          await this.rejectBoundCommand(
-            ws,
-            room,
-            now,
-            presenceChanged,
-            'not_host',
-            'Only the host can return to the lobby',
-          );
-          return;
-        }
         if (room.phase !== 'roundOver' && room.phase !== 'matchOver') {
           await this.rejectBoundCommand(
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'wrong_phase',
             'The room can only return to the lobby after a round or match ends',
           );
@@ -761,6 +787,7 @@ export class RoomDO extends DurableObject<Env> {
         room.engine = null;
         room.phase = 'lobby';
         room.matchId = null;
+        room.offlineAbortAt = null;
         room.seq += 1;
         await this.persist(room, now);
         this.broadcastState(room, now, []);
@@ -773,7 +800,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'wrong_phase',
             'Items can only be used in the lobby',
           );
@@ -785,7 +812,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'unknown_player',
             'That player is not in the room',
           );
@@ -796,7 +823,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'illegal_action',
             'Choose another player',
           );
@@ -821,7 +848,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'wrong_phase',
             'Items can only be responded to in the lobby',
           );
@@ -833,7 +860,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'illegal_action',
             'That item is no longer pending',
           );
@@ -844,7 +871,7 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            presenceChanged,
+            stateChanged,
             'illegal_action',
             'Only the buyer can confirm that item',
           );
@@ -874,6 +901,21 @@ export class RoomDO extends DurableObject<Env> {
         room.seq += 1;
         await this.persist(room, now);
         this.broadcastState(room, now, []);
+        return;
+      }
+
+      case 'wallet': {
+        const pointsChanged = seat.walletPoints !== msg.points;
+        if (pointsChanged) {
+          seat.walletPoints = msg.points;
+        }
+        if (pointsChanged || stateChanged) {
+          room.seq += 1;
+          await this.persist(room, now);
+          this.broadcastState(room, now, []);
+        } else {
+          await this.persist(room, now);
+        }
         return;
       }
     }
@@ -951,12 +993,14 @@ export class RoomDO extends DurableObject<Env> {
       seat.offlineSince = null;
       seat.lastSeenAt = now;
       touchRoom(room, now);
-      if (!wasOnline) {
+      const waitChanged = refreshOfflineAbort(room, now);
+      const stateChanged = !wasOnline || waitChanged;
+      if (stateChanged) {
         room.seq += 1;
       }
       ws.serializeAttachment({ playerId: seat.id, connId } satisfies SocketAttachment);
       await this.persist(room, now);
-      if (!wasOnline) {
+      if (stateChanged) {
         this.broadcastState(room, now, [], ws);
       }
       this.send(ws, {
@@ -997,6 +1041,7 @@ export class RoomDO extends DurableObject<Env> {
       offlineSince: null,
       lastSeenAt: now,
       nextRoundExtraCards: 0,
+      walletPoints: 0,
     };
     room.seats.push(seat);
     room.seq += 1;
@@ -1050,6 +1095,7 @@ export class RoomDO extends DurableObject<Env> {
       seat.online = false;
       seat.offlineSince = now;
     }
+    refreshOfflineAbort(room, now);
     room.seq += 1;
     await this.persist(room, now);
     this.broadcastState(room, now, []);
@@ -1069,62 +1115,6 @@ export class RoomDO extends DurableObject<Env> {
         // The socket is already closed.
       }
     }
-  }
-
-  private runAutoPlay(room: RoomSnapshot, now: number): EngineEvent[] | null {
-    const events: EngineEvent[] = [];
-    let applied = false;
-    for (let iteration = 0; iteration < 50; iteration += 1) {
-      if (room.phase !== 'playing') break;
-      const engine = room.engine;
-      if (!engine || engine.phase !== 'playing') break;
-      const actorId = engine.currentPlayerId;
-      const actorSeat = room.seats.find((seat) => seat.id === actorId);
-      if (
-        !actorSeat ||
-        actorSeat.online ||
-        actorSeat.offlineSince === null ||
-        actorSeat.offlineSince + AUTOPLAY_DELAY_MS > now
-      ) {
-        break;
-      }
-      const anotherOnline = room.seats.some(
-        (seat) => seat.id !== actorSeat.id && seat.online,
-      );
-      if (!anotherOnline) break;
-      const actions = autoPlayActions(engine);
-      if (actions.length === 0) break;
-
-      let nextEngine = engine;
-      const actionEvents: EngineEvent[] = [];
-      let failed = false;
-      for (const action of actions) {
-        const result = reduce(nextEngine, actorId, action);
-        if (!result.ok) {
-          failed = true;
-          console.error('Auto-play action failed', result.error);
-          break;
-        }
-        nextEngine = result.state;
-        actionEvents.push(...result.events);
-      }
-      if (failed) break;
-
-      room.engine = nextEngine;
-      events.push(...actionEvents);
-      applied = true;
-      if (nextEngine.phase !== 'playing') {
-        if (nextEngine.phase === 'aborted') {
-          room.engine = null;
-          room.phase = 'lobby';
-          room.matchId = null;
-        } else {
-          room.phase = phaseFromEngine(nextEngine.phase);
-        }
-        break;
-      }
-    }
-    return applied ? events : null;
   }
 
   override async alarm(): Promise<void> {
@@ -1168,15 +1158,22 @@ export class RoomDO extends DurableObject<Env> {
       }
     }
 
-    const autoEvents = this.runAutoPlay(room, now);
-    if (autoEvents !== null) {
+    if (refreshOfflineAbort(room, now)) {
+      changed = true;
+    }
+
+    if (room.offlineAbortAt !== null && room.offlineAbortAt <= now) {
+      room.engine = null;
+      room.phase = 'lobby';
+      room.matchId = null;
+      room.offlineAbortAt = null;
       changed = true;
     }
 
     if (changed) {
       room.seq += 1;
       await this.persist(room, now);
-      this.broadcastState(room, now, autoEvents ?? []);
+      this.broadcastState(room, now, []);
     } else {
       await this.ctx.storage.setAlarm(this.nextDeadline(room, now));
     }
