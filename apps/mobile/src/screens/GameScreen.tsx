@@ -545,12 +545,12 @@ export function GameScreen({
     if (
       view === null ||
       view.phase !== 'playing' ||
-      view.autoPlayInMs === null
+      view.offlineWaitInMs === null
     ) {
       setAutoPlayDeadline(null);
       return;
     }
-    setAutoPlayDeadline(Date.now() + view.autoPlayInMs);
+    setAutoPlayDeadline(Date.now() + view.offlineWaitInMs);
   }, [eventKey, view]);
 
   const shouldTick =
@@ -882,7 +882,7 @@ export function GameScreen({
       ? null
       : Math.max(0, autoPlayDeadline - now);
   const promptText = connected
-    ? derivePrompt({ ...view, autoPlayInMs: remainingAutoPlayMs })
+    ? derivePrompt({ ...view, offlineWaitInMs: remainingAutoPlayMs })
     : reconnectPrompt(elapsed);
   const penaltyBanner = derivePenaltyBanner(view);
   const seatSlots = deriveSeatSlots(view);
@@ -1095,7 +1095,7 @@ export function GameScreen({
                   isCurrent={game?.currentPlayerId === slot.player.id}
                   unoWindowOpen={game?.unoWindow?.playerId === slot.player.id}
                   canCatchUno={game?.you.canCatchUno ?? false}
-                  autoPlayInMs={remainingAutoPlayMs}
+                  offlineWaitInMs={remainingAutoPlayMs}
                   disabled={!connected}
                   countPulseKey={
                     flight !== null && flight.playerId === slot.player.id

@@ -49,7 +49,7 @@ export function buildRoomView(room: RoomSnapshot, viewerId: string, now: number)
       isHost: viewerSeat !== undefined && viewerSeat.id === room.hostId,
     },
     game: engine ? toPlayerView(engine, viewerId) : null,
-    autoPlayInMs: computeAutoPlayInMs(room, now),
+    offlineWaitInMs: computeAutoPlayInMs(room, now),
     ...(room.matchId !== null && room.matchId !== undefined
       ? { matchId: room.matchId }
       : {}),

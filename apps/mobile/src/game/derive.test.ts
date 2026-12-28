@@ -89,7 +89,7 @@ function room(overrides: Partial<RoomView> = {}): RoomView {
     players,
     you: { id: 'p1', name: 'You', isHost: true },
     game: view,
-    autoPlayInMs: null,
+    offlineWaitInMs: null,
     ...overrides,
   };
 }
@@ -119,7 +119,7 @@ describe('derivePrompt', () => {
         seat('p2', 'Aya', { online: false, cardCount: 4 }),
       ],
       game: game({ currentPlayerId: 'p2' }),
-      autoPlayInMs: 12_000,
+      offlineWaitInMs: 12_000,
     });
 
     expect(derivePrompt(view)).toBe(
@@ -134,7 +134,7 @@ describe('derivePrompt', () => {
         seat('p2', 'Aya', { online: false, cardCount: 4 }),
       ],
       game: game({ currentPlayerId: 'p2' }),
-      autoPlayInMs: 0,
+      offlineWaitInMs: 0,
     });
 
     expect(derivePrompt(view)).toBe(
@@ -149,7 +149,7 @@ describe('derivePrompt', () => {
         seat('p2', 'Aya', { online: false, cardCount: 4 }),
       ],
       game: game({ currentPlayerId: 'p2' }),
-      autoPlayInMs: 12_001,
+      offlineWaitInMs: 12_001,
     });
 
     expect(derivePrompt(view)).toBe(
@@ -164,7 +164,7 @@ describe('derivePrompt', () => {
         seat('p2', 'Aya', { online: false, cardCount: 4 }),
       ],
       game: game({ currentPlayerId: 'p2' }),
-      autoPlayInMs: null,
+      offlineWaitInMs: null,
     });
 
     expect(derivePrompt(view)).toBe("Aya's turn");
@@ -177,7 +177,7 @@ describe('derivePrompt', () => {
         seat('p2', 'Aya', { cardCount: 4 }),
       ],
       game: game({ currentPlayerId: 'p1', you: you({ canDraw: true }) }),
-      autoPlayInMs: 5_000,
+      offlineWaitInMs: 5_000,
     });
 
     expect(derivePrompt(view)).toBe('Your turn — play a card or draw');
@@ -338,7 +338,7 @@ describe('derivePrompt', () => {
         pending: { kind: 'chooseColor', playerId: 'p2' },
         currentPlayerId: 'p2',
       }),
-      autoPlayInMs: 12_000,
+      offlineWaitInMs: 12_000,
     });
 
     expect(derivePrompt(view)).toBe(
@@ -362,7 +362,7 @@ describe('derivePrompt', () => {
           youAreResponder: false,
         },
       }),
-      autoPlayInMs: 8_400,
+      offlineWaitInMs: 8_400,
     });
 
     expect(derivePrompt(view)).toBe(

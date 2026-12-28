@@ -35,5 +35,6 @@ describe('closedReasonCopy', () => {
     expect(closedReasonCopy('replaced')).toBe(
       'You joined from another device',
     );
+    expect(closedReasonCopy('forfeited')).toBe('You forfeited the match');
   });
 });

@@ -29,7 +29,7 @@ export interface SeatProps {
   isCurrent: boolean;
   unoWindowOpen: boolean;
   canCatchUno: boolean;
-  autoPlayInMs: number | null;
+  offlineWaitInMs: number | null;
   disabled?: boolean;
   countPulseKey?: number | null;
   onCatchUno(playerId: string): void;
@@ -41,7 +41,7 @@ export function Seat({
   isCurrent,
   unoWindowOpen,
   canCatchUno,
-  autoPlayInMs,
+  offlineWaitInMs,
   disabled = false,
   countPulseKey = null,
   onCatchUno,
@@ -96,11 +96,11 @@ export function Seat({
     transform: [{ scale: countScale.value }],
   }));
   const showCountdown =
-    isCurrent && !player.online && autoPlayInMs !== null;
+    isCurrent && !player.online && offlineWaitInMs !== null;
   const seconds =
-    autoPlayInMs === null
+    offlineWaitInMs === null
       ? 0
-      : Math.max(0, Math.ceil(autoPlayInMs / 1000));
+      : Math.max(0, Math.ceil(offlineWaitInMs / 1000));
   const seatLabel = `${player.name}, ${player.cardCount} cards, ${
     player.online ? 'online' : 'offline'
   }${player.isHost ? ', host' : ''}${isCurrent ? ', their turn' : ''}`;

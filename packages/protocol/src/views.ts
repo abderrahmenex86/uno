@@ -17,6 +17,12 @@ export interface WalletPenaltyInfo {
   points: number;
 }
 
+export interface WalletAwardInfo {
+  id: string;
+  playerId: string;
+  points: number;
+}
+
 export interface RoomPlayerInfo {
   id: string;
   name: string;
@@ -26,6 +32,7 @@ export interface RoomPlayerInfo {
   score: number;
   /** Server always sends this field; optional for backward-compatible fixtures and older snapshots. */
   nextRoundExtraCards?: number;
+  walletPoints?: number;
 }
 
 export interface RoomView {
@@ -36,7 +43,7 @@ export interface RoomView {
   players: RoomPlayerInfo[];
   you: { id: string; name: string; isHost: boolean };
   game: PlayerGameView | null;
-  autoPlayInMs: number | null;
+  offlineWaitInMs: number | null;
   /**
    * Server sends this while a match exists; optional for backward-compatible
    * fixtures and legacy rooms/servers.
@@ -46,6 +53,8 @@ export interface RoomView {
   pendingItems?: PendingItemInfo[];
   /** Server always sends this field; optional for backward-compatible fixtures and older snapshots. */
   walletPenalties?: WalletPenaltyInfo[];
+  /** Server always sends this field; optional for backward-compatible fixtures and older snapshots. */
+  walletAwards?: WalletAwardInfo[];
 }
 
 export interface JoinedMessage {

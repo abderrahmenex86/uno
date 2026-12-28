@@ -53,7 +53,7 @@ function makeView(overrides: Partial<RoomView> = {}): RoomView {
     ],
     you: { id: 'p1', name: 'Aya', isHost: true },
     game: null,
-    autoPlayInMs: null,
+    offlineWaitInMs: null,
     ...overrides,
   };
 }

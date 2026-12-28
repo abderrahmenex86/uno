@@ -87,7 +87,7 @@ function emptyView(): RoomView {
     players: [],
     you: { id: '', name: '', isHost: false },
     game: null,
-    autoPlayInMs: null,
+    offlineWaitInMs: null,
   };
 }
 

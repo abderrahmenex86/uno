@@ -1,12 +1,13 @@
 import type { Action, RulesConfig } from '@uno/engine';
 import { describe, expect, it } from 'vitest';
-import { ITEM_PROMPT_MAX_LENGTH, parseClientMessage } from '../src/index';
+import { clientMessageSchema, ITEM_PROMPT_MAX_LENGTH, parseClientMessage } from '../src/index';
 import type {
   ClientMessage,
   ItemId,
   PendingItemInfo,
   RoomPlayerInfo,
   RoomView,
+  WalletAwardInfo,
   WalletPenaltyInfo,
 } from '../src/index';
 
@@ -38,6 +39,9 @@ describe('parseClientMessage valid messages', () => {
     { t: 'useItem', itemId: 'dare', targetId: 'p2', prompt: 'Do ten push-ups' },
     { t: 'respondItem', pendingItemId: 'item1', done: true },
     { t: 'respondItem', pendingItemId: 'item1', done: false },
+    { t: 'forfeit' },
+    { t: 'wallet', points: 0 },
+    { t: 'wallet', points: 250 },
   ];
 
   for (const message of valid) {
@@ -160,6 +164,14 @@ describe('parseClientMessage rejections', () => {
       'respondItem extra key',
       JSON.stringify({ t: 'respondItem', pendingItemId: 'item1', done: true, extra: 1 }),
     ],
+    ['extra key on forfeit', JSON.stringify({ t: 'forfeit', extra: 1 })],
+    ['wallet missing points', JSON.stringify({ t: 'wallet' })],
+    ['wallet negative points', JSON.stringify({ t: 'wallet', points: -1 })],
+    ['wallet fractional points', JSON.stringify({ t: 'wallet', points: 1.5 })],
+    ['wallet null points', JSON.stringify({ t: 'wallet', points: null })],
+    ['wallet string points', JSON.stringify({ t: 'wallet', points: '10' })],
+    ['wallet boolean points', JSON.stringify({ t: 'wallet', points: true })],
+    ['wallet extra key', JSON.stringify({ t: 'wallet', points: 10, extra: 1 })],
   ];
 
   for (const [label, raw] of invalid) {
@@ -177,6 +189,12 @@ describe('parseClientMessage rejections', () => {
     for (const raw of ['{', '"str"', '42', 'true', '{"t":"join","name":null}']) {
       expect(() => parseClientMessage(raw)).not.toThrow();
       expect(parseClientMessage(raw).ok).toBe(false);
+    }
+  });
+
+  it('rejects non-finite wallet point values at the schema level', () => {
+    for (const points of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(clientMessageSchema.safeParse({ t: 'wallet', points }).success).toBe(false);
     }
   });
 });
@@ -211,7 +229,7 @@ describe('item message and view type compatibility', () => {
     }
   });
 
-  it('constructs RoomPlayerInfo with and without nextRoundExtraCards', () => {
+  it('constructs RoomPlayerInfo with and without nextRoundExtraCards and walletPoints', () => {
     const base: RoomPlayerInfo = {
       id: 'p1',
       name: 'Aya',
@@ -220,12 +238,14 @@ describe('item message and view type compatibility', () => {
       cardCount: 0,
       score: 0,
     };
-    const withExtra: RoomPlayerInfo = { ...base, nextRoundExtraCards: 7 };
+    const withExtra: RoomPlayerInfo = { ...base, nextRoundExtraCards: 7, walletPoints: 250 };
     expect(base.nextRoundExtraCards).toBeUndefined();
+    expect(base.walletPoints).toBeUndefined();
     expect(withExtra.nextRoundExtraCards).toBe(7);
+    expect(withExtra.walletPoints).toBe(250);
   });
 
-  it('constructs RoomView with and without pendingItems and walletPenalties', () => {
+  it('constructs RoomView with and without pendingItems, walletPenalties and walletAwards', () => {
     const settings: RulesConfig = {
       stackDraw2: false,
       stackDraw4: false,
@@ -254,7 +274,7 @@ describe('item message and view type compatibility', () => {
       players: [player],
       you: { id: 'p1', name: 'Aya', isHost: true },
       game: null,
-      autoPlayInMs: null,
+      offlineWaitInMs: null,
     };
     const pendingItem: PendingItemInfo = {
       id: 'item1',
@@ -268,17 +288,41 @@ describe('item message and view type compatibility', () => {
       playerId: 'p2',
       points: -100,
     };
+    const walletAward: WalletAwardInfo = {
+      id: 'award1',
+      playerId: 'p2',
+      points: 155,
+    };
     const viewWithExtras: RoomView = {
       ...viewWithoutExtras,
       pendingItems: [pendingItem],
       walletPenalties: [walletPenalty],
+      walletAwards: [walletAward],
       matchId: 'match-1',
     };
     expect(viewWithoutExtras.pendingItems).toBeUndefined();
     expect(viewWithoutExtras.walletPenalties).toBeUndefined();
+    expect(viewWithoutExtras.walletAwards).toBeUndefined();
     expect(viewWithoutExtras.matchId).toBeUndefined();
     expect(viewWithExtras.pendingItems).toEqual([pendingItem]);
     expect(viewWithExtras.walletPenalties).toEqual([walletPenalty]);
+    expect(viewWithExtras.walletAwards).toEqual([walletAward]);
     expect(viewWithExtras.matchId).toBe('match-1');
+  });
+
+  it('supports forfeit and wallet messages through the ClientMessage union', () => {
+    const messages: ClientMessage[] = [
+      { t: 'forfeit' },
+      { t: 'wallet', points: 42 },
+    ];
+    const forfeit = messages[0];
+    const wallet = messages[1];
+    expect(forfeit).toEqual({ t: 'forfeit' });
+    if (wallet?.t === 'wallet') {
+      const points: number = wallet.points;
+      expect(points).toBe(42);
+    } else {
+      throw new Error('Expected wallet message');
+    }
   });
 });

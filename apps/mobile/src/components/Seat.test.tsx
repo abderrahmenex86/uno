@@ -34,7 +34,7 @@ function renderSeat(
       isCurrent={false}
       unoWindowOpen={false}
       canCatchUno={false}
-      autoPlayInMs={null}
+      offlineWaitInMs={null}
       onCatchUno={onCatchUno}
       {...overrides}
     />
@@ -110,7 +110,7 @@ describe('Seat', () => {
     const { element } = renderSeat({
       player: { ...aya, online: false },
       isCurrent: true,
-      autoPlayInMs: 12_000,
+      offlineWaitInMs: 12_000,
     });
     await render(element);
 
@@ -125,7 +125,7 @@ describe('Seat', () => {
     const roundedView = renderSeat({
       player: { ...aya, online: false },
       isCurrent: true,
-      autoPlayInMs: 1_001,
+      offlineWaitInMs: 1_001,
     });
     const rounded = await render(roundedView.element);
     expect(screen.getByText('auto-play in 2s')).toBeOnTheScreen();
@@ -134,7 +134,7 @@ describe('Seat', () => {
     const zeroView = renderSeat({
       player: { ...aya, online: false },
       isCurrent: true,
-      autoPlayInMs: 0,
+      offlineWaitInMs: 0,
     });
     await render(zeroView.element);
     expect(screen.getByText('auto-play in 0s')).toBeOnTheScreen();
@@ -142,9 +142,9 @@ describe('Seat', () => {
 
   it('hides the countdown when online, not current, or without a delay', async () => {
     const cases: Partial<ComponentProps<typeof Seat>>[] = [
-      { player: { ...aya, online: true }, isCurrent: true, autoPlayInMs: 12_000 },
-      { player: { ...aya, online: false }, isCurrent: false, autoPlayInMs: 12_000 },
-      { player: { ...aya, online: false }, isCurrent: true, autoPlayInMs: null },
+      { player: { ...aya, online: true }, isCurrent: true, offlineWaitInMs: 12_000 },
+      { player: { ...aya, online: false }, isCurrent: false, offlineWaitInMs: 12_000 },
+      { player: { ...aya, online: false }, isCurrent: true, offlineWaitInMs: null },
     ];
     for (const overrides of cases) {
       const { element } = renderSeat(overrides);

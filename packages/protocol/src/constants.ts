@@ -36,6 +36,7 @@ export const CLOSE_CODES = {
   expired: 4000,
   replaced: 4001,
   removed: 4002,
+  forfeited: 4003,
 } as const;
 
 export const ERROR_CODES = [
@@ -57,8 +58,10 @@ export const ERROR_CODES = [
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
-export const CLOSED_REASONS = ['left', 'removed', 'host_closed', 'expired', 'replaced'] as const;
+export const CLOSED_REASONS = ['left', 'removed', 'host_closed', 'expired', 'replaced', 'forfeited'] as const;
 export type ClosedReason = (typeof CLOSED_REASONS)[number];
+
+export const FORFEIT_BONUS_POINTS = 100;
 
 export const ITEM_IDS = ['truth', 'dare'] as const;
 export type ItemId = (typeof ITEM_IDS)[number];

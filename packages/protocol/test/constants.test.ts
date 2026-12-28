@@ -3,6 +3,7 @@ import {
   CLOSE_CODES,
   CLOSED_REASONS,
   ERROR_CODES,
+  FORFEIT_BONUS_POINTS,
   HEARTBEAT_INTERVAL_MS,
   ITEM_IDS,
   ITEM_PROMPT_MAX_LENGTH,
@@ -94,6 +95,7 @@ describe('constants', () => {
     expect(NAME_MAX_LENGTH).toBe(16);
     expect(HEARTBEAT_INTERVAL_MS).toBe(20_000);
     expect(MAX_FRAME_BYTES).toBe(16_384);
+    expect(FORFEIT_BONUS_POINTS).toBe(100);
   });
 
   it('lists all error codes', () => {
@@ -117,8 +119,22 @@ describe('constants', () => {
   });
 
   it('lists closed reasons and socket close codes', () => {
-    expect(CLOSED_REASONS).toEqual(['left', 'removed', 'host_closed', 'expired', 'replaced']);
-    expect(CLOSE_CODES).toEqual({ left: 1000, hostClosed: 4000, expired: 4000, replaced: 4001, removed: 4002 });
+    expect(CLOSED_REASONS).toEqual([
+      'left',
+      'removed',
+      'host_closed',
+      'expired',
+      'replaced',
+      'forfeited',
+    ]);
+    expect(CLOSE_CODES).toEqual({
+      left: 1000,
+      hostClosed: 4000,
+      expired: 4000,
+      replaced: 4001,
+      removed: 4002,
+      forfeited: 4003,
+    });
   });
 });
 

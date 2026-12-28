@@ -156,6 +156,7 @@ function expectedView(state: GameState, name = DEFAULT_PLAYER_NAME): RoomView {
       cardCount: player.hand.length,
       score: player.score,
       nextRoundExtraCards: 0,
+      walletPoints: 0,
     })),
     you: {
       id: TRAINING_PLAYER_ID,
@@ -163,9 +164,10 @@ function expectedView(state: GameState, name = DEFAULT_PLAYER_NAME): RoomView {
       isHost: true,
     },
     game: toPlayerView(state, TRAINING_PLAYER_ID),
-    autoPlayInMs: null,
+    offlineWaitInMs: null,
     pendingItems: [],
     walletPenalties: [],
+    walletAwards: [],
   };
 }
 
@@ -484,6 +486,7 @@ describe('TrainingSocket', () => {
         cardCount: 7,
         score: 0,
         nextRoundExtraCards: 0,
+        walletPoints: 0,
       },
       {
         id: 'bot',
@@ -493,14 +496,16 @@ describe('TrainingSocket', () => {
         cardCount: 7,
         score: 0,
         nextRoundExtraCards: 0,
+        walletPoints: 0,
       },
     ]);
     expect(joined.view.you).toEqual({ id: 'you', name: 'Aya', isHost: true });
     expect(joined.view.settings).toEqual(OFFICIAL_RULES);
     expect(joined.view.game).toEqual(toPlayerView(expectedEngine, 'you'));
-    expect(joined.view.autoPlayInMs).toBeNull();
+    expect(joined.view.offlineWaitInMs).toBeNull();
     expect(joined.view.pendingItems).toEqual([]);
     expect(joined.view.walletPenalties).toEqual([]);
+    expect(joined.view.walletAwards).toEqual([]);
 
     expect(TRAINING_PLAYER_ID).toBe('you');
     expect(TRAINING_BOT_ID).toBe('bot');

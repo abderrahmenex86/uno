@@ -66,7 +66,7 @@ describe('Presence deadlines, alarms, auto-play, host transfer, and expiry', () 
     const watcher = actor === a ? b : a;
 
     const initial = expectState(await waitForClientSeq(watcher, started.seq));
-    expect(initial.view.autoPlayInMs).toBeNull();
+    expect(initial.view.offlineWaitInMs).toBeNull();
 
     const closedAt = Date.now();
     actor.close(1000);
@@ -88,12 +88,12 @@ describe('Presence deadlines, alarms, auto-play, host transfer, and expiry', () 
     expect(state.view.players.find((player) => player.id === actorId)?.online).toBe(
       false,
     );
-    expect(state.view.autoPlayInMs).not.toBeNull();
-    if (state.view.autoPlayInMs === null) {
-      throw new Error('missing autoPlayInMs');
+    expect(state.view.offlineWaitInMs).not.toBeNull();
+    if (state.view.offlineWaitInMs === null) {
+      throw new Error('missing offlineWaitInMs');
     }
-    expect(state.view.autoPlayInMs).toBeGreaterThan(0);
-    expect(state.view.autoPlayInMs).toBeLessThanOrEqual(AUTOPLAY_DELAY_MS);
+    expect(state.view.offlineWaitInMs).toBeGreaterThan(0);
+    expect(state.view.offlineWaitInMs).toBeLessThanOrEqual(AUTOPLAY_DELAY_MS);
 
     const alarm = await getAlarm(code);
     expect(alarm).not.toBeNull();
@@ -131,7 +131,7 @@ describe('Presence deadlines, alarms, auto-play, host transfer, and expiry', () 
     } else {
       expect(after.phase).toBe('playing');
       expect(after.engine?.currentPlayerId).toBe(watcher.playerId);
-      expect(state.view.autoPlayInMs).toBeNull();
+      expect(state.view.offlineWaitInMs).toBeNull();
     }
   });
 
@@ -174,8 +174,8 @@ describe('Presence deadlines, alarms, auto-play, host transfer, and expiry', () 
     reconnected.send({ t: 'join', token: other.token });
     const joined = expectJoined(await reconnected.next((m) => m.t === 'joined'));
     expect(joined.view.you.id).toBe(other.playerId);
-    expect(joined.view.autoPlayInMs).not.toBeNull();
-    expect(joined.view.autoPlayInMs).toBe(0);
+    expect(joined.view.offlineWaitInMs).not.toBeNull();
+    expect(joined.view.offlineWaitInMs).toBe(0);
 
     await triggerAlarm(code);
     const resumed = await waitForSnapshot(
@@ -288,7 +288,7 @@ describe('Presence deadlines, alarms, auto-play, host transfer, and expiry', () 
     expect(state.view.game).not.toBeNull();
     expect(state.view.game?.roundResult).not.toBeNull();
     expect(state.events.some((event) => event.type === 'roundEnded')).toBe(true);
-    expect(state.view.autoPlayInMs).toBeNull();
+    expect(state.view.offlineWaitInMs).toBeNull();
   });
 
   it('marks a stale heartbeat offline and restores presence on hb', async () => {

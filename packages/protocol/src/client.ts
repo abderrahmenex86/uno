@@ -67,6 +67,8 @@ export const clientMessageSchema = z.discriminatedUnion('t', [
     })
     .strict(),
   z.object({ t: z.literal('respondItem'), pendingItemId: z.string().min(1), done: z.boolean() }).strict(),
+  z.object({ t: z.literal('forfeit') }).strict(),
+  z.object({ t: z.literal('wallet'), points: z.number().int().nonnegative() }).strict(),
 ]);
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
 

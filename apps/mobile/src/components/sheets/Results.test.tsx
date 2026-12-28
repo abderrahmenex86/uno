@@ -77,7 +77,7 @@ function makeView(overrides: Partial<RoomView> = {}): RoomView {
       isHost: youPlayer.isHost,
     },
     game: null,
-    autoPlayInMs: null,
+    offlineWaitInMs: null,
     ...overrides,
   };
 }

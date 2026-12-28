@@ -63,7 +63,7 @@ describe('RoomDO create and join', () => {
       ],
       you: { id: playerId, name: 'Aya', isHost: true },
       game: null,
-      autoPlayInMs: null,
+      offlineWaitInMs: null,
       pendingItems: [],
       walletPenalties: [],
     });

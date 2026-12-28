@@ -124,7 +124,7 @@ function lobbyView({
     players: players.map((player) => ({ ...player })),
     you: { id: you.id, name: you.name, isHost: you.isHost },
     game: null,
-    autoPlayInMs: null,
+    offlineWaitInMs: null,
     pendingItems,
   };
 }

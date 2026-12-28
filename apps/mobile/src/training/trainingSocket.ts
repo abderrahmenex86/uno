@@ -159,6 +159,7 @@ export class TrainingSocket implements RoomSocketLike {
         cardCount: player.hand.length,
         score: player.score,
         nextRoundExtraCards: 0,
+        walletPoints: 0,
       })),
       you: {
         id: TRAINING_PLAYER_ID,
@@ -166,9 +167,10 @@ export class TrainingSocket implements RoomSocketLike {
         isHost: true,
       },
       game: toPlayerView(engine, TRAINING_PLAYER_ID),
-      autoPlayInMs: null,
+      offlineWaitInMs: null,
       pendingItems: [],
       walletPenalties: [],
+      walletAwards: [],
     };
   }
 

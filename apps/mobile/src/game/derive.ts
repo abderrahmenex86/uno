@@ -27,8 +27,8 @@ function resolveName(
   return 'Player';
 }
 
-function autoPlaySeconds(autoPlayInMs: number): number {
-  return Math.max(0, Math.ceil(autoPlayInMs / 1000));
+function autoPlaySeconds(offlineWaitInMs: number): number {
+  return Math.max(0, Math.ceil(offlineWaitInMs / 1000));
 }
 
 function pendingActorId(game: PlayerGameView | null): string | undefined {
@@ -59,10 +59,10 @@ export function derivePrompt(view: RoomView): string {
   const youId = view.you.id;
   const actorId = pendingActorId(game);
 
-  if (actorId !== undefined && actorId !== youId && view.autoPlayInMs !== null) {
+  if (actorId !== undefined && actorId !== youId && view.offlineWaitInMs !== null) {
     const actorSeat = view.players.find((player) => player.id === actorId);
     if (actorSeat !== undefined && !actorSeat.online) {
-      return `${resolveName(view, actorId)} is offline — playing for them in ${autoPlaySeconds(view.autoPlayInMs)}s`;
+      return `${resolveName(view, actorId)} is offline — playing for them in ${autoPlaySeconds(view.offlineWaitInMs)}s`;
     }
   }
 

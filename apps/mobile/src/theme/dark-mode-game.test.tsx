@@ -195,7 +195,7 @@ function makeView(overrides: Partial<RoomView> = {}): RoomView {
     players,
     you: { id: 'p1', name: 'A', isHost: true },
     game,
-    autoPlayInMs: null,
+    offlineWaitInMs: null,
     ...overrides,
   };
 }
@@ -322,7 +322,7 @@ function menuView(overrides: Partial<RoomView> = {}): RoomView {
       isHost: youPlayer.isHost,
     },
     game: null,
-    autoPlayInMs: null,
+    offlineWaitInMs: null,
     ...overrides,
   };
 }
@@ -445,7 +445,7 @@ describe('dark mode game table, sheets, and GameScreen', () => {
         isCurrent={false}
         unoWindowOpen={false}
         canCatchUno={false}
-        autoPlayInMs={null}
+        offlineWaitInMs={null}
         onCatchUno={noop}
       />,
     );
@@ -464,7 +464,7 @@ describe('dark mode game table, sheets, and GameScreen', () => {
         isCurrent={false}
         unoWindowOpen={false}
         canCatchUno={false}
-        autoPlayInMs={null}
+        offlineWaitInMs={null}
         onCatchUno={noop}
       />,
     );
@@ -484,7 +484,7 @@ describe('dark mode game table, sheets, and GameScreen', () => {
         isCurrent={false}
         unoWindowOpen
         canCatchUno
-        autoPlayInMs={null}
+        offlineWaitInMs={null}
         onCatchUno={noop}
       />,
     );
@@ -510,7 +510,7 @@ describe('dark mode game table, sheets, and GameScreen', () => {
         isCurrent
         unoWindowOpen={false}
         canCatchUno={false}
-        autoPlayInMs={null}
+        offlineWaitInMs={null}
         onCatchUno={noop}
       />,
     );
@@ -530,7 +530,7 @@ describe('dark mode game table, sheets, and GameScreen', () => {
         isCurrent
         unoWindowOpen={false}
         canCatchUno={false}
-        autoPlayInMs={null}
+        offlineWaitInMs={null}
         onCatchUno={noop}
       />,
     );
@@ -657,7 +657,7 @@ describe('dark mode game table, sheets, and GameScreen', () => {
           isCurrent={false}
           unoWindowOpen
           canCatchUno
-          autoPlayInMs={null}
+          offlineWaitInMs={null}
           onCatchUno={noop}
         />
         <PenaltyTray

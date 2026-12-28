@@ -31,5 +31,7 @@ export function closedReasonCopy(reason: ClosedReason): string | null {
       return 'This room has ended';
     case 'replaced':
       return 'You joined from another device';
+    case 'forfeited':
+      return 'You forfeited the match';
   }
 }

@@ -150,7 +150,7 @@ function makeView({
       isHost: youPlayer.isHost,
     },
     game,
-    autoPlayInMs: null,
+    offlineWaitInMs: null,
     ...overrides,
   };
 }
@@ -466,7 +466,7 @@ describe('GameScreen', () => {
         makePlayer('p2', 'Aya', { cardCount: 4, online: false }),
       ],
       gameOverride: { currentPlayerId: 'p2' },
-      autoPlayInMs: 12_000,
+      offlineWaitInMs: 12_000,
     });
     await renderGame(view);
 
@@ -487,7 +487,7 @@ describe('GameScreen', () => {
       const view = makeView({
         players,
         gameOverride: { currentPlayerId: 'p2' },
-        autoPlayInMs: 12_000,
+        offlineWaitInMs: 12_000,
       });
       const { socket } = await renderGame(view);
 
@@ -515,7 +515,7 @@ describe('GameScreen', () => {
         makeView({
           players,
           gameOverride: { currentPlayerId: 'p2' },
-          autoPlayInMs: null,
+          offlineWaitInMs: null,
         }),
       );
       expect(screen.queryByText(/auto-play in/)).toBeNull();
@@ -538,7 +538,7 @@ describe('GameScreen', () => {
           makePlayer('p2', 'Aya', { cardCount: 4, online: false }),
         ],
         gameOverride: { currentPlayerId: 'p2' },
-        autoPlayInMs: 12_000,
+        offlineWaitInMs: 12_000,
       });
       await renderGame(view);
       await act(async () => {
