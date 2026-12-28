@@ -342,7 +342,9 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     await act(async () => {
       useThemeStore.setState({ preference: 'system', hydrated: false });
     });
-    useWalletStore.setState({ points: 0 });
+    await act(async () => {
+      useWalletStore.setState({ points: 0 });
+    });
     await AsyncStorage.clear();
     mockScheme = 'light';
     jest.useRealTimers();

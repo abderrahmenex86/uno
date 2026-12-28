@@ -275,10 +275,12 @@ describe('GameScreen', () => {
     useWalletStore.setState({ points: 0 });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     jest.useRealTimers();
     jest.restoreAllMocks();
-    useWalletStore.setState({ points: 0 });
+    await act(async () => {
+      useWalletStore.setState({ points: 0 });
+    });
   });
 
   it('renders the game table without direction arrows or a seat highlight banner', async () => {
@@ -893,6 +895,36 @@ describe('GameScreen', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByText('Forfeit match?')).toBeNull();
     expect(socket.sent).toEqual([]);
+  });
+
+  it('clears an open forfeit confirm when the phase leaves playing so it does not reopen next round', async () => {
+    const { socket, seq } = await renderGame(makeView());
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Menu' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Forfeit' }));
+    expect(screen.getByText('Forfeit match?')).toBeOnTheScreen();
+
+    await deliverState(
+      { socket, seq },
+      makeView({
+        phase: 'roundOver',
+        gameOverride: {
+          phase: 'roundOver',
+          roundResult: {
+            round: 1,
+            winnerId: 'p1',
+            roundPoints: 55,
+            scores: { p1: 55, p2: 0 },
+            hands: { p1: [], p2: [red5, wild] },
+          },
+        },
+      }),
+    );
+    expect(screen.queryByText('Forfeit match?')).toBeNull();
+
+    await deliverState({ socket, seq }, makeView());
+    expect(screen.queryByText('Forfeit match?')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Forfeit' })).toBeNull();
   });
 
   it('uses the leave-room forfeit message with three or more players', async () => {

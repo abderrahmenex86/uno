@@ -874,6 +874,12 @@ export function GameScreen({
     }
   }, [active, terminal]);
 
+  useEffect(() => {
+    if (view === null || training || view.phase !== 'playing') {
+      setConfirmForfeit(false);
+    }
+  }, [training, view?.phase]);
+
   if (view === null || view.phase === 'lobby') {
     return null;
   }
@@ -881,10 +887,12 @@ export function GameScreen({
   const game = view.game;
   const elapsed =
     statusSince === null ? 0 : Math.max(0, now - statusSince);
+  const offlineWaitActive =
+    view.phase === 'playing' && view.offlineWaitInMs !== null;
   const remainingOfflineMs =
-    offlineDeadline === null
-      ? null
-      : Math.max(0, offlineDeadline - now);
+    offlineWaitActive && offlineDeadline !== null
+      ? Math.max(0, offlineDeadline - now)
+      : null;
   const promptText = connected
     ? derivePrompt({ ...view, offlineWaitInMs: remainingOfflineMs })
     : reconnectPrompt(elapsed);
