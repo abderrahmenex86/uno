@@ -440,6 +440,186 @@ describe('Presence deadlines, alarms, offline wait, host transfer, and expiry', 
     expect(stateB.view.you.isHost).toBe(true);
   });
 
+  it('grants a fresh offline wait when removing an offline current actor advances to another offline seat', async () => {
+    const code = '6789AB';
+    const clients = await invitePlayers(code, ['Aya', 'Bilal', 'Chloé', 'Dina']);
+    const [host] = clients;
+    if (!host) throw new Error('missing host');
+    const started = await startGame(code, host);
+    const engine = started.engine;
+    if (!engine) throw new Error('missing engine');
+    const hostId = host.playerId;
+    const playerCount = engine.players.length;
+    const actorIndex = engine.players.findIndex((player, index) => {
+      if (player.id === hostId) return false;
+      const next = engine.players[(index + engine.direction + playerCount) % playerCount];
+      return next !== undefined && next.id !== hostId;
+    });
+    if (actorIndex < 0) throw new Error('missing removable offline actor');
+    const actor = engine.players[actorIndex];
+    const next = engine.players[(actorIndex + engine.direction + playerCount) % playerCount];
+    if (!actor || !next) throw new Error('missing actor or next seat');
+    const actorClient = clients.find((client) => client.playerId === actor.id);
+    const nextClient = clients.find((client) => client.playerId === next.id);
+    if (!actorClient || !nextClient) throw new Error('missing clients');
+
+    await patchRoom(code, (room) => {
+      if (!room.engine) throw new Error('missing engine');
+      room.engine.currentPlayerId = actor.id;
+      room.engine.pending = null;
+      room.engine.turn = { hasDrawn: false, drawnCardId: null };
+      if (room.engine.activeColor === null) {
+        room.engine.activeColor = 'red';
+      }
+    });
+    actorClient.close(1000);
+    nextClient.close(1000);
+    await Promise.all([actorClient.closed, nextClient.closed]);
+    const offline = await waitForSnapshot(
+      code,
+      (room) =>
+        room.seats.find((seat) => seat.id === actor.id)?.online === false &&
+        room.seats.find((seat) => seat.id === next.id)?.online === false &&
+        room.offlineAbortAt !== null,
+    );
+    await patchRoom(code, (room) => {
+      room.offlineAbortAt = Date.now() - 50;
+    });
+
+    host.send({ t: 'removePlayer', playerId: actor.id });
+    const after = await waitForSnapshot(
+      code,
+      (room) =>
+        room.seq > offline.seq &&
+        room.seats.length === 3 &&
+        !room.seats.some((seat) => seat.id === actor.id),
+    );
+    expect(after.phase).toBe('playing');
+    expect(after.engine?.currentPlayerId).toBe(next.id);
+    const now = Date.now();
+    expect(after.offlineAbortAt).not.toBeNull();
+    if (after.offlineAbortAt === null) throw new Error('missing offlineAbortAt');
+    expect(after.offlineAbortAt).toBeGreaterThan(now + 55_000);
+    expect(after.offlineAbortAt).toBeLessThanOrEqual(now + OFFLINE_ABORT_MS);
+
+    const state = expectState(await waitForClientSeq(host, after.seq));
+    expect(state.seq).toBe(after.seq);
+    expect(state.view.offlineWaitInMs).not.toBeNull();
+    if (state.view.offlineWaitInMs === null) {
+      throw new Error('missing offlineWaitInMs');
+    }
+    expect(state.view.offlineWaitInMs).toBeGreaterThan(55_000);
+    expect(state.view.offlineWaitInMs).toBeLessThanOrEqual(OFFLINE_ABORT_MS);
+
+    await triggerAlarm(code);
+    const stillPlaying = await getRoom(code);
+    if (!stillPlaying) throw new Error('missing room after early alarm');
+    expect(stillPlaying.phase).toBe('playing');
+    expect(stillPlaying.engine?.currentPlayerId).toBe(next.id);
+    expect(stillPlaying.seq).toBe(after.seq);
+
+    await patchRoom(code, (room) => {
+      room.offlineAbortAt = Date.now() - 50;
+    });
+    await triggerAlarm(code);
+    const aborted = await waitForSnapshot(
+      code,
+      (room) => room.seq > after.seq && room.phase === 'lobby',
+    );
+    expect(aborted.engine).toBeNull();
+    expect(aborted.offlineAbortAt).toBeNull();
+  });
+
+  it('grants a fresh offline wait when a bound online leaver advances the turn to an offline seat', async () => {
+    const code = '6789CD';
+    const clients = await invitePlayers(code, ['Aya', 'Bilal', 'Chloé']);
+    const [host] = clients;
+    if (!host) throw new Error('missing host');
+    const started = await startGame(code, host);
+    const engine = started.engine;
+    if (!engine) throw new Error('missing engine');
+    const hostId = host.playerId;
+    const playerCount = engine.players.length;
+    const leaverIndex = engine.players.findIndex((player, index) => {
+      if (player.id === hostId) return false;
+      const next = engine.players[(index + engine.direction + playerCount) % playerCount];
+      return next !== undefined && next.id !== hostId;
+    });
+    if (leaverIndex < 0) throw new Error('missing leaver');
+    const leaver = engine.players[leaverIndex];
+    const next = engine.players[(leaverIndex + engine.direction + playerCount) % playerCount];
+    if (!leaver || !next) throw new Error('missing leaver or next seat');
+    const leaverClient = clients.find((client) => client.playerId === leaver.id);
+    const nextClient = clients.find((client) => client.playerId === next.id);
+    if (!leaverClient || !nextClient) throw new Error('missing clients');
+
+    await patchRoom(code, (room) => {
+      if (!room.engine) throw new Error('missing engine');
+      room.engine.currentPlayerId = leaver.id;
+      room.engine.pending = null;
+      room.engine.turn = { hasDrawn: false, drawnCardId: null };
+      if (room.engine.activeColor === null) {
+        room.engine.activeColor = 'red';
+      }
+    });
+    nextClient.close(1000);
+    await nextClient.closed;
+    const offline = await waitForSnapshot(
+      code,
+      (room) =>
+        room.seq > started.seq &&
+        room.seats.find((seat) => seat.id === next.id)?.online === false &&
+        room.engine?.currentPlayerId === leaver.id,
+    );
+    await patchRoom(code, (room) => {
+      room.offlineAbortAt = Date.now() - 50;
+    });
+
+    leaverClient.send({ t: 'leaveRoom' });
+    await leaverClient.closed;
+    const after = await waitForSnapshot(
+      code,
+      (room) =>
+        room.seq > offline.seq &&
+        room.seats.length === 2 &&
+        !room.seats.some((seat) => seat.id === leaver.id),
+    );
+    expect(after.phase).toBe('playing');
+    expect(after.engine?.currentPlayerId).toBe(next.id);
+    const now = Date.now();
+    expect(after.offlineAbortAt).not.toBeNull();
+    if (after.offlineAbortAt === null) throw new Error('missing offlineAbortAt');
+    expect(after.offlineAbortAt).toBeGreaterThan(now + 55_000);
+    expect(after.offlineAbortAt).toBeLessThanOrEqual(now + OFFLINE_ABORT_MS);
+
+    const state = expectState(await waitForClientSeq(host, after.seq));
+    expect(state.seq).toBe(after.seq);
+    expect(state.view.offlineWaitInMs).not.toBeNull();
+    if (state.view.offlineWaitInMs === null) {
+      throw new Error('missing offlineWaitInMs');
+    }
+    expect(state.view.offlineWaitInMs).toBeGreaterThan(55_000);
+    expect(state.view.offlineWaitInMs).toBeLessThanOrEqual(OFFLINE_ABORT_MS);
+
+    await triggerAlarm(code);
+    const stillPlaying = await getRoom(code);
+    if (!stillPlaying) throw new Error('missing room after early alarm');
+    expect(stillPlaying.phase).toBe('playing');
+    expect(stillPlaying.engine?.currentPlayerId).toBe(next.id);
+    expect(stillPlaying.seq).toBe(after.seq);
+
+    await patchRoom(code, (room) => {
+      room.offlineAbortAt = Date.now() - 50;
+    });
+    await triggerAlarm(code);
+    const aborted = await waitForSnapshot(
+      code,
+      (room) => room.seq > after.seq && room.phase === 'lobby',
+    );
+    expect(aborted.engine).toBeNull();
+    expect(aborted.offlineAbortAt).toBeNull();
+  });
+
   it('expires the room via the alarm and closes every socket', async () => {
     const code = '234567';
     const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);

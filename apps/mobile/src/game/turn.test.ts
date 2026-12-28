@@ -6,7 +6,7 @@ import type {
 } from '@uno/protocol';
 
 import { OFFICIAL_RULES } from '@/game/rules';
-import { localTurnKey } from '@/game/turn';
+import { localTurnKey, turnDemandKey } from '@/game/turn';
 
 const topRed5: Card = {
   id: 'top-red-5',
@@ -298,5 +298,175 @@ describe('localTurnKey', () => {
     expect(localTurnKey(first)).not.toBeNull();
     expect(localTurnKey(second)).not.toBeNull();
     expect(localTurnKey(first)).not.toBe(localTurnKey(second));
+  });
+});
+
+describe('turnDemandKey', () => {
+  it('returns null without a view or an active playing game', () => {
+    expect(turnDemandKey(null)).toBeNull();
+    expect(turnDemandKey(makeView({}, { game: null, phase: 'lobby' }))).toBeNull();
+    expect(
+      turnDemandKey(makeView({ phase: 'roundOver' }, { phase: 'roundOver' })),
+    ).toBeNull();
+    expect(
+      turnDemandKey(makeView({ phase: 'matchOver' }, { phase: 'matchOver' })),
+    ).toBeNull();
+    expect(
+      turnDemandKey(makeView({ phase: 'aborted' }, { phase: 'lobby' })),
+    ).toBeNull();
+  });
+
+  it('returns null when an opponent is the actor or pending decision-maker', () => {
+    expect(turnDemandKey(opponentTurnView())).toBeNull();
+    expect(
+      turnDemandKey(
+        opponentTurnView({
+          pending: { kind: 'chooseColor', playerId: 'p2' },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      turnDemandKey(
+        opponentTurnView({
+          pending: {
+            kind: 'penalty',
+            responderId: 'p2',
+            count: 4,
+            topKind: 'wild4',
+            challengeable: false,
+            youAreResponder: false,
+          },
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('returns a key for each kind of local demand', () => {
+    expect(turnDemandKey(makeView())).not.toBeNull();
+    expect(
+      turnDemandKey(
+        makeView({
+          currentPlayerId: 'p2',
+          pending: { kind: 'chooseColor', playerId: 'p1' },
+          you: makeYou({ canDraw: false, canCallUnoNow: false }),
+        }),
+      ),
+    ).not.toBeNull();
+    expect(
+      turnDemandKey(
+        makeView({
+          currentPlayerId: 'p2',
+          pending: {
+            kind: 'penalty',
+            responderId: 'p1',
+            count: 4,
+            topKind: 'wild4',
+            challengeable: true,
+            youAreResponder: true,
+          },
+          you: makeYou({
+            canDraw: false,
+            canAcceptPenalty: true,
+            canChallenge: true,
+          }),
+        }),
+      ),
+    ).not.toBeNull();
+    expect(
+      turnDemandKey(
+        opponentTurnView({
+          you: makeYou({ canDraw: false, canCallUnoNow: true }),
+        }),
+      ),
+    ).not.toBeNull();
+  });
+
+  it('is stable across in-turn action flag changes for the same demand', () => {
+    const base = makeView();
+    const baseKey = turnDemandKey(base);
+    expect(baseKey).not.toBeNull();
+
+    const variants: RoomView[] = [
+      makeView({ you: makeYou({ canDraw: false }) }),
+      makeView({ you: makeYou({ canPass: true }) }),
+      makeView({ you: makeYou({ canAcceptPenalty: true }) }),
+      makeView({ you: makeYou({ canChallenge: true }) }),
+      makeView({ you: makeYou({ drawnCardId: 'red7' }) }),
+      makeView({
+        you: makeYou({
+          canDraw: false,
+          canPass: true,
+          drawnCardId: 'red7',
+          playableCardIds: ['red7'],
+        }),
+      }),
+    ];
+    for (const variant of variants) {
+      expect(turnDemandKey(variant)).toBe(baseKey);
+    }
+
+    const lateBase = opponentTurnView({
+      you: makeYou({ canDraw: false, canCallUnoNow: true }),
+    });
+    const lateVariant = opponentTurnView({
+      you: makeYou({
+        canDraw: false,
+        canPass: true,
+        canAcceptPenalty: true,
+        canChallenge: true,
+        canCallUnoNow: true,
+        drawnCardId: 'red7',
+      }),
+    });
+    expect(turnDemandKey(lateVariant)).toBe(turnDemandKey(lateBase));
+  });
+
+  it('changes when the room, round, actor, pending decision, or UNO window changes', () => {
+    const base = turnDemandKey(makeView());
+    expect(turnDemandKey(makeView({}, { code: 'ABCDEF' }))).not.toBe(base);
+    expect(turnDemandKey(makeView({ round: 2 }))).not.toBe(base);
+    expect(
+      turnDemandKey(
+        makeView({
+          currentPlayerId: 'p2',
+          pending: { kind: 'chooseColor', playerId: 'p1' },
+          you: makeYou({ canDraw: false }),
+        }),
+      ),
+    ).not.toBe(base);
+    expect(
+      turnDemandKey(makeView({ you: makeYou({ canCallUnoNow: true }) })),
+    ).not.toBe(base);
+
+    const chooseColor = turnDemandKey(
+      makeView({
+        pending: { kind: 'chooseColor', playerId: 'p1' },
+      }),
+    );
+    const penalty = turnDemandKey(
+      makeView({
+        pending: {
+          kind: 'penalty',
+          responderId: 'p1',
+          count: 2,
+          topKind: 'draw2',
+          challengeable: false,
+          youAreResponder: true,
+        },
+        you: makeYou({ canDraw: false, canAcceptPenalty: true }),
+      }),
+    );
+    expect(chooseColor).not.toBe(base);
+    expect(penalty).not.toBeNull();
+    expect(penalty).not.toBe(chooseColor);
+  });
+
+  it('clears when the turn moves away and is a new demand when it returns', () => {
+    const own = turnDemandKey(makeView());
+    expect(own).not.toBeNull();
+    expect(turnDemandKey(opponentTurnView())).toBeNull();
+    const returned = turnDemandKey(makeView());
+    expect(returned).toBe(own);
+    expect(returned).not.toBeNull();
   });
 });

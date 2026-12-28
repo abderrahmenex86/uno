@@ -192,9 +192,10 @@ and hand reflow remain. With system reduce motion on, flights are skipped.
 
 ## Draw cue
 
-When it is your turn and you have no playable card (and the app is connected),
-the draw pile pulses `1 → 1.06 → 1` (about 900 ms per cycle) and a haptic nudge
-fires every 2 seconds (first at 2 s). The cue stops as soon as a playable card
+When it is your turn and you have no playable card (and the app is connected
+and active), the draw pile pulses `1 → 1.06 → 1` (about 900 ms per cycle) and a
+haptic nudge fires every 2 seconds (first at 2 s). The cue pauses while the app
+is backgrounded and resumes on foreground; it stops as soon as a playable card
 appears, your turn ends, you disconnect, or the screen unmounts. With system
 reduce motion on, the pulse is skipped and the haptic interval does not run.
 
@@ -216,10 +217,13 @@ in the room Menu under Appearance; it is on by default, takes effect
 immediately, and persists in AsyncStorage under `uno.sound.muted` (`'1'` muted,
 `'0'` unmuted). Sound is independent of reduce motion: with reduce motion on,
 animations, card flights, the draw pulse, and haptics turn off, but sound still
-plays unless you mute it. Playback is best-effort and silently skipped when
-muted or when audio is unavailable, so it never interrupts gameplay. The
-`expo-audio` plugin config disables microphone permission, Android audio
-recording, background playback, and background recording.
+plays unless you mute it. Event, turn, win, and warning cues and their haptics
+are foreground-only: they pause while the app is backgrounded (local turn
+notifications still alert in the background). Playback is best-effort and
+silently skipped when muted or when audio is unavailable, so it never
+interrupts gameplay. The `expo-audio` plugin config disables microphone
+permission, Android audio recording, background playback, and background
+recording.
 
 ## Local turn notifications
 
@@ -615,13 +619,15 @@ final manual acceptance gate from the design):
       a card, playing/drawing, your turn, UNO, win, and warnings. Toggle
       `Sound` `Off` on Home and again in Menu → Appearance, verify silence
       immediately, restart the app and verify the mute choice persisted
-      (`uno.sound.muted`); toggle back `On` and verify sound returns. Then
-      enable system reduce motion and verify haptics/flights/draw pulse stop
-      while SFX still play.
+      (`uno.sound.muted`); toggle back `On` and verify sound returns.
+      Background the app and verify in-game SFX and haptics pause (local turn
+      notifications still arrive). Then enable system reduce motion and verify
+      haptics/flights/draw pulse stop while SFX still play.
     - **Draw cue:** get a turn with no playable card and verify the draw pile
-      pulses (~1→1.06) and a haptic nudge fires every 2 s; play/draw a card,
-      end the turn, or disconnect and verify both stop. With reduce motion on,
-      verify the pulse and haptic nudge are skipped.
+      pulses (~1→1.06) and a haptic nudge fires every 2 s; background the app
+      and verify both pause and resume on foreground; play/draw a card, end the
+      turn, or disconnect and verify both stop. With reduce motion on, verify
+      the pulse and haptic nudge are skipped.
 
 ## Troubleshooting
 

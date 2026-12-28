@@ -77,7 +77,8 @@ import {
 import { haptic } from '@/game/haptics';
 import { summarizeResult } from '@/game/results';
 import { playSound, SOUND_CUES, type SoundCue } from '@/game/sounds';
-import { localTurnKey } from '@/game/turn';
+import { turnDemandKey } from '@/game/turn';
+import { useAppActive } from '@/net/useAppActive';
 import { useSession, type SessionStore } from '@/store/session';
 import { useWalletStore } from '@/store/wallet';
 import { durations } from '@/theme/motion';
@@ -456,6 +457,7 @@ export function GameScreen({
   const terminal = useStore(store, (state) => state.terminal);
   const walletPoints = useWalletStore((state) => state.points);
   const reducedMotion = useReducedMotion();
+  const appActive = useAppActive();
   const styles = useThemedStyles(createStyles);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
@@ -535,6 +537,7 @@ export function GameScreen({
   const gameForCue = view?.game ?? null;
   const needsDraw =
     connected &&
+    appActive &&
     gameForCue !== null &&
     gameForCue.phase === 'playing' &&
     gameForCue.you.canDraw &&
@@ -577,7 +580,9 @@ export function GameScreen({
       setOfflineDeadline(null);
       return;
     }
-    setOfflineDeadline(Date.now() + view.offlineWaitInMs);
+    const current = Date.now();
+    setNow(current);
+    setOfflineDeadline(current + view.offlineWaitInMs);
   }, [eventKey, view]);
 
   const shouldTick =
@@ -607,20 +612,20 @@ export function GameScreen({
       return;
     }
     celebratedWinRef.current = true;
-    if (connected) {
+    if (connected && appActive) {
       playSound('win');
       if (!reducedMotion) {
         void haptic('win', reducedMotion);
       }
     }
-  }, [connected, reducedMotion, view]);
+  }, [appActive, connected, reducedMotion, view]);
 
   useEffect(() => {
     if (view === null || eventKey === soundEventKeyRef.current) {
       return;
     }
     soundEventKeyRef.current = eventKey;
-    if (!connected) {
+    if (!connected || !appActive) {
       return;
     }
     const cues = new Set<SoundCue>();
@@ -641,10 +646,10 @@ export function GameScreen({
         playSound(cue);
       }
     }
-  }, [connected, eventKey, events, view]);
+  }, [appActive, connected, eventKey, events, view]);
 
   useEffect(() => {
-    const key = localTurnKey(view);
+    const key = turnDemandKey(view);
     if (!turnSoundMountedRef.current) {
       turnSoundMountedRef.current = true;
       turnSoundKeyRef.current = key;
@@ -652,17 +657,17 @@ export function GameScreen({
     }
     const previousKey = turnSoundKeyRef.current;
     turnSoundKeyRef.current = key;
-    if (connected && key !== null && key !== previousKey) {
+    if (connected && appActive && key !== null && key !== previousKey) {
       playSound('turn');
     }
-  }, [connected, eventKey, view]);
+  }, [appActive, connected, eventKey, view]);
 
   useEffect(() => {
     if (view === null || eventKey === warningEventKeyRef.current) {
       return;
     }
     warningEventKeyRef.current = eventKey;
-    if (!connected || terminal !== null) {
+    if (!connected || !appActive || terminal !== null) {
       return;
     }
     const viewerId = view.you.id;
@@ -686,7 +691,7 @@ export function GameScreen({
         void haptic('warning', reducedMotion);
       }
     }
-  }, [connected, eventKey, events, reducedMotion, terminal, view]);
+  }, [appActive, connected, eventKey, events, reducedMotion, terminal, view]);
 
   useEffect(() => {
     const nextKey =
@@ -937,14 +942,14 @@ export function GameScreen({
   }, [view, eventKey]);
 
   useEffect(() => {
-    if (!active || terminal !== null) {
+    if (!active || !connected || terminal !== null) {
       setMenuOpen(false);
       setConfirmLeave(false);
       setConfirmClose(false);
       setConfirmForfeit(false);
       setPendingRemove(null);
     }
-  }, [active, terminal]);
+  }, [active, connected, terminal]);
 
   useEffect(() => {
     if (view === null || training || view.phase !== 'playing') {
@@ -961,10 +966,16 @@ export function GameScreen({
     statusSince === null ? 0 : Math.max(0, now - statusSince);
   const offlineWaitActive =
     view.phase === 'playing' && view.offlineWaitInMs !== null;
-  const remainingOfflineMs =
+  const rawRemainingOfflineMs =
     offlineWaitActive && offlineDeadline !== null
       ? Math.max(0, offlineDeadline - now)
       : null;
+  const remainingOfflineMs =
+    rawRemainingOfflineMs === null
+      ? null
+      : view.offlineWaitInMs === null
+        ? rawRemainingOfflineMs
+        : Math.min(rawRemainingOfflineMs, view.offlineWaitInMs);
   const promptText = connected
     ? derivePrompt({ ...view, offlineWaitInMs: remainingOfflineMs })
     : reconnectPrompt(elapsed);
@@ -1101,6 +1112,9 @@ export function GameScreen({
 
   const handleConfirmForfeit = () => {
     setConfirmForfeit(false);
+    if (!connected) {
+      return;
+    }
     store.getState().forfeit();
   };
 
@@ -1372,7 +1386,12 @@ export function GameScreen({
           onCancel={() => setConfirmForfeit(false)}
           onConfirm={handleConfirmForfeit}
           title="Forfeit match?"
-          visible={confirmForfeit && !training && view.phase === 'playing'}
+          visible={
+            confirmForfeit &&
+            connected &&
+            !training &&
+            view.phase === 'playing'
+          }
         />
 
         <ConfirmDialog

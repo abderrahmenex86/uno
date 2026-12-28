@@ -524,6 +524,7 @@ export class RoomDO extends DurableObject<Env> {
         }
         const targetId = target.id;
         const targetConnId = target.activeConnId;
+        const previousActorId = room.engine?.currentPlayerId ?? null;
         const events = this.applyEngineRemoval(room, targetId);
         room.seats = room.seats.filter((candidate) => candidate.id !== targetId);
         room.pendingItems = room.pendingItems.filter(
@@ -533,6 +534,10 @@ export class RoomDO extends DurableObject<Env> {
           await this.deleteRoom();
           this.closeBoundSocket(targetId, targetConnId, 'removed', CLOSE_CODES.removed);
           return;
+        }
+        const nextActorId = room.engine?.currentPlayerId ?? null;
+        if (nextActorId !== previousActorId) {
+          room.offlineAbortAt = null;
         }
         refreshOfflineAbort(room, now);
         room.seq += 1;
@@ -557,9 +562,14 @@ export class RoomDO extends DurableObject<Env> {
         room.pendingItems = room.pendingItems.filter(
           (item) => item.buyerId !== seatId && item.targetId !== seatId,
         );
+        const previousActorId = room.engine?.currentPlayerId ?? null;
         const events = this.applyEngineRemoval(room, seatId);
         if (wasHost) {
           this.transferHostAfterRemoval(room, oldIndex);
+        }
+        const nextActorId = room.engine?.currentPlayerId ?? null;
+        if (nextActorId !== previousActorId) {
+          room.offlineAbortAt = null;
         }
         refreshOfflineAbort(room, now);
         room.seq += 1;

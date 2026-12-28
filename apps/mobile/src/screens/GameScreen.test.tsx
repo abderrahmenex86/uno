@@ -3,7 +3,12 @@ import * as ExpoAudio from 'expo-audio';
 import type { AudioPlayer } from 'expo-audio';
 import * as Haptics from 'expo-haptics';
 import type { ReactNode } from 'react';
-import { AccessibilityInfo, BackHandler } from 'react-native';
+import {
+  AccessibilityInfo,
+  AppState,
+  BackHandler,
+  type AppStateStatus,
+} from 'react-native';
 import {
   act,
   fireEvent,
@@ -353,11 +358,43 @@ function promptLabel(): string | undefined {
     | undefined;
 }
 
+type AppStateChangeListener = (state: AppStateStatus) => void;
+let appStateListeners: AppStateChangeListener[] = [];
+
+function mockAppState(initial: AppStateStatus = 'active'): void {
+  appStateListeners = [];
+  AppState.currentState = initial;
+  jest
+    .spyOn(AppState, 'addEventListener')
+    .mockImplementation((_type, handler) => {
+      const listener: AppStateChangeListener = handler;
+      appStateListeners.push(listener);
+      return {
+        remove: jest.fn(() => {
+          const index = appStateListeners.indexOf(listener);
+          if (index >= 0) {
+            appStateListeners.splice(index, 1);
+          }
+        }),
+      } as unknown as ReturnType<typeof AppState.addEventListener>;
+    });
+}
+
+async function emitAppState(next: AppStateStatus): Promise<void> {
+  AppState.currentState = next;
+  await act(async () => {
+    for (const listener of [...appStateListeners]) {
+      listener(next);
+    }
+  });
+}
+
 describe('GameScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.mocked(Clipboard.setStringAsync).mockResolvedValue(true);
     jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(false);
+    mockAppState('active');
     useWalletStore.setState({ points: 0 });
     useSoundStore.setState({ muted: false, hydrated: false });
     playedSoundCues.length = 0;
@@ -376,6 +413,8 @@ describe('GameScreen', () => {
   afterEach(async () => {
     jest.useRealTimers();
     jest.restoreAllMocks();
+    appStateListeners = [];
+    AppState.currentState = 'active';
     await act(async () => {
       useWalletStore.setState({ points: 0 });
       useSoundStore.setState({ muted: false, hydrated: false });
@@ -591,6 +630,45 @@ describe('GameScreen', () => {
     }
   });
 
+  it('pauses the draw nudge while backgrounded and resumes on foreground', async () => {
+    jest.useFakeTimers();
+    AppState.currentState = 'background';
+    const selectionAsync = jest.mocked(Haptics.selectionAsync);
+    try {
+      const { unmount } = await renderGame(drawOnlyView());
+
+      await act(async () => {
+        jest.advanceTimersByTime(6_000);
+      });
+      expect(selectionAsync).not.toHaveBeenCalled();
+
+      await emitAppState('active');
+      await act(async () => {
+        jest.advanceTimersByTime(1_999);
+      });
+      expect(selectionAsync).not.toHaveBeenCalled();
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(selectionAsync).toHaveBeenCalledTimes(1);
+
+      await emitAppState('background');
+      await act(async () => {
+        jest.advanceTimersByTime(6_000);
+      });
+      expect(selectionAsync).toHaveBeenCalledTimes(1);
+
+      await emitAppState('active');
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+      });
+      expect(selectionAsync).toHaveBeenCalledTimes(2);
+      await unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('plays select on first card tap and play only when the server event arrives', async () => {
     const { socket, seq } = await renderGame(makeView());
     clearSoundCalls();
@@ -651,7 +729,7 @@ describe('GameScreen', () => {
     expect(playedSoundCues).toEqual([]);
   });
 
-  it('plays turn after initial mount when a new local decision arrives, not on mount or repeated frames', async () => {
+  it('plays turn after initial mount when a new local decision arrives, not on mount, repeated frames, or in-turn action flags', async () => {
     const { socket, seq } = await renderGame(makeView());
     expect(playedSoundCues).toEqual([]);
 
@@ -682,7 +760,93 @@ describe('GameScreen', () => {
         },
       }),
     );
-    expect(playedSoundCues).toEqual(['turn', 'turn']);
+    expect(playedSoundCues).toEqual(['turn']);
+  });
+
+  it('does not replay the turn cue when drawing on your own turn', async () => {
+    const { socket, seq } = await renderGame(makeView());
+    await deliverState(
+      { socket, seq },
+      makeView({ gameOverride: { currentPlayerId: 'p2' } }),
+    );
+    await deliverState({ socket, seq }, makeView());
+    expect(playedSoundCues).toEqual(['turn']);
+    clearSoundCalls();
+
+    await deliverState(
+      { socket, seq },
+      makeView({
+        gameOverride: {
+          you: makeYou({
+            hand: [red5, red2],
+            playableCardIds: ['red5'],
+            canDraw: false,
+            canPass: true,
+            drawnCardId: 'red2',
+          }),
+        },
+      }),
+      [{ type: 'cardsDrawn', playerId: 'p1', count: 1 }],
+    );
+    expect(playedSoundCues).toEqual(['draw']);
+  });
+
+  it('suppresses event, turn, and warning cues while backgrounded and does not replay them on foreground', async () => {
+    const { socket, seq } = await renderGame(makeView());
+    clearSoundCalls();
+    jest.mocked(Haptics.notificationAsync).mockClear();
+
+    await emitAppState('background');
+    await deliverState(
+      { socket, seq },
+      makeView({ gameOverride: { currentPlayerId: 'p2' } }),
+      [
+        { type: 'cardPlayed', playerId: 'p2', card: red5 },
+        {
+          type: 'challengeResolved',
+          challengerId: 'p1',
+          sourceId: 'p2',
+          guilty: false,
+          drawn: 4,
+          revealedHand: [red2, wild],
+        },
+      ],
+    );
+    expect(playedSoundCues).toEqual([]);
+    expect(jest.mocked(Haptics.notificationAsync)).not.toHaveBeenCalled();
+
+    await deliverState({ socket, seq }, makeView());
+    expect(playedSoundCues).toEqual([]);
+
+    await emitAppState('active');
+    expect(playedSoundCues).toEqual([]);
+    expect(jest.mocked(Haptics.notificationAsync)).not.toHaveBeenCalled();
+
+    clearSoundCalls();
+    await deliverState(
+      { socket, seq },
+      makeView({ gameOverride: { currentPlayerId: 'p2' } }),
+      [{ type: 'cardPlayed', playerId: 'p2', card: red5 }],
+    );
+    expect(playedSoundCues).toEqual(['play']);
+
+    await deliverState({ socket, seq }, makeView());
+    expect(playedSoundCues).toEqual(['play', 'turn']);
+  });
+
+  it('suppresses the win cue while backgrounded and does not replay it on foreground', async () => {
+    const { socket, seq } = await renderGame(makeView());
+    clearSoundCalls();
+    jest.mocked(Haptics.notificationAsync).mockClear();
+
+    await emitAppState('background');
+    await deliverState({ socket, seq }, matchOverView('p1'));
+    expect(playedSoundCues).toEqual([]);
+    expect(jest.mocked(Haptics.notificationAsync)).not.toHaveBeenCalled();
+
+    await emitAppState('active');
+    expect(playedSoundCues).toEqual([]);
+    expect(jest.mocked(Haptics.notificationAsync)).not.toHaveBeenCalled();
   });
 
   it('does not play turn while disconnected', async () => {
@@ -1167,6 +1331,43 @@ describe('GameScreen', () => {
     }
   });
 
+  it('shows a fresh offline countdown immediately when a new wait arrives after time passed', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(50_000);
+    const players = [
+      makePlayer('p1', 'A', { isHost: true, cardCount: 3 }),
+      makePlayer('p2', 'Aya', { cardCount: 4, online: false }),
+    ];
+    try {
+      const { socket, seq } = await renderGame(
+        makeView({
+          players,
+          gameOverride: { currentPlayerId: 'p2' },
+          offlineWaitInMs: 12_000,
+        }),
+      );
+      expect(promptLabel()).toBe(
+        'Aya is offline — waiting for them (stops in 12s)',
+      );
+
+      jest.setSystemTime(80_000);
+      await deliverState(
+        { socket, seq },
+        makeView({
+          players,
+          gameOverride: { currentPlayerId: 'p2' },
+          offlineWaitInMs: 12_000,
+        }),
+      );
+      expect(promptLabel()).toBe(
+        'Aya is offline — waiting for them (stops in 12s)',
+      );
+      expect(screen.getByText('stops in 12s')).toBeOnTheScreen();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('keeps ticking the offline waiting text when reduce motion is enabled', async () => {
     jest.useFakeTimers();
     jest.setSystemTime(50_000);
@@ -1470,6 +1671,31 @@ describe('GameScreen', () => {
     await deliverState({ socket, seq }, makeView());
     expect(screen.queryByText('Forfeit match?')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Forfeit' })).toBeNull();
+  });
+
+  it('clears an open forfeit confirm when disconnected so it does not reopen after reconnecting', async () => {
+    const { socket, seq } = await renderGame(makeView());
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Menu' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Forfeit' }));
+    expect(screen.getByText('Forfeit match?')).toBeOnTheScreen();
+
+    await act(async () => {
+      socket.emitStatus('reconnecting');
+    });
+    expect(screen.queryByText('Forfeit match?')).toBeNull();
+
+    await act(async () => {
+      socket.emitStatus('open');
+      socket.emitMessage({
+        t: 'joined',
+        token: 'tok-1',
+        seq: seq(),
+        view: makeView(),
+      });
+    });
+    expect(screen.queryByText('Forfeit match?')).toBeNull();
+    expect(socket.sent).not.toContainEqual({ t: 'forfeit' });
   });
 
   it('uses the leave-room forfeit message with three or more players', async () => {
