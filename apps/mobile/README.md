@@ -204,13 +204,13 @@ reduce motion on, the pulse is skipped and the haptic interval does not run.
 In-game SFX use `expo-audio` with seven small generated WAV cues in
 `apps/mobile/assets/sounds/`:
 
-- `select` — selecting a hand card
-- `play` — any card played or stacked
-- `draw` — any cards drawn or accepted penalty
-- `turn` — it becomes your turn or pending decision
-- `uno` — UNO called or caught
-- `win` — you win the match
-- `warning` — penalty/challenge warnings aimed at you
+- `select` — soft card flick when selecting a hand card
+- `play` — quick airy swoosh + soft landing tap for any card played or stacked
+- `draw` — card sliding off the deck for draws and accepted penalties
+- `turn` — two gentle card taps when it becomes your turn or pending decision
+- `uno` — crisp card slap + small bright acknowledgment chime for UNO called/caught
+- `win` — quick card riffle into a warm ascending chime when you win
+- `warning` — low double table thump for penalty/challenge warnings aimed at you
 
 A `Sound` toggle with `On` / `Off` appears on Home next to the theme toggle and
 in the room Menu under Appearance; it is on by default, takes effect
@@ -391,8 +391,9 @@ changes, update those constants in the script too before re-running it.
 Generated sound effects live in `apps/mobile/assets/sounds/` (`select.wav`,
 `play.wav`, `draw.wav`, `turn.wav`, `uno.wav`, `win.wav`, `warning.wav`):
 small mono 16-bit PCM WAV files synthesized deterministically with the Python
-standard library (short sine-note segments with soft attack/release envelopes)
-and verified for format/duration after writing:
+standard library (card-table foley: filtered-noise card swooshes, soft card
+taps/table thumps, and light chimes where useful, with soft envelopes) and
+verified for format/duration after writing:
 
 ```sh
 python3 apps/mobile/scripts/generate_sounds.py
