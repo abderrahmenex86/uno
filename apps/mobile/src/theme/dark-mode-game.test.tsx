@@ -121,7 +121,6 @@ function findAncestor(
   return null;
 }
 
-const red2: Card = { id: 'red2', kind: 'number', color: 'red', value: 2 };
 const red5: Card = { id: 'red5', kind: 'number', color: 'red', value: 5 };
 const red7: Card = { id: 'red7', kind: 'number', color: 'red', value: 7 };
 const wild: Card = { id: 'wild', kind: 'wild', color: null, value: null };
@@ -754,7 +753,7 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     await picker.unmount();
   });
 
-  it('themes ChallengeRevealModal and match result sheet in dark while keeping card faces fixed', async () => {
+  it('themes ChallengeRevealModal and match result sheet in dark', async () => {
     useThemeStore.setState({ preference: 'dark' });
 
     const reveal: ChallengeReveal = {
@@ -762,7 +761,6 @@ describe('dark mode game table, sheets, and GameScreen', () => {
       sourceId: 'p2',
       guilty: true,
       drawn: 4,
-      revealedHand: [red2, wild],
     };
     const revealView = await render(
       <ChallengeRevealModal
@@ -782,15 +780,7 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     expect(styleOf(screen.getByText('Guilty — Aya draws 4'))).toMatchObject({
       color: '#F2EBDD',
     });
-    expect(
-      containsBackground(screen.getByTestId('reveal-card-red2'), '#E33D4A'),
-    ).toBe(true);
-    expect(
-      containsBackground(screen.getByTestId('reveal-card-red2'), '#24211C'),
-    ).toBe(false);
-    expect(styleOf(screen.getByTestId('reveal-card-red2'))).toMatchObject({
-      borderColor: '#FFC71F',
-    });
+    expect(screen.queryByTestId('reveal-card-red2')).toBeNull();
     await revealView.unmount();
 
     const summary = makeSummary();

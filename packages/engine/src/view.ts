@@ -155,17 +155,13 @@ export function toPublicEvents(
       return base;
     }
     if (event.type === 'challengeResolved') {
-      const base = {
+      return {
         type: 'challengeResolved' as const,
         challengerId: event.challengerId,
         sourceId: event.sourceId,
         guilty: event.guilty,
         drawn: event.drawn,
       };
-      if (viewerId === event.challengerId) {
-        return { ...base, revealedHand: cloneCards(event.revealedHand) };
-      }
-      return base;
     }
     return structuredClone(event);
   });

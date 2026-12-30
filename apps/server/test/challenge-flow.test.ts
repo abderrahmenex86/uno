@@ -21,7 +21,7 @@ function stateAt(client: TestClient, seq: number): StateMessage {
 }
 
 describe('WebSocket challenge contract', () => {
-  it('broadcasts the public challenge outcome and reveals the hand only to the challenger', async () => {
+  it('broadcasts the public challenge outcome without revealing the +4 player hand', async () => {
     const code = 'TVWXYZ';
     const [a, b, c] = await invitePlayers(code, ['Aya', 'Bilal', 'Chloé']);
     if (!a || !b || !c) throw new Error('missing clients');
@@ -107,12 +107,11 @@ describe('WebSocket challenge contract', () => {
       expect(resolved.sourceId).toBe(a.playerId);
       expect(resolved.guilty).toBe(true);
       expect(resolved.drawn).toBe(4);
-      if (client === b) {
-        expect(resolved.revealedHand).toEqual([
-          { id: 'test:red2', kind: 'number', color: 'red', value: 2 },
-        ]);
-      } else {
-        expect('revealedHand' in resolved).toBe(false);
+      expect('revealedHand' in resolved).toBe(false);
+      if (client !== a) {
+        expect(frameForSeq(client, afterChallenge.seq)).not.toContain(
+          '"test:red2"',
+        );
       }
     }
 

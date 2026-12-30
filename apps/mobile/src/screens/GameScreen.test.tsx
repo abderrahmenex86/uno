@@ -808,7 +808,6 @@ describe('GameScreen', () => {
           sourceId: 'p2',
           guilty: false,
           drawn: 4,
-          revealedHand: [red2, wild],
         },
       ],
     );
@@ -902,7 +901,6 @@ describe('GameScreen', () => {
         sourceId: 'p2',
         guilty: false,
         drawn: 4,
-        revealedHand: [red2, wild],
       },
     ]);
     expect(playedSoundCues).toEqual(['warning']);
@@ -929,7 +927,6 @@ describe('GameScreen', () => {
         sourceId: 'p2',
         guilty: false,
         drawn: 4,
-        revealedHand: [red2, wild],
       },
     ]);
     expect(playedSoundCues).toEqual(['warning']);
@@ -2053,7 +2050,7 @@ describe('GameScreen', () => {
     expect(socket.sent).toEqual([{ t: 'removePlayer', playerId: 'p2' }]);
   });
 
-  it('shows the challenge reveal modal and dismisses it with Continue', async () => {
+  it('shows the hand-free challenge verdict modal and dismisses it with Continue', async () => {
     const { socket, store } = await renderGame(makeView());
 
     await deliverState(
@@ -2066,14 +2063,14 @@ describe('GameScreen', () => {
           sourceId: 'p2',
           guilty: true,
           drawn: 4,
-          revealedHand: [red2, wild],
         },
       ],
     );
 
     expect(screen.getByText('Challenge!')).toBeOnTheScreen();
     expect(screen.getByText('Guilty — Aya draws 4')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Red 2')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Red 2')).toBeNull();
+    expect(screen.queryByTestId('reveal-card-red2')).toBeNull();
     expect(store.getState().reveal).not.toBeNull();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));

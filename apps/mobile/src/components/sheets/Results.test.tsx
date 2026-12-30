@@ -15,7 +15,6 @@ import { MenuSheet } from '@/components/sheets/MenuSheet';
 import type { ResultRow, ResultSummary } from '@/game/results';
 import { OFFICIAL_RULES, rulesInPlay } from '@/game/rules';
 import { SOUND_MUTED_STORAGE_KEY } from '@/storage/sound';
-import { palette } from '@/theme/tokens';
 import type { ChallengeReveal } from '@/store/session';
 import { useSoundStore } from '@/store/sound';
 
@@ -133,15 +132,15 @@ describe('ChallengeRevealModal', () => {
     expect(screen.queryByText('Challenge!')).toBeNull();
   });
 
-  it('shows a guilty verdict, labels the revealed cards, highlights non-wilds and closes on Continue', async () => {
+  it('shows a guilty verdict without exposing opponent cards even with a legacy payload and closes on Continue', async () => {
     const onClose = jest.fn();
-    const reveal: ChallengeReveal = {
+    const reveal = {
       challengerId: 'p1',
       sourceId: 'p2',
       guilty: true,
       drawn: 4,
       revealedHand: [red2, wild],
-    };
+    } as unknown as ChallengeReveal;
     await render(
       <ChallengeRevealModal
         reveal={reveal}
@@ -152,23 +151,22 @@ describe('ChallengeRevealModal', () => {
 
     expect(screen.getByText('Challenge!')).toBeOnTheScreen();
     expect(screen.getByText('Guilty — Aya draws 4')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Red 2')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Wild')).toBeOnTheScreen();
-    expect(styleOf('reveal-card-red2').borderColor).toBe(palette.yellow);
-    expect(styleOf('reveal-card-wild1').borderColor).not.toBe(palette.yellow);
+    expect(screen.queryByLabelText('Red 2')).toBeNull();
+    expect(screen.queryByLabelText('Wild')).toBeNull();
+    expect(screen.queryByTestId('reveal-card-red2')).toBeNull();
+    expect(screen.queryByTestId('reveal-card-wild1')).toBeNull();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('shows an innocent verdict and does not ring cards', async () => {
+  it('shows an innocent verdict without exposing opponent cards', async () => {
     const onClose = jest.fn();
     const reveal: ChallengeReveal = {
       challengerId: 'p1',
       sourceId: 'p2',
       guilty: false,
       drawn: 6,
-      revealedHand: [red2],
     };
     await render(
       <ChallengeRevealModal
@@ -179,8 +177,8 @@ describe('ChallengeRevealModal', () => {
     );
 
     expect(screen.getByText('Innocent — you draw 6')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Red 2')).toBeOnTheScreen();
-    expect(styleOf('reveal-card-red2').borderColor).not.toBe(palette.yellow);
+    expect(screen.queryByLabelText('Red 2')).toBeNull();
+    expect(screen.queryByTestId('reveal-card-red2')).toBeNull();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
     expect(onClose).toHaveBeenCalledTimes(1);

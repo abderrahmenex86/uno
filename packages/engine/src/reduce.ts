@@ -594,7 +594,6 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
         return fail('unknown_player', `Unknown player: ${sourceId}`);
       }
       beginAction(draft);
-      const revealed = source.hand.map((card) => ({ ...card }));
       draft.pending = null;
 
       if (guilty) {
@@ -608,7 +607,6 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
           sourceId,
           guilty: true,
           drawn: 4,
-          revealedHand: revealed,
         });
         draft.currentPlayerId = actorId;
         draft.turn = resetTurn();
@@ -624,7 +622,6 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
           sourceId,
           guilty: false,
           drawn: 6,
-          revealedHand: revealed,
         });
         draft.currentPlayerId = playerAfter(draft.players, actorId, draft.direction);
         draft.turn = resetTurn();

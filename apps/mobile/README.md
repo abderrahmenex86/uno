@@ -505,8 +505,8 @@ final manual acceptance gate from the design):
    Wild Draw Four challenge, and Call UNO, plus `Reset to official` and the
    "Official rules" badge. Non-host sees rules read-only.
 4. **Wild / +4 / challenge / UNO flows:** color picker sheet, +4
-   accept/challenge with reveal modal for the challenger, UNO arm/late
-   call/catch-window close, and all copy.
+   accept/challenge with a verdict-only modal for the challenger (no
+   opponent cards shown), UNO arm/late call/catch-window close, and all copy.
 5. **Disconnect → offline wait → reconnect:** enable airplane mode on the
    current player's phone; verify offline presence, the prompt
    `<name> is offline — waiting for them (stops in Ns)`, and the seat countdown

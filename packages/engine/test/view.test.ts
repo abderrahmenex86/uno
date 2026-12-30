@@ -341,10 +341,9 @@ describe('toPlayerView hints', () => {
 });
 
 describe('toPublicEvents', () => {
-  it('sanitizes cardsDrawn and challengeResolved per viewer without mutating inputs', () => {
+  it('sanitizes cardsDrawn and never exposes opponent hands in challengeResolved', () => {
     const a = card('red', 'number', 3);
     const b = card('yellow', 'number', 4);
-    const reveal = card('green', 'skip');
     const events: EngineEvent[] = [
       { type: 'cardsDrawn', playerId: 'p1', cards: [a, b] },
       {
@@ -353,7 +352,6 @@ describe('toPublicEvents', () => {
         sourceId: 'p1',
         guilty: true,
         drawn: 4,
-        revealedHand: [reveal],
       },
       { type: 'turnChanged', currentPlayerId: 'p2' },
     ];
@@ -386,8 +384,9 @@ describe('toPublicEvents', () => {
       sourceId: 'p1',
       guilty: true,
       drawn: 4,
-      revealedHand: [reveal],
     });
+    expect('revealedHand' in p2Events[1]).toBe(false);
+    expect(p2Events[1]).not.toBe(events[1]);
     expect(p2Events[2]).toEqual({ type: 'turnChanged', currentPlayerId: 'p2' });
 
     expect(events).toEqual(snapshot);
@@ -398,7 +397,7 @@ describe('toPublicEvents', () => {
     }
     const p2Challenge = p2Events[1];
     if (p2Challenge.type === 'challengeResolved') {
-      p2Challenge.revealedHand?.push(card('blue', 'number', 2));
+      p2Challenge.guilty = false;
     }
     expect(events).toEqual(snapshot);
   });

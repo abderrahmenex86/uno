@@ -134,7 +134,6 @@ export type EngineEvent =
       sourceId: string;
       guilty: boolean;
       drawn: 4 | 6;
-      revealedHand: Card[];
     }
   | { type: 'unoArmed'; playerId: string }
   | { type: 'unoWindowOpened'; playerId: string }
@@ -194,5 +193,4 @@ export type PublicEvent =
       sourceId: string;
       guilty: boolean;
       drawn: 4 | 6;
-      revealedHand?: Card[];
     };

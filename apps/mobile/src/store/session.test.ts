@@ -556,20 +556,15 @@ describe('session store', () => {
       expect(state.eventKey).toBe(2);
     });
 
-    it('sets reveal for a challengeResolved event with revealedHand and dismisses it', () => {
+    it('sets a hand-free verdict reveal when you are the challenger and dismisses it', () => {
       const h = createHarness();
       const socket = openRoom(h);
-      const revealedHand: Card[] = [
-        { id: 'c10', kind: 'number', color: 'red', value: 3 },
-        { id: 'c11', kind: 'wild', color: null, value: null },
-      ];
       const event: PublicEvent = {
         type: 'challengeResolved',
         challengerId: 'p1',
         sourceId: 'p2',
         guilty: true,
         drawn: 4,
-        revealedHand,
       };
 
       socket.emitMessage({
@@ -585,14 +580,46 @@ describe('session store', () => {
         sourceId: 'p2',
         guilty: true,
         drawn: 4,
-        revealedHand,
       });
-      expect(state.reveal?.revealedHand).not.toBe(revealedHand);
+      expect(state.reveal).not.toHaveProperty('revealedHand');
       expect(state.toasts).toHaveLength(0);
       expect(state.eventKey).toBe(2);
 
       h.store.getState().dismissReveal();
       expect(h.store.getState().reveal).toBeNull();
+    });
+
+    it('ignores a legacy revealedHand so opponent cards are never shown or stored', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      const legacyEvent = {
+        type: 'challengeResolved',
+        challengerId: 'p1',
+        sourceId: 'p2',
+        guilty: true,
+        drawn: 4,
+        revealedHand: [
+          { id: 'c10', kind: 'number', color: 'red', value: 3 },
+          { id: 'c11', kind: 'wild', color: null, value: null },
+        ],
+      } as unknown as PublicEvent;
+
+      socket.emitMessage({
+        t: 'state',
+        seq: 2,
+        view: basicPlayingView({ code: 'K7M2QX' }),
+        events: [legacyEvent],
+      });
+
+      const state = h.store.getState();
+      expect(state.reveal).toEqual({
+        challengerId: 'p1',
+        sourceId: 'p2',
+        guilty: true,
+        drawn: 4,
+      });
+      expect(state.reveal).not.toHaveProperty('revealedHand');
+      expect(state.toasts).toHaveLength(0);
     });
 
     it('clears reveal when a state frame leaves the playing phase', () => {
@@ -610,7 +637,6 @@ describe('session store', () => {
             sourceId: 'p2',
             guilty: true,
             drawn: 4,
-            revealedHand: [],
           },
         ],
       });
@@ -626,13 +652,13 @@ describe('session store', () => {
       expect(h.store.getState().reveal).toBeNull();
     });
 
-    it('pushes a toast for a guilty challenge without revealedHand', () => {
+    it('pushes a toast when another player challenges your +4', () => {
       const h = createHarness();
       const socket = openRoom(h);
       const event: PublicEvent = {
         type: 'challengeResolved',
-        challengerId: 'p1',
-        sourceId: 'p2',
+        challengerId: 'p2',
+        sourceId: 'p1',
         guilty: true,
         drawn: 4,
       };
@@ -648,17 +674,17 @@ describe('session store', () => {
       expect(state.reveal).toBeNull();
       expect(state.toasts).toHaveLength(1);
       expect(state.toasts[0]?.message).toBe(
-        'Challenge succeeded — Yacine draws 4',
+        'Challenge succeeded — Aya draws 4',
       );
     });
 
-    it('pushes a toast for an innocent challenge without revealedHand', () => {
+    it('pushes a toast when another player fails a challenge against you', () => {
       const h = createHarness();
       const socket = openRoom(h);
       const event: PublicEvent = {
         type: 'challengeResolved',
-        challengerId: 'p1',
-        sourceId: 'p2',
+        challengerId: 'p2',
+        sourceId: 'p1',
         guilty: false,
         drawn: 6,
       };
@@ -674,7 +700,7 @@ describe('session store', () => {
       expect(state.reveal).toBeNull();
       expect(state.toasts).toHaveLength(1);
       expect(state.toasts[0]?.message).toBe(
-        'Challenge failed — Aya draws 6',
+        'Challenge failed — Yacine draws 6',
       );
     });
   });
@@ -752,7 +778,6 @@ describe('session store', () => {
               sourceId: 'p2',
               guilty: true,
               drawn: 4,
-              revealedHand: [],
             },
           ],
         });
@@ -1532,7 +1557,6 @@ describe('session store', () => {
             sourceId: 'p2',
             guilty: true,
             drawn: 4,
-            revealedHand: [],
           },
         ],
       });

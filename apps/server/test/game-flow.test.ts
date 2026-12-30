@@ -170,10 +170,7 @@ describe('Game flow', () => {
           if (event.type === 'cardsDrawn' && event.playerId !== client.playerId) {
             expect('cards' in event).toBe(false);
           }
-          if (
-            event.type === 'challengeResolved' &&
-            event.challengerId !== client.playerId
-          ) {
+          if (event.type === 'challengeResolved') {
             expect('revealedHand' in event).toBe(false);
           }
         }

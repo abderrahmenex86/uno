@@ -1,6 +1,5 @@
 import type {
   Action,
-  Card,
   ClientMessage,
   ClosedReason,
   ErrorCode,
@@ -44,7 +43,6 @@ export interface ChallengeReveal {
   sourceId: string;
   guilty: boolean;
   drawn: 4 | 6;
-  revealedHand: Card[];
 }
 
 export interface SessionState {
@@ -548,13 +546,12 @@ export function createSessionStore(
             if (event.type !== 'challengeResolved') {
               continue;
             }
-            if (event.revealedHand !== undefined) {
+            if (event.challengerId === message.view.you.id) {
               revealFromEvents = {
                 challengerId: event.challengerId,
                 sourceId: event.sourceId,
                 guilty: event.guilty,
                 drawn: event.drawn,
-                revealedHand: [...event.revealedHand],
               };
             } else if (event.guilty) {
               const sourceName = playerName(message.view, event.sourceId);

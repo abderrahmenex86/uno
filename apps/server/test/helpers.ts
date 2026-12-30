@@ -453,7 +453,7 @@ function assertStatePrivacy(
       expect('cards' in event).toBe(event.playerId === viewerId);
     }
     if (event.type === 'challengeResolved') {
-      expect('revealedHand' in event).toBe(event.challengerId === viewerId);
+      expect('revealedHand' in event).toBe(false);
     }
   }
 }

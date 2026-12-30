@@ -162,15 +162,12 @@ describe('Wild Draw Four challenge (enabled)', () => {
         sourceId: 'p1',
         guilty: true,
         drawn: 4,
-        revealedHand: [p1Extra],
       },
       { type: 'turnChanged', currentPlayerId: 'p2' },
     ]);
     const resolved = result.events[1];
     expect(resolved.type).toBe('challengeResolved');
-    if (resolved.type === 'challengeResolved') {
-      expect(resolved.revealedHand[0]).not.toBe(next.players[0].hand[0]);
-    }
+    expect(resolved).not.toHaveProperty('revealedHand');
     expect(pendingState).toEqual(snapshot);
   });
 
@@ -220,10 +217,10 @@ describe('Wild Draw Four challenge (enabled)', () => {
         sourceId: 'p1',
         guilty: false,
         drawn: 6,
-        revealedHand: [p1Extra],
       },
       { type: 'turnChanged', currentPlayerId: 'p3' },
     ]);
+    expect(result.events[1]).not.toHaveProperty('revealedHand');
     expect(pendingState).toEqual(snapshot);
   });
 
