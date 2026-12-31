@@ -230,6 +230,36 @@ goes below 0, and a purchase is only allowed when points cover the price.
   game are dropped without penalty, and items involving a player who leaves or
   is removed are dropped too (forfeiting that seat's extra-card penalty).
 
+## Quick emotes
+
+Online rooms include free quick emotes for reacting without free-text chat.
+There are no points or inventory: the tray is a fixed set of nine emotes, in
+order: 😂 Laugh (`laugh`), 😭 Cry (`cry`), 😡 Angry (`angry`), 😎 Cool (`cool`),
+👏 Clap (`clap`), 🤝 Handshake (`handshake`), GG (`gg`), Oops (`oops`), and 🖕
+Middle finger (`middle_finger`, accessibility label `Middle finger`). The
+catalog lives in `apps/mobile/src/game/emotes.ts` (`EMOTE_CATALOG`); ids and
+timings come from `@uno/protocol` (`EMOTE_IDS`, `EMOTE_COOLDOWN_MS`).
+
+- **Where:** available in online rooms in the lobby and every match phase
+  (playing, round over, match over) while connected: the Lobby has an `Emote`
+  button next to Shop, and the game table has an `Emotes` button next to Menu.
+  Both open the same 3×3 tray sheet. Hidden in Training, and disabled when
+  disconnected.
+- **Bubbles:** selecting an emote sends it and, on success, closes the sheet
+  and shows a bubble near the sender's lobby row or seat for **2.5 s**
+  (`EMOTE_VISIBLE_MS`). There is one active bubble per player: a newer emote
+  replaces that player's previous bubble and restarts its timer, and bubbles
+  from different players coexist. Bubbles are ephemeral — never stored in room
+  state, not replayed after reconnect/sync, and cleared on leave, close, or
+  reset.
+- **Cooldown:** one emote per player every **2 s** (`EMOTE_COOLDOWN_MS`),
+  enforced locally and authoritatively by the server. Rapid repeats return
+  without sending locally; the server rejects them with `illegal_action`
+  (`Wait a moment before sending another emote`) and broadcasts nothing.
+- **No extra effects:** no sound cue, no haptic, no moderation filter, and no
+  free-text chat. Emote frames are broadcast to active bound sockets
+  (including the sender) and never change room state, `seq`, or the game view.
+
 ## Training (offline)
 
 The Home `Training` panel starts a single-round match against one bot named
@@ -248,9 +278,10 @@ the draw cue, dark mode, and the result sheet:
 
 - **Online-only controls are hidden:** no room code, no offline/remove-player
   rows, no `Forfeit`, no `Back to lobby`, no `Close room`, no local turn
-  notifications, and no shop/items: no `Shop`, no Truth/Dare prompt flows, no
-  Seer or Shield in-game controls, and no Special/Permanent Boost activation.
-  Menu still shows Appearance (theme + `Sound`).
+  notifications, no shop/items, and no quick emotes: no `Shop`, no Truth/Dare
+  prompt flows, no Seer or Shield in-game controls, no Special/Permanent Boost
+  activation, and no emote button, tray, or bubbles. Menu still shows
+  Appearance (theme + `Sound`).
 - **Result sheet:** shows `X wins!`, scores, the muted note
   `Training match — no points are earned.`, and `Rematch` only (no `Back to
   lobby`); `Rematch` starts a fresh single-round match against the bot.
@@ -502,8 +533,9 @@ match the client build. This release's item messages (`useSeer`,
 `activateBoost`, `useShield` through `action`, `useItem` restricted to
 Truth/Dare), the private `seer` message, join/wallet `permanentSpecialBoost`,
 seat `specialBoost`/`permanentSpecialBoost` fields, `wallet` and `forfeit`
-messages, `offlineWaitInMs` / `walletPoints` / `walletAwards` view fields, and
-the engine's always-pending penalties require the updated Worker. Against an
+messages, `offlineWaitInMs` / `walletPoints` / `walletAwards` view fields,
+the `emote` client/server messages, and the engine's always-pending penalties
+require the updated Worker. Against an
 old Worker the new commands fail (Seer, Shield and Boost consume only after
 confirmation, so they are not wasted), while a rejected Truth/Dare `useItem`
 still consumes the local item on send. Update the server first, then install
@@ -746,6 +778,17 @@ final manual acceptance gate from the design):
       and verify both pause and resume on foreground; play/draw a card, end the
       turn, or disconnect and verify both stop. With reduce motion on, verify
       the pulse and haptic nudge are skipped.
+
+18. **Quick emotes (two devices):** open the Lobby `Emote` button and the game
+    table `Emotes` button, verify the 3×3 tray shows all nine emotes including
+    `Middle finger`, and send one; verify both devices show the sender's bubble
+    near their row/seat for about 2.5 s. Within that window send another emote
+    and verify the old bubble is replaced and its timer restarts; have both
+    players send at once and verify bubbles coexist. Press an emote twice
+    rapidly and verify only one bubble appears and no error toast appears; wait
+    2 s and verify sending works again. Verify bubbles clear on leave/close,
+    do not reappear after reconnect, and play no sound or haptic. Enter
+    Training and verify no emote button, tray, or bubbles appear.
 
 ## Troubleshooting
 
