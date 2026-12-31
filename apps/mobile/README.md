@@ -153,14 +153,14 @@ goes below 0, and a purchase is only allowed when points cover the price.
   `Back to lobby` / `Rematch`); the forfeiter earns nothing.
 - **Catalog** (constants in `src/game/shop.ts`):
 
-  | Item | Price | Kind | Description |
+  | Item | Price | Kind (`kind`) | Description |
   | --- | --- | --- | --- |
-  | Truth | 200 pts | social | Ask any player a question they must answer honestly. |
-  | Dare | 700 pts | social | Challenge any player to do something they cannot refuse. |
-  | Seer | 150 pts | in-game | See every opponent's current hand once during a match. |
-  | Shield | 200 pts | in-game | Discard the pending draw penalty aimed at you once during a match. |
-  | Special Boost | 250 pts | one-game | 50% more special cards in the deck for one match. |
-  | Permanent Boost | 1500 pts | permanent | Permanent 50% special-card boost in every match you play. |
+  | Truth | 200 pts | `social` | Ask any player a question they must answer honestly. |
+  | Dare | 700 pts | `social` | Challenge any player to do something they cannot refuse. |
+  | Seer | 150 pts | `ingame` | See every opponent's current hand once during a match. |
+  | Shield | 200 pts | `ingame` | Discard the pending draw penalty aimed at you once during a match. |
+  | Special Boost | 250 pts | `boost` | 50% more special cards in the deck for one match. |
+  | Permanent Boost | 1500 pts | `permanent` | Permanent 50% special-card boost in every match you play. |
 
 - **Buying:** open the `Shop` button on Home (wallet balance + Shop; browse and
   buy only) or in the Lobby (wallet balance + Shop; buy and use owned items).
@@ -187,19 +187,21 @@ goes below 0, and a purchase is only allowed when points cover the price.
   playing phase.
 - **Shield (in-game):** when a penalty is pending for you in an online match
   and you own a Shield, the penalty tray shows `Shield (n)` next to `Take +N`.
-  Pressing it sends `useShield`. When accepted, the pending penalty (a single
-  +2/+4, a challengeable +4, or an accumulated stack total) is discarded, nobody
-  draws, and you continue your turn under the same top card and active color;
-  one Shield is consumed only when a state frame carries `shieldUsed` for you,
-  so rejected or racing attempts consume nothing.
+  Pressing it sends `{ t: 'action', action: { type: 'useShield' } }`.
+  When accepted, the pending penalty (a single +2/+4, a challengeable +4, or an
+  accumulated stack total) is discarded, nobody draws, and you continue your
+  turn under the same top card and active color; one Shield is consumed only
+  when a state frame carries `shieldUsed` for you, so rejected or racing
+  attempts consume nothing.
 - **Special Boost (one-game):** in the Lobby Shop, `Use` appears on an owned
-  Special Boost when no boost is active. Pressing it sends `activateBoost`; the
-  server accepts it only in the lobby and only when no seat already has a
-  one-game or permanent boost (so boosts never stack and an item is not
-  wasted). It sets your seat's `specialBoost` flag and consumes one Boost only
-  when a state frame shows your own seat `specialBoost: true`; an error reply
-  clears the pending activation without consuming. While active, the lobby
-  shows `Special boost active`, the Boost `Use` button is hidden, and the next
+  Special Boost when no boost is active. Pressing it sends
+  `{ t: 'activateBoost' }`; the server accepts it only in the lobby and only
+  when no seat already has a one-game or permanent boost (so boosts never
+  stack and an item is not wasted). It sets your seat's `specialBoost` flag
+  and consumes one Boost only when a state frame shows your own seat
+  `specialBoost: true`; an error reply clears the pending activation without
+  consuming. While active, the lobby shows `Special boost active`, the Boost
+  `Use` button is hidden, and the next
   started match uses a table-wide boosted 108-card deck: 48 specials (60
   numbers, 36 actions, 12 wilds) instead of 32 specials, exactly 50% more
   special-card frequency. The one-game flag clears when that match starts, so

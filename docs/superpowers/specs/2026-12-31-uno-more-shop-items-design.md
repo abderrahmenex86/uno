@@ -54,8 +54,10 @@ existing wallet: the server does not verify ownership, prices or balances.
 1. **Chosen — Server-authoritative gameplay items with local trust wallet.**
    Engine handles Shield action, pending penalties and boosted deck creation;
    server handles Seer private reveal and boost flags; mobile handles
-   wallet/shop/UI and consumes local inventory when an item command is sent
-   successfully.
+   wallet/shop/UI and consumes local inventory only when the server confirms
+   the new item (private `seer` message, `shieldUsed` event for the local
+   player, or the caller's own seat showing `specialBoost: true`; Truth/Dare
+   keep consume-on-send; see §10).
 2. **Client-only effects.** Rejected: the server owns the deck, penalties and
    hidden cards; a client-side Seer/deck boost would not affect multiplayer
    state and a client Shield could not cancel a server penalty.
@@ -71,9 +73,9 @@ Client catalog (`apps/mobile/src/game/shop.ts`) entries:
 |---|---|---|---|---|
 | `truth` | Truth | 200 | social | existing |
 | `dare` | Dare | 700 | social | existing |
-| `seer` | Seer | 150 | in-game | See every opponent's current hand once during a match. |
-| `shield` | Shield | 200 | in-game | Discard the pending draw penalty aimed at you once during a match. |
-| `boost` | Special Boost | 250 | one-game | 50% more special cards in the deck for one match. |
+| `seer` | Seer | 150 | ingame | See every opponent's current hand once during a match. |
+| `shield` | Shield | 200 | ingame | Discard the pending draw penalty aimed at you once during a match. |
+| `boost` | Special Boost | 250 | boost | 50% more special cards in the deck for one match. |
 | `permanent_boost` | Permanent Boost | 1500 | permanent | Permanent 50% special-card boost in every match you play. |
 
 - Protocol `ITEM_IDS` covers the five consumables:
@@ -94,8 +96,10 @@ Client catalog (`apps/mobile/src/game/shop.ts`) entries:
   Use button rules:
   - Truth/Dare: Use in Lobby → existing `UseItemSheet`.
   - Special Boost: Use in Lobby only when `inventory.boost > 0`, not
-    permanent, and the table has no active boost; sends `activateBoost` and
-    consumes one boost on a successful send.
+    permanent, and the table has no active boost; sends
+    `{ t: 'activateBoost' }` and consumes one boost only when a state frame
+    shows the caller's own seat `specialBoost: true`; rejections consume
+    nothing (confirmation-based consumption, see §10).
   - Seer/Shield: no Shop Use button; used from in-game controls.
   - Permanent: auto-active once bought; no Use button.
 
@@ -155,9 +159,10 @@ New rule:
   and exposing `useSeer()`/`dismissSeerReveal()`. `seerReveal` clears on
   dismiss, leave/close/reset, and when the view leaves the playing phase.
 - Game UI: during an online match, MenuSheet shows an **Items** section with
-  `Use Seer (n)` when `inventory.seer > 0`; pressing closes the menu, sends
-  `useSeer`, consumes one Seer only when the command was sent, and the
-  incoming private message opens `SeerRevealModal`. The modal lists each
+  `Use Seer (n)` when `inventory.seer > 0`; pressing closes the menu and sends
+  `{ t: 'useSeer' }`. One Seer is consumed only when the private `seer` message
+  arrives (rejections consume nothing), and that incoming message opens
+  `SeerRevealModal`. The modal lists each
   opponent by name with their cards (existing CardView), is scrollable for
   3–4 players, has a Close/Continue button, and is themed/dark-mode/accessibility
   consistent. Only the requester can see it.
@@ -264,8 +269,9 @@ Engine:
     inventory when the private `seer` message arrives. No message on
     rejection → no consumption. The menu closes on send; re-opening is
     required to send again.
-  - Shield: sends `useShield`; one Shield is consumed only when a state frame
-    carries `shieldUsed` for the local player. Rejected races consume nothing.
+  - Shield: sends the `useShield` engine action; one Shield is consumed only
+    when a state frame carries `shieldUsed` for the local player. Rejected
+    races consume nothing.
   - Special Boost: `activateBoost()` marks a local pending activation; one
     Boost is consumed when a state frame shows the caller's own seat
     `specialBoost === true`; an error/mismatch clears the pending flag. Two
@@ -277,12 +283,14 @@ Engine:
   store.
 - ShopSheet: all six entries, permanent owned/disabled state, boost Use rules,
   no Use for Seer/Shield, permanent auto-active. LobbyScreen handles
-  `special_boost` Use via `activateBoost` + consume on success, shows active
-  boost status; HomeScreen buys all items including permanent.
+  Special Boost Use via `activateBoost` + consume only when the caller's seat
+  flag confirms (see §10), shows active boost status; HomeScreen buys all items
+  including permanent.
 - GameScreen/MenuSheet/PenaltyTray: in-game Items section (online only) for
-  Seer; Shield button in PenaltyTray when owning Shield; consume shield/seer
-  on successful send; new `SeerRevealModal`; dark-mode tokens; sound/haptics
-  unchanged (no new cues required).
+  Seer; Shield button in PenaltyTray when owning Shield; consume Shield when a
+  state frame carries `shieldUsed` for the local player and Seer when the
+  private `seer` message arrives; new `SeerRevealModal`; dark-mode tokens;
+  sound/haptics unchanged (no new cues required).
 - Prompt/penalty copy stays accurate with always-pending penalties
   (`Take +N`, `or challenge`, stack hint, Shield button).
 
