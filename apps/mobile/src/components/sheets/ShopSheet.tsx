@@ -7,15 +7,11 @@ import {
   View,
 } from 'react-native';
 import Animated, { SlideInDown } from 'react-native-reanimated';
-import {
-  PERMANENT_BOOST_ID,
-  type ItemId,
-  type ShopItemId,
-} from '@uno/protocol';
+import type { ItemId, ShopItemId } from '@uno/protocol';
 
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
-import { SHOP_ITEMS } from '@/game/shop';
+import { isConsumableItem, SHOP_ITEMS } from '@/game/shop';
 import { durations } from '@/theme/motion';
 import { fonts, fontSizes, radii, type ThemeColors } from '@/theme/tokens';
 import { useReducedMotion } from '@/theme/useReducedMotion';
@@ -26,6 +22,8 @@ export interface ShopSheetProps {
   canUse: boolean;
   points: number;
   inventory: Record<ItemId, number>;
+  permanentSpecialBoost: boolean;
+  tableBoosted: boolean;
   onBuy(itemId: ShopItemId): void;
   onUse(itemId: ItemId): void;
   onClose(): void;
@@ -36,6 +34,8 @@ export function ShopSheet({
   canUse,
   points,
   inventory,
+  permanentSpecialBoost,
+  tableBoosted,
   onBuy,
   onUse,
   onClose,
@@ -45,6 +45,13 @@ export function ShopSheet({
   if (!visible) {
     return null;
   }
+
+  const boostBlocked = permanentSpecialBoost || tableBoosted;
+  const boostBlockedLabel = permanentSpecialBoost
+    ? 'Permanent boost active'
+    : tableBoosted
+      ? 'Special boost active'
+      : null;
 
   return (
     <Modal
@@ -84,11 +91,21 @@ export function ShopSheet({
 
               <View style={styles.itemList}>
                 {SHOP_ITEMS.map((item) => {
-                  const owned =
-                    item.id === PERMANENT_BOOST_ID
-                      ? 0
-                      : (inventory[item.id] ?? 0);
+                  const isPermanent = item.kind === 'permanent';
+                  const owned = isConsumableItem(item)
+                    ? (inventory[item.id] ?? 0)
+                    : 0;
                   const affordable = points >= item.price;
+                  const buyDisabled =
+                    !affordable || (isPermanent && permanentSpecialBoost);
+                  const canUseItem =
+                    item.kind === 'social'
+                      ? canUse && owned > 0
+                      : item.kind === 'boost'
+                        ? canUse && owned > 0 && !boostBlocked
+                        : false;
+                  const boostStatus =
+                    item.kind === 'boost' ? boostBlockedLabel : null;
                   return (
                     <View
                       key={item.id}
@@ -102,22 +119,34 @@ export function ShopSheet({
                       <Text style={styles.itemDescription}>
                         {item.description}
                       </Text>
-                      <Text style={styles.owned}>Owned: {owned}</Text>
+                      <Text style={styles.owned}>
+                        {isPermanent
+                          ? `Owned: ${permanentSpecialBoost ? 'Yes' : 'No'}`
+                          : `Owned: ${owned}`}
+                      </Text>
+                      {boostStatus !== null ? (
+                        <Text
+                          style={styles.itemStatus}
+                          testID="boost-status"
+                        >
+                          {boostStatus}
+                        </Text>
+                      ) : null}
                       <View style={styles.itemActions}>
                         <InkButton
                           accessibilityLabel={`Buy ${item.name}`}
-                          disabled={!affordable}
+                          disabled={buyDisabled}
                           label="Buy"
                           onPress={() => onBuy(item.id)}
                           style={styles.itemButton}
                           variant="secondary"
                         />
-                        {canUse && owned > 0 ? (
+                        {canUseItem ? (
                           <InkButton
                             accessibilityLabel={`Use ${item.name}`}
                             label="Use"
                             onPress={() => {
-                              if (item.id !== PERMANENT_BOOST_ID) {
+                              if (isConsumableItem(item)) {
                                 onUse(item.id);
                               }
                             }}
@@ -215,6 +244,11 @@ function createStyles(colors: ThemeColors) {
       fontFamily: fonts.bodySemi,
       fontSize: fontSizes.body,
       color: colors.inkMuted,
+    },
+    itemStatus: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.secondary,
+      color: colors.ink,
     },
     itemActions: {
       flexDirection: 'row',

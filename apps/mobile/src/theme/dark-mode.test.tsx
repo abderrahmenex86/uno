@@ -114,6 +114,7 @@ function homeProps(overrides: Partial<HomeViewProps> = {}): HomeViewProps {
     onDismissNotice: jest.fn(),
     points: 120,
     inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 0 },
+    permanentSpecialBoost: false,
     onBuyItem: jest.fn(),
     ...overrides,
   };
@@ -162,7 +163,9 @@ function lobbyProps(overrides: Partial<LobbyViewProps> = {}): LobbyViewProps {
     onLeave: jest.fn(),
     points: 120,
     inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 0 },
+    permanentSpecialBoost: false,
     onBuyItem: jest.fn(),
+    onActivateBoost: jest.fn(),
     onUseItem: jest.fn(),
     onRespondItem: jest.fn(),
     ...overrides,
@@ -403,7 +406,9 @@ describe('dark mode rendering', () => {
     const view: RoomView = {
       ...base,
       players: base.players.map((player) =>
-        player.id === 'p2' ? { ...player, nextRoundExtraCards: 7 } : player,
+        player.id === 'p2'
+          ? { ...player, nextRoundExtraCards: 7, specialBoost: true }
+          : player,
       ),
       pendingItems: [
         {
@@ -432,6 +437,9 @@ describe('dark mode rendering', () => {
     expect(styleOf(screen.getByText('Starts next round with 14 cards'))).toMatchObject({
       color: '#F2EBDD',
     });
+    expect(styleOf(screen.getByText('Special boost active'))).toMatchObject({
+      color: '#F2EBDD',
+    });
   });
 
   it('themes ShopSheet and UseItemSheet with dark tokens', async () => {
@@ -443,6 +451,8 @@ describe('dark mode rendering', () => {
         canUse
         points={500}
         inventory={{ truth: 1, dare: 0, seer: 0, shield: 0, boost: 0 }}
+        permanentSpecialBoost={false}
+        tableBoosted
         onBuy={noop}
         onUse={noop}
         onClose={noop}
@@ -457,6 +467,9 @@ describe('dark mode rendering', () => {
     expect(styleOf(screen.getByTestId('shop-item-truth'))).toMatchObject({
       backgroundColor: '#161513',
       borderColor: '#F2EBDD',
+    });
+    expect(styleOf(screen.getByText('Special boost active'))).toMatchObject({
+      color: '#F2EBDD',
     });
     const backdrop = findNode(screen.getByTestId('shop-modal'), (node) =>
       styleOf(node).backgroundColor === 'rgba(0,0,0,0.6)',

@@ -1,7 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { RulesConfig } from '@uno/protocol';
 import type { ReactNode } from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import {
@@ -15,6 +21,7 @@ import { useProfile } from '@/store/profile';
 import { useRulesStore } from '@/store/rules';
 import { useSession } from '@/store/session';
 import { useSoundStore } from '@/store/sound';
+import { useWalletStore } from '@/store/wallet';
 
 const mockRouter = {
   push: jest.fn(),
@@ -58,6 +65,7 @@ function makeProps(overrides: Partial<HomeViewProps> = {}): HomeViewProps {
     onDismissNotice: jest.fn(),
     points: 120,
     inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 0 },
+    permanentSpecialBoost: false,
     onBuyItem: jest.fn(),
     ...overrides,
   };
@@ -393,6 +401,112 @@ describe('HomeView', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: 'Buy Truth' }));
     expect(props.onBuyItem).toHaveBeenCalledWith('truth');
+  });
+
+  it('shows all six items in the home shop, buys new items, and never shows Use', async () => {
+    const { props } = await renderHome({
+      points: 2000,
+      inventory: { truth: 1, dare: 0, seer: 0, shield: 0, boost: 1 },
+    });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Shop' }));
+
+    for (const id of [
+      'truth',
+      'dare',
+      'seer',
+      'shield',
+      'boost',
+      'permanent_boost',
+    ]) {
+      expect(screen.getByTestId(`shop-item-${id}`)).toBeOnTheScreen();
+    }
+    for (const name of [
+      'Truth',
+      'Dare',
+      'Seer',
+      'Shield',
+      'Special Boost',
+      'Permanent Boost',
+    ]) {
+      expect(screen.queryByRole('button', { name: `Use ${name}` })).toBeNull();
+    }
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Buy Seer' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Buy Shield' }));
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Buy Special Boost' }),
+    );
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Buy Permanent Boost' }),
+    );
+
+    expect(props.onBuyItem).toHaveBeenNthCalledWith(1, 'seer');
+    expect(props.onBuyItem).toHaveBeenNthCalledWith(2, 'shield');
+    expect(props.onBuyItem).toHaveBeenNthCalledWith(3, 'boost');
+    expect(props.onBuyItem).toHaveBeenNthCalledWith(4, 'permanent_boost');
+  });
+
+  it('shows the owned permanent boost as owned and disables Buy in the home shop', async () => {
+    const { props } = await renderHome({
+      points: 5000,
+      permanentSpecialBoost: true,
+    });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Shop' }));
+
+    expect(
+      within(screen.getByTestId('shop-item-permanent_boost')).getByText(
+        'Owned: Yes',
+      ),
+    ).toBeOnTheScreen();
+    const buyPermanent = screen.getByRole('button', {
+      name: 'Buy Permanent Boost',
+    });
+    expect(buyPermanent).toBeDisabled();
+    await fireEvent.press(buyPermanent);
+    expect(props.onBuyItem).not.toHaveBeenCalled();
+  });
+
+  it('passes permanentSpecialBoost from the wallet store to the home shop', async () => {
+    await AsyncStorage.clear();
+    useProfile.setState({ name: '', recent: null, hydrated: false });
+    useSession.getState().reset();
+    useWalletStore.setState({
+      points: 2000,
+      inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 0 },
+      permanentSpecialBoost: true,
+    });
+
+    const view = await render(<HomeScreen />, { wrapper: SafeAreaWrapper });
+    try {
+      await act(async () => {});
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Shop' }));
+      expect(
+        within(screen.getByTestId('shop-modal')).getByTestId('wallet-points'),
+      ).toHaveTextContent('2000 pts');
+      expect(
+        within(screen.getByTestId('shop-item-permanent_boost')).getByText(
+          'Owned: Yes',
+        ),
+      ).toBeOnTheScreen();
+      expect(
+        screen.getByRole('button', { name: 'Buy Permanent Boost' }),
+      ).toBeDisabled();
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Buy Seer' }));
+      expect(useWalletStore.getState()).toMatchObject({
+        points: 1850,
+        inventory: { seer: 1, shield: 0, boost: 0 },
+      });
+    } finally {
+      await view.unmount();
+      await act(async () => {
+        useWalletStore.getState().reset();
+        useProfile.setState({ name: '', recent: null, hydrated: false });
+      });
+    }
   });
 
   it('renders the sound toggle near the theme toggle and persists mute changes', async () => {

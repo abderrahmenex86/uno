@@ -144,7 +144,9 @@ function makeProps(
     onLeave: jest.fn(),
     points: 120,
     inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 0 },
+    permanentSpecialBoost: false,
     onBuyItem: jest.fn(),
+    onActivateBoost: jest.fn(),
     onUseItem: jest.fn(),
     onRespondItem: jest.fn(),
     ...overrides,
@@ -544,6 +546,84 @@ describe('LobbyView', () => {
     expect(screen.queryByText('Use Truth')).toBeNull();
   });
 
+  it('activates Special Boost from the lobby shop without opening the use sheet', async () => {
+    const { props } = await renderLobby(lobbyView(), {
+      points: 1000,
+      inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 1 },
+    });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Shop' }));
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Use Special Boost' }),
+    );
+
+    expect(props.onActivateBoost).toHaveBeenCalledTimes(1);
+    expect(props.onUseItem).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('shop-item-boost')).toBeNull();
+    expect(screen.queryByTestId('use-item-modal')).toBeNull();
+  });
+
+  it.each(['specialBoost', 'permanentSpecialBoost'] as const)(
+    'shows the active boost status and hides boost Use when a seat has %s',
+    async (flag) => {
+      const players = [
+        makePlayer('p1', 'Aya', { isHost: true }),
+        makePlayer(
+          'p2',
+          'Yacine',
+          flag === 'specialBoost'
+            ? { specialBoost: true }
+            : { permanentSpecialBoost: true },
+        ),
+      ];
+      await renderLobby(lobbyView({ players }), {
+        points: 1000,
+        inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 1 },
+      });
+
+      expect(screen.getByText('Special boost active')).toBeOnTheScreen();
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Shop' }));
+      expect(
+        screen.queryByRole('button', { name: 'Use Special Boost' }),
+      ).toBeNull();
+      expect(
+        within(screen.getByTestId('shop-item-boost')).getByText(
+          'Special boost active',
+        ),
+      ).toBeOnTheScreen();
+    },
+  );
+
+  it('shows permanent boost ownership in the lobby shop and blocks Special Boost Use', async () => {
+    await renderLobby(lobbyView(), {
+      points: 5000,
+      permanentSpecialBoost: true,
+      inventory: { truth: 0, dare: 0, seer: 1, shield: 1, boost: 1 },
+    });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Shop' }));
+
+    expect(
+      within(screen.getByTestId('shop-item-permanent_boost')).getByText(
+        'Owned: Yes',
+      ),
+    ).toBeOnTheScreen();
+    expect(
+      screen.getByRole('button', { name: 'Buy Permanent Boost' }),
+    ).toBeDisabled();
+    expect(
+      screen.queryByRole('button', { name: 'Use Special Boost' }),
+    ).toBeNull();
+    expect(
+      within(screen.getByTestId('shop-item-boost')).getByText(
+        'Permanent boost active',
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Use Seer' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Use Shield' })).toBeNull();
+  });
+
   it("renders pending item cards with buyer-only Done and Didn't do it actions", async () => {
     const { props } = await renderLobby(
       lobbyView({ pendingItems: PENDING_ITEMS }),
@@ -926,6 +1006,37 @@ describe('LobbyScreen (connected)', () => {
       shield: 0,
       boost: 0,
     });
+  });
+
+  it('sends activateBoost from the lobby shop and consumes only after server confirmation', async () => {
+    useWalletStore.setState({
+      points: 0,
+      inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 1 },
+      permanentSpecialBoost: false,
+    });
+    const { socket } = await renderConnectedLobby(lobbyView());
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Shop' }));
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Use Special Boost' }),
+    );
+
+    expect(socket.sent).toEqual([{ t: 'activateBoost' }]);
+    expect(useWalletStore.getState().inventory.boost).toBe(1);
+    expect(screen.queryByTestId('shop-item-boost')).toBeNull();
+
+    const boostedView = lobbyView({
+      players: [
+        makePlayer('p1', 'Aya', { isHost: true, specialBoost: true }),
+        makePlayer('p2', 'Yacine'),
+      ],
+    });
+    await act(async () => {
+      socket.emitMessage({ t: 'state', seq: 2, view: boostedView, events: [] });
+    });
+
+    expect(useWalletStore.getState().inventory.boost).toBe(0);
+    expect(screen.getByText('Special boost active')).toBeOnTheScreen();
   });
 
   it('sends respondItem done and not done from pending cards', async () => {

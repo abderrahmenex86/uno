@@ -1,4 +1,4 @@
-import type { ShopItemId } from '@uno/protocol';
+import type { ItemId, ShopItemId, SocialItemId } from '@uno/protocol';
 
 export interface ShopItemDef {
   id: ShopItemId;
@@ -61,6 +61,18 @@ export function shopItem(id: ShopItemId): ShopItemDef {
     throw new Error(`Unknown shop item: ${id}`);
   }
   return item;
+}
+
+export function isConsumableItem(
+  item: ShopItemDef,
+): item is ShopItemDef & { id: ItemId } {
+  return item.kind !== 'permanent';
+}
+
+export function isSocialItem(
+  item: ShopItemDef,
+): item is ShopItemDef & { id: SocialItemId } {
+  return item.kind === 'social';
 }
 
 export function shopItemName(id: ShopItemId): string {

@@ -45,6 +45,7 @@ export interface HomeViewProps {
   onDismissNotice(): void;
   points: number;
   inventory: Record<ItemId, number>;
+  permanentSpecialBoost: boolean;
   onBuyItem(itemId: ShopItemId): void;
 }
 
@@ -71,6 +72,7 @@ export function HomeView({
   onDismissNotice,
   points,
   inventory,
+  permanentSpecialBoost,
   onBuyItem,
 }: HomeViewProps) {
   const { colors } = useTheme();
@@ -276,7 +278,9 @@ export function HomeView({
         onBuy={onBuyItem}
         onClose={() => setShopOpen(false)}
         onUse={() => {}}
+        permanentSpecialBoost={permanentSpecialBoost}
         points={points}
+        tableBoosted={false}
         visible={shopOpen}
       />
     </PaperBackground>
@@ -294,6 +298,9 @@ export function HomeScreen() {
   const code = useSession((state) => state.code);
   const points = useWalletStore((state) => state.points);
   const inventory = useWalletStore((state) => state.inventory);
+  const permanentSpecialBoost = useWalletStore(
+    (state) => state.permanentSpecialBoost,
+  );
   const pushedCode = useRef<string | null>(null);
 
   useEffect(() => {
@@ -350,6 +357,7 @@ export function HomeScreen() {
       notice={notice}
       points={points}
       inventory={inventory}
+      permanentSpecialBoost={permanentSpecialBoost}
       onCreate={handleCreate}
       onJoin={handleJoin}
       onRejoin={handleRejoin}

@@ -31,7 +31,12 @@ import { ShopSheet } from '@/components/sheets/ShopSheet';
 import { UseItemSheet } from '@/components/sheets/UseItemSheet';
 import { reconnectPrompt } from '@/game/derive';
 import { officialRulesPatch } from '@/game/rules';
-import { shopItem, shopItemName, type ShopItemDef } from '@/game/shop';
+import {
+  isSocialItem,
+  shopItem,
+  shopItemName,
+  type ShopItemDef,
+} from '@/game/shop';
 import { useSession, type SessionStore } from '@/store/session';
 import { useWalletStore } from '@/store/wallet';
 import { PaperBackground } from '@/theme/PaperBackground';
@@ -57,7 +62,9 @@ export interface LobbyViewProps {
   disconnectedText?: string | null;
   points: number;
   inventory: Record<ItemId, number>;
+  permanentSpecialBoost: boolean;
   onBuyItem(itemId: ShopItemId): void;
+  onActivateBoost(): void;
   onUseItem(itemId: SocialItemId, targetId: string, prompt: string): void;
   onRespondItem(pendingItemId: string, done: boolean): void;
 }
@@ -135,7 +142,9 @@ export function LobbyView({
   disconnectedText = null,
   points,
   inventory,
+  permanentSpecialBoost,
   onBuyItem,
+  onActivateBoost,
   onUseItem,
   onRespondItem,
 }: LobbyViewProps) {
@@ -168,6 +177,9 @@ export function LobbyView({
     };
   }, []);
 
+  const tableBoosted = view.players.some(
+    (player) => player.specialBoost || player.permanentSpecialBoost,
+  );
   const pendingItems = view.pendingItems ?? [];
   const playerName = (playerId: string): string =>
     view.players.find((player) => player.id === playerId)?.name ?? 'Player';
@@ -252,6 +264,14 @@ export function LobbyView({
               variant="secondary"
             />
           </View>
+
+          {tableBoosted ? (
+            <View style={styles.boostStatus} testID="table-boost-status">
+              <Text style={styles.boostStatusText}>
+                Special boost active
+              </Text>
+            </View>
+          ) : null}
 
           <PaperPanel>
             <View style={styles.playerList}>
@@ -451,11 +471,19 @@ export function LobbyView({
         onClose={() => setShopOpen(false)}
         onUse={(itemId) => {
           if (!disconnected) {
-            setShopOpen(false);
-            setUseItem(shopItem(itemId));
+            const item = shopItem(itemId);
+            if (item.kind === 'boost') {
+              setShopOpen(false);
+              onActivateBoost();
+            } else if (isSocialItem(item)) {
+              setShopOpen(false);
+              setUseItem(item);
+            }
           }
         }}
+        permanentSpecialBoost={permanentSpecialBoost}
         points={points}
+        tableBoosted={tableBoosted}
         visible={shopOpen}
       />
 
@@ -463,11 +491,7 @@ export function LobbyView({
         item={useItem}
         onClose={() => setUseItem(null)}
         onSend={(targetId, prompt) => {
-          if (
-            useItem &&
-            !disconnected &&
-            (useItem.id === 'truth' || useItem.id === 'dare')
-          ) {
+          if (useItem && !disconnected && isSocialItem(useItem)) {
             onUseItem(useItem.id, targetId, prompt);
           }
           setUseItem(null);
@@ -490,6 +514,9 @@ export function LobbyScreen({
   const statusSince = useStore(store, (state) => state.statusSince);
   const points = useWalletStore((state) => state.points);
   const inventory = useWalletStore((state) => state.inventory);
+  const permanentSpecialBoost = useWalletStore(
+    (state) => state.permanentSpecialBoost,
+  );
   const [now, setNow] = useState(() => Date.now());
   const connected = status === 'open' && synced;
 
@@ -552,6 +579,7 @@ export function LobbyScreen({
       disconnectedText={disconnectedText}
       points={points}
       inventory={inventory}
+      permanentSpecialBoost={permanentSpecialBoost}
       onCopyCode={handleCopyCode}
       onShare={handleShare}
       onUpdateSettings={(patch) => store.getState().updateSettings(patch)}
@@ -562,6 +590,7 @@ export function LobbyScreen({
       onStartGame={() => store.getState().startGame()}
       onLeave={() => store.getState().leaveRoom()}
       onBuyItem={handleBuyItem}
+      onActivateBoost={() => store.getState().activateBoost()}
       onUseItem={handleUseItem}
       onRespondItem={handleRespondItem}
     />
@@ -655,6 +684,20 @@ function createStyles(colors: ThemeColors) {
     shopButton: {
       flexShrink: 0,
       minWidth: 96,
+    },
+    boostStatus: {
+      alignSelf: 'flex-start',
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderWidth: 2,
+      borderColor: colors.ink,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surface,
+    },
+    boostStatusText: {
+      fontFamily: fonts.bodySemi,
+      fontSize: fontSizes.secondary,
+      color: colors.ink,
     },
     reconnectBanner: {
       marginHorizontal: 16,
