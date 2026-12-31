@@ -73,6 +73,7 @@ export interface GameState {
   lastActorId: string | null;
   rngState: number;
   roundResult: RoundResult | null;
+  specialBoost?: boolean;
 }
 
 export type Action =

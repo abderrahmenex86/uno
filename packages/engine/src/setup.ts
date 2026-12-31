@@ -182,6 +182,7 @@ export interface CreateMatchInput {
   seed: number;
   dealerId?: string;
   extraCardsByPlayer?: Record<string, number>;
+  specialBoost?: boolean;
 }
 
 export function createMatch(input: CreateMatchInput): GameState {
@@ -209,7 +210,8 @@ export function createMatch(input: CreateMatchInput): GameState {
     score: 0,
   }));
 
-  const { items, rngState } = shuffle(createDeck(), input.seed);
+  const specialBoost = input.specialBoost === true;
+  const { items, rngState } = shuffle(createDeck({ specialBoost }), input.seed);
   const { state } = dealRound({
     players,
     config: input.config,
@@ -220,7 +222,7 @@ export function createMatch(input: CreateMatchInput): GameState {
     extraCardsByPlayer: input.extraCardsByPlayer,
   });
 
-  return state;
+  return specialBoost ? { ...state, specialBoost: true } : state;
 }
 
 export function startNextRound(state: GameState, seed: number): GameState {
@@ -229,7 +231,8 @@ export function startNextRound(state: GameState, seed: number): GameState {
   }
 
   const dealerId = playerAfter(state.players, state.dealerId, 1);
-  const { items, rngState } = shuffle(createDeck(), seed);
+  const specialBoost = state.specialBoost === true;
+  const { items, rngState } = shuffle(createDeck({ specialBoost }), seed);
   const { state: next } = dealRound({
     players: state.players,
     config: state.config,
@@ -239,5 +242,5 @@ export function startNextRound(state: GameState, seed: number): GameState {
     rngState,
   });
 
-  return next;
+  return specialBoost ? { ...next, specialBoost: true } : next;
 }

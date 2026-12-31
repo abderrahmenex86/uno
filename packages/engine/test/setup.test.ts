@@ -6,6 +6,7 @@ import {
   makeConfig,
   OFFICIAL_RULES,
   playerAfter,
+  startNextRound,
 } from '../src/index';
 import type { Card, DealRoundInput, GameState, Player } from '../src/index';
 
@@ -205,6 +206,99 @@ describe('createMatch', () => {
         dealerId: 'p9',
       }),
     ).toThrow();
+  });
+
+  it('sets specialBoost and deals the boosted deck when requested', () => {
+    const state = createMatch({
+      players: players(2).map((p) => ({ id: p.id, name: p.name })),
+      config: OFFICIAL_RULES,
+      seed: 42,
+      specialBoost: true,
+    });
+
+    expect(state.specialBoost).toBe(true);
+    const ids = allIds(state);
+    expect(ids).toHaveLength(108);
+    expect(new Set(ids).size).toBe(108);
+    const cards = [
+      ...state.players.flatMap((p) => p.hand),
+      ...state.drawPile,
+      ...state.discardPile,
+    ];
+    expect(cards.filter((c) => c.kind === 'number')).toHaveLength(60);
+    expect(cards.some((c) => c.kind === 'number' && (c.value === 8 || c.value === 9))).toBe(false);
+    expect(cards.filter((c) => c.kind === 'wild')).toHaveLength(6);
+    expect(cards.filter((c) => c.kind === 'wild4')).toHaveLength(6);
+    expect(
+      cards.filter((c) => c.kind === 'skip' || c.kind === 'reverse' || c.kind === 'draw2'),
+    ).toHaveLength(36);
+  });
+
+  it('omits specialBoost and deals the standard deck by default', () => {
+    const state = createMatch({
+      players: players(2).map((p) => ({ id: p.id, name: p.name })),
+      config: OFFICIAL_RULES,
+      seed: 42,
+    });
+
+    expect(state.specialBoost).toBeUndefined();
+    expect(Object.hasOwn(state, 'specialBoost')).toBe(false);
+    const cards = [
+      ...state.players.flatMap((p) => p.hand),
+      ...state.drawPile,
+      ...state.discardPile,
+    ];
+    expect(cards.filter((c) => c.kind === 'number')).toHaveLength(76);
+  });
+
+  describe('startNextRound with specialBoost', () => {
+    it('keeps the boosted deck composition across rounds', () => {
+      const first = createMatch({
+        players: players(2).map((p) => ({ id: p.id, name: p.name })),
+        config: OFFICIAL_RULES,
+        seed: 42,
+        specialBoost: true,
+      });
+      const ended: GameState = { ...first, phase: 'roundOver' };
+      const next = startNextRound(ended, 7);
+
+      expect(next.round).toBe(2);
+      expect(next.specialBoost).toBe(true);
+      const cards = [
+        ...next.players.flatMap((p) => p.hand),
+        ...next.drawPile,
+        ...next.discardPile,
+      ];
+      expect(cards).toHaveLength(108);
+      expect(new Set(cards.map((c) => c.id)).size).toBe(108);
+      expect(cards.filter((c) => c.kind === 'number')).toHaveLength(60);
+      expect(cards.filter((c) => c.kind === 'wild')).toHaveLength(6);
+      expect(cards.filter((c) => c.kind === 'wild4')).toHaveLength(6);
+      expect(
+        cards.filter((c) => c.kind === 'skip' || c.kind === 'reverse' || c.kind === 'draw2'),
+      ).toHaveLength(36);
+    });
+
+    it('stays standard for an unboosted round', () => {
+      const first = createMatch({
+        players: players(2).map((p) => ({ id: p.id, name: p.name })),
+        config: OFFICIAL_RULES,
+        seed: 42,
+      });
+      const ended: GameState = { ...first, phase: 'roundOver' };
+      const next = startNextRound(ended, 7);
+
+      expect(next.round).toBe(2);
+      expect(next.specialBoost).toBeUndefined();
+      expect(Object.hasOwn(next, 'specialBoost')).toBe(false);
+      const cards = [
+        ...next.players.flatMap((p) => p.hand),
+        ...next.drawPile,
+        ...next.discardPile,
+      ];
+      expect(cards).toHaveLength(108);
+      expect(cards.filter((c) => c.kind === 'number')).toHaveLength(76);
+    });
   });
 });
 
