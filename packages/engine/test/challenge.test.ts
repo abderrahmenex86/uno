@@ -362,7 +362,7 @@ describe('Wild Draw Four challenge (disabled)', () => {
     expect(state).toEqual(snapshot);
   });
 
-  it('allows a +4 when the companions are off-color, symbol matches, or wild', () => {
+  it('allows a +4 when the companions are off-color, symbol matches, or wild, then accepts the pending', () => {
     const companions: { label: string; make: () => Card }[] = [
       { label: 'off-color number matching symbol', make: () => card('red', 'number', 7) },
       { label: 'off-color action card', make: () => card('red', 'skip') },
@@ -391,7 +391,31 @@ describe('Wild Draw Four challenge (disabled)', () => {
       });
       expect(result.ok).toBe(true);
       if (!result.ok) continue;
-      const next = result.state;
+      const pendingState = result.state;
+      expect(pendingState.pending).toEqual({
+        kind: 'penalty',
+        responderId: 'p2',
+        count: 4,
+        topKind: 'wild4',
+      });
+      expect(pendingState.currentPlayerId).toBe('p2');
+      expect(pendingState.players[1].hand).toHaveLength(1);
+      expect(result.events).toContainEqual({
+        type: 'penaltyCreated',
+        responderId: 'p2',
+        count: 4,
+        topKind: 'wild4',
+        challengeable: false,
+      });
+      expect(result.events).toContainEqual({
+        type: 'turnChanged',
+        currentPlayerId: 'p2',
+      });
+
+      const accepted = reduce(pendingState, 'p2', { type: 'acceptPenalty' });
+      expect(accepted.ok).toBe(true);
+      if (!accepted.ok) continue;
+      const next = accepted.state;
       expect(next.pending).toBeNull();
       expect(next.players[1].hand).toHaveLength(5);
       expect(next.players[1].hand.map((c) => c.id)).toEqual([
@@ -402,18 +426,25 @@ describe('Wild Draw Four challenge (disabled)', () => {
       expect(next.activeColor).toBe('red');
       expect(next.players[0].hand.map((c) => c.id)).toEqual([companion.id]);
       expect(next.drawPile).toEqual([]);
-      expect(result.events.some((event) => event.type === 'penaltyCreated')).toBe(false);
-      expect(result.events).toContainEqual({
+      expect(accepted.events).toContainEqual({
         type: 'cardsDrawn',
         playerId: 'p2',
         cards: draws,
       });
-      expect(result.events).toContainEqual({ type: 'turnChanged', currentPlayerId: 'p1' });
+      expect(accepted.events).toContainEqual({
+        type: 'penaltyAccepted',
+        playerId: 'p2',
+        count: 4,
+      });
+      expect(accepted.events).toContainEqual({
+        type: 'turnChanged',
+        currentPlayerId: 'p1',
+      });
       expect(state).toEqual(snapshot);
     }
   });
 
-  it('resolves the penalty immediately in a three-player game without a pending', () => {
+  it('creates a non-challengeable pending in a three-player game and resolves after acceptance', () => {
     const wild4 = card(null, 'wild4');
     const red2 = card('red', 'number', 2);
     const red1 = card('red', 'number', 1);
@@ -435,7 +466,31 @@ describe('Wild Draw Four challenge (disabled)', () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const next = result.state;
+    const pendingState = result.state;
+    expect(pendingState.pending).toEqual({
+      kind: 'penalty',
+      responderId: 'p2',
+      count: 4,
+      topKind: 'wild4',
+    });
+    expect(pendingState.currentPlayerId).toBe('p2');
+    expect(pendingState.players[1].hand).toHaveLength(1);
+    expect(result.events).toContainEqual({
+      type: 'penaltyCreated',
+      responderId: 'p2',
+      count: 4,
+      topKind: 'wild4',
+      challengeable: false,
+    });
+    expect(result.events).toContainEqual({
+      type: 'turnChanged',
+      currentPlayerId: 'p2',
+    });
+
+    const accepted = reduce(pendingState, 'p2', { type: 'acceptPenalty' });
+    expect(accepted.ok).toBe(true);
+    if (!accepted.ok) return;
+    const next = accepted.state;
     expect(next.pending).toBeNull();
     expect(next.players[1].hand).toHaveLength(5);
     expect(next.players[1].hand.map((c) => c.id)).toEqual([
@@ -447,13 +502,20 @@ describe('Wild Draw Four challenge (disabled)', () => {
     expect(next.currentPlayerId).toBe('p3');
     expect(next.activeColor).toBe('yellow');
     expect(next.drawPile).toEqual([]);
-    expect(result.events.some((event) => event.type === 'penaltyCreated')).toBe(false);
-    expect(result.events).toContainEqual({
+    expect(accepted.events).toContainEqual({
       type: 'cardsDrawn',
       playerId: 'p2',
       cards: draws,
     });
-    expect(result.events).toContainEqual({ type: 'turnChanged', currentPlayerId: 'p3' });
+    expect(accepted.events).toContainEqual({
+      type: 'penaltyAccepted',
+      playerId: 'p2',
+      count: 4,
+    });
+    expect(accepted.events).toContainEqual({
+      type: 'turnChanged',
+      currentPlayerId: 'p3',
+    });
     expect(state).toEqual(snapshot);
   });
 

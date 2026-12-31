@@ -83,6 +83,7 @@ export type Action =
   | { type: 'callUno' }
   | { type: 'catchUno' }
   | { type: 'acceptPenalty' }
+  | { type: 'useShield' }
   | { type: 'challengeWild4' }
   | { type: 'chooseColor'; color: Color };
 
@@ -129,6 +130,7 @@ export type EngineEvent =
       challengeable: boolean;
     }
   | { type: 'penaltyAccepted'; playerId: string; count: number }
+  | { type: 'shieldUsed'; playerId: string; count: number; topKind: 'draw2' | 'wild4' }
   | {
       type: 'challengeResolved';
       challengerId: string;

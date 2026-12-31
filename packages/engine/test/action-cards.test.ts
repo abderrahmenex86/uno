@@ -108,7 +108,7 @@ describe('action cards', () => {
     expect(state).toEqual(snapshot);
   });
 
-  it('makes the next player draw two and skips them in a three-player game', () => {
+  it('makes the next player draw two and skips them in a three-player game after accepting the pending', () => {
     const blueDraw2 = card('blue', 'draw2');
     const red7 = card('red', 'number', 7);
     const yellow1 = card('yellow', 'number', 1);
@@ -130,7 +130,35 @@ describe('action cards', () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const next = result.state;
+    const pendingState = result.state;
+    expect(pendingState.pending).toEqual({
+      kind: 'penalty',
+      responderId: 'p2',
+      count: 2,
+      topKind: 'draw2',
+    });
+    expect(pendingState.currentPlayerId).toBe('p2');
+    expect(pendingState.players[1].hand.map((c) => c.id)).toEqual([yellow1.id]);
+    expect(pendingState.discardPile[pendingState.discardPile.length - 1].id).toBe(
+      blueDraw2.id,
+    );
+    expect(pendingState.activeColor).toBe('blue');
+    expect(result.events).toContainEqual({
+      type: 'penaltyCreated',
+      responderId: 'p2',
+      count: 2,
+      topKind: 'draw2',
+      challengeable: false,
+    });
+    expect(result.events).toContainEqual({
+      type: 'turnChanged',
+      currentPlayerId: 'p2',
+    });
+
+    const accepted = reduce(pendingState, 'p2', { type: 'acceptPenalty' });
+    expect(accepted.ok).toBe(true);
+    if (!accepted.ok) return;
+    const next = accepted.state;
     expect(next.players[1].hand.map((c) => c.id)).toEqual([
       yellow1.id,
       red4.id,
@@ -142,16 +170,24 @@ describe('action cards', () => {
     expect(next.pending).toBeNull();
     expect(next.drawPile).toEqual([]);
     expect(next.turn).toEqual({ hasDrawn: false, drawnCardId: null });
-    expect(result.events).toContainEqual({
+    expect(accepted.events).toContainEqual({
       type: 'cardsDrawn',
       playerId: 'p2',
       cards: [red4, red5],
     });
-    expect(result.events).toContainEqual({ type: 'turnChanged', currentPlayerId: 'p3' });
+    expect(accepted.events).toContainEqual({
+      type: 'penaltyAccepted',
+      playerId: 'p2',
+      count: 2,
+    });
+    expect(accepted.events).toContainEqual({
+      type: 'turnChanged',
+      currentPlayerId: 'p3',
+    });
     expect(state).toEqual(snapshot);
   });
 
-  it('makes the opponent draw two and returns the turn in a two-player game', () => {
+  it('makes the opponent draw two and returns the turn in a two-player game after accepting the pending', () => {
     const blueDraw2 = card('blue', 'draw2');
     const red7 = card('red', 'number', 7);
     const state = makeTable({
@@ -165,9 +201,34 @@ describe('action cards', () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.state.players[1].hand).toHaveLength(3);
-    expect(result.state.currentPlayerId).toBe('p1');
-    expect(result.state.pending).toBeNull();
+    const pendingState = result.state;
+    expect(pendingState.pending).toEqual({
+      kind: 'penalty',
+      responderId: 'p2',
+      count: 2,
+      topKind: 'draw2',
+    });
+    expect(pendingState.currentPlayerId).toBe('p2');
+    expect(pendingState.players[1].hand).toHaveLength(1);
+    expect(result.events).toContainEqual({
+      type: 'penaltyCreated',
+      responderId: 'p2',
+      count: 2,
+      topKind: 'draw2',
+      challengeable: false,
+    });
+
+    const accepted = reduce(pendingState, 'p2', { type: 'acceptPenalty' });
+    expect(accepted.ok).toBe(true);
+    if (!accepted.ok) return;
+    expect(accepted.state.players[1].hand).toHaveLength(3);
+    expect(accepted.state.currentPlayerId).toBe('p1');
+    expect(accepted.state.pending).toBeNull();
+    expect(accepted.events).toContainEqual({
+      type: 'penaltyAccepted',
+      playerId: 'p2',
+      count: 2,
+    });
     expect(state).toEqual(snapshot);
   });
 

@@ -430,7 +430,22 @@ describe('jump-in house rule', () => {
     const played = reduce(state, 'p1', { type: 'playCard', cardId: blueDraw2.id });
     expect(played.ok).toBe(true);
     if (!played.ok) return;
-    const next = played.state;
+    const pendingState = played.state;
+    expect(pendingState.jumpInOpen).toBe(false);
+    expect(pendingState.currentPlayerId).toBe('p2');
+    expect(pendingState.pending).toEqual({
+      kind: 'penalty',
+      responderId: 'p2',
+      count: 2,
+      topKind: 'draw2',
+    });
+    expect(handIds(pendingState, 'p2')).toHaveLength(1);
+    expect(playableCardIds(pendingState, 'p4')).toEqual([]);
+
+    const accepted = reduce(pendingState, 'p2', { type: 'acceptPenalty' });
+    expect(accepted.ok).toBe(true);
+    if (!accepted.ok) return;
+    const next = accepted.state;
     expect(next.jumpInOpen).toBe(false);
     expect(next.currentPlayerId).toBe('p3');
     expect(next.pending).toBeNull();
@@ -524,7 +539,22 @@ describe('jump-in house rule', () => {
     });
     expect(played.ok).toBe(true);
     if (!played.ok) return;
-    const next = played.state;
+    const pendingState = played.state;
+    expect(pendingState.jumpInOpen).toBe(false);
+    expect(pendingState.currentPlayerId).toBe('p2');
+    expect(pendingState.pending).toEqual({
+      kind: 'penalty',
+      responderId: 'p2',
+      count: 4,
+      topKind: 'wild4',
+    });
+    expect(handIds(pendingState, 'p2')).toHaveLength(1);
+    expect(playableCardIds(pendingState, 'p4')).toEqual([]);
+
+    const accepted = reduce(pendingState, 'p2', { type: 'acceptPenalty' });
+    expect(accepted.ok).toBe(true);
+    if (!accepted.ok) return;
+    const next = accepted.state;
     expect(next.jumpInOpen).toBe(false);
     expect(next.currentPlayerId).toBe('p3');
     expect(next.pending).toBeNull();

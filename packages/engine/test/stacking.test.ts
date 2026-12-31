@@ -20,7 +20,7 @@ function penaltyPending(state: GameState): Extract<Pending, { kind: 'penalty' }>
 }
 
 describe('penalty stacking', () => {
-  it('stacks draw twos around the table and auto-accepts for a responder without one', () => {
+  it('stacks draw twos around the table and creates a pending penalty for a responder without one', () => {
     const blueD2 = card('blue', 'draw2');
     const blue9 = card('blue', 'number', 9);
     const redD2 = card('red', 'draw2');
@@ -92,7 +92,49 @@ describe('penalty stacking', () => {
     });
     expect(secondStack.ok).toBe(true);
     if (!secondStack.ok) return;
-    const next = secondStack.state;
+    const pendingState = secondStack.state;
+    const pending = penaltyPending(pendingState);
+    expect(pending).toEqual({
+      kind: 'penalty',
+      responderId: 'p4',
+      count: 6,
+      topKind: 'draw2',
+    });
+    expect('challenge' in pending).toBe(false);
+    expect(pendingState.activeColor).toBe('green');
+    expect(pendingState.currentPlayerId).toBe('p4');
+    expect(pendingState.lastActorId).toBe('p3');
+    expect(pendingState.players[3].hand).toHaveLength(1);
+    expect(pendingState.players[3].hand.map((c) => c.id)).toEqual([yellow1.id]);
+    expect(pendingState.turn).toEqual({ hasDrawn: false, drawnCardId: null });
+    expect(secondStack.events).toContainEqual({
+      type: 'cardStacked',
+      playerId: 'p3',
+      card: greenD2,
+      count: 6,
+      topKind: 'draw2',
+    });
+    expect(secondStack.events).toContainEqual({
+      type: 'penaltyCreated',
+      responderId: 'p4',
+      count: 6,
+      topKind: 'draw2',
+      challengeable: false,
+    });
+    expect(secondStack.events).toContainEqual({
+      type: 'turnChanged',
+      currentPlayerId: 'p4',
+    });
+    expect(
+      secondStack.events.some(
+        (event) => event.type === 'cardsDrawn' || event.type === 'penaltyAccepted',
+      ),
+    ).toBe(false);
+
+    const accepted = reduce(pendingState, 'p4', { type: 'acceptPenalty' });
+    expect(accepted.ok).toBe(true);
+    if (!accepted.ok) return;
+    const next = accepted.state;
     expect(next.pending).toBeNull();
     expect(next.activeColor).toBe('green');
     expect(next.currentPlayerId).toBe('p1');
@@ -104,31 +146,24 @@ describe('penalty stacking', () => {
       ...draws.map((c) => c.id),
     ]);
     expect(next.turn).toEqual({ hasDrawn: false, drawnCardId: null });
-    expect(secondStack.events).toContainEqual({
-      type: 'cardStacked',
-      playerId: 'p3',
-      card: greenD2,
-      count: 6,
-      topKind: 'draw2',
-    });
-    expect(secondStack.events).toContainEqual({
+    expect(accepted.events).toContainEqual({
       type: 'cardsDrawn',
       playerId: 'p4',
       cards: draws,
     });
-    expect(secondStack.events).toContainEqual({
+    expect(accepted.events).toContainEqual({
       type: 'penaltyAccepted',
       playerId: 'p4',
       count: 6,
     });
-    expect(secondStack.events).toContainEqual({
+    expect(accepted.events).toContainEqual({
       type: 'turnChanged',
       currentPlayerId: 'p1',
     });
     expect(state).toEqual(snapshot);
   });
 
-  it('auto-accepts a draw two lead when the responder has no stack option', () => {
+  it('creates a pending draw two lead when the responder has no stack option', () => {
     const blueD2 = card('blue', 'draw2');
     const blue9 = card('blue', 'number', 9);
     const yellow1 = card('yellow', 'number', 1);
@@ -150,7 +185,36 @@ describe('penalty stacking', () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const next = result.state;
+    const pendingState = result.state;
+    expect(pendingState.pending).toEqual({
+      kind: 'penalty',
+      responderId: 'p2',
+      count: 2,
+      topKind: 'draw2',
+    });
+    expect(pendingState.currentPlayerId).toBe('p2');
+    expect(pendingState.players[1].hand.map((c) => c.id)).toEqual([yellow1.id]);
+    expect(result.events).toContainEqual({
+      type: 'penaltyCreated',
+      responderId: 'p2',
+      count: 2,
+      topKind: 'draw2',
+      challengeable: false,
+    });
+    expect(result.events).toContainEqual({
+      type: 'turnChanged',
+      currentPlayerId: 'p2',
+    });
+    expect(
+      result.events.some(
+        (event) => event.type === 'cardsDrawn' || event.type === 'penaltyAccepted',
+      ),
+    ).toBe(false);
+
+    const accepted = reduce(pendingState, 'p2', { type: 'acceptPenalty' });
+    expect(accepted.ok).toBe(true);
+    if (!accepted.ok) return;
+    const next = accepted.state;
     expect(next.pending).toBeNull();
     expect(next.players[1].hand).toHaveLength(3);
     expect(next.players[1].hand.map((c) => c.id)).toEqual([
@@ -161,18 +225,17 @@ describe('penalty stacking', () => {
     expect(next.activeColor).toBe('blue');
     expect(next.drawPile).toEqual([]);
     expect(next.turn).toEqual({ hasDrawn: false, drawnCardId: null });
-    expect(result.events).toContainEqual({
+    expect(accepted.events).toContainEqual({
       type: 'cardsDrawn',
       playerId: 'p2',
       cards: draws,
     });
-    expect(result.events).toContainEqual({
+    expect(accepted.events).toContainEqual({
       type: 'penaltyAccepted',
       playerId: 'p2',
       count: 2,
     });
-    expect(result.events).toContainEqual({ type: 'turnChanged', currentPlayerId: 'p3' });
-    expect(result.events.some((event) => event.type === 'penaltyCreated')).toBe(false);
+    expect(accepted.events).toContainEqual({ type: 'turnChanged', currentPlayerId: 'p3' });
     expect(state).toEqual(snapshot);
   });
 
@@ -301,12 +364,17 @@ describe('penalty stacking', () => {
     });
     expect(thirdStack.ok).toBe(true);
     if (!thirdStack.ok) return;
-    const next = thirdStack.state;
-    expect(next.pending).toBeNull();
-    expect(next.players[3].hand).toHaveLength(13);
-    expect(next.currentPlayerId).toBe('p1');
-    expect(next.activeColor).toBe('blue');
-    expect(next.drawPile).toEqual([]);
+    const pendingState = thirdStack.state;
+    expect(penaltyPending(pendingState)).toEqual({
+      kind: 'penalty',
+      responderId: 'p4',
+      count: 12,
+      topKind: 'wild4',
+    });
+    expect(pendingState.currentPlayerId).toBe('p4');
+    expect(pendingState.activeColor).toBe('blue');
+    expect(pendingState.players[3].hand).toHaveLength(1);
+    expect(pendingState.players[3].hand.map((c) => c.id)).toEqual([green8.id]);
     expect(thirdStack.events).toContainEqual({
       type: 'cardStacked',
       playerId: 'p3',
@@ -316,6 +384,27 @@ describe('penalty stacking', () => {
       chosenColor: 'blue',
     });
     expect(thirdStack.events).toContainEqual({
+      type: 'penaltyCreated',
+      responderId: 'p4',
+      count: 12,
+      topKind: 'wild4',
+      challengeable: false,
+    });
+    expect(thirdStack.events).toContainEqual({
+      type: 'turnChanged',
+      currentPlayerId: 'p4',
+    });
+
+    const accepted = reduce(pendingState, 'p4', { type: 'acceptPenalty' });
+    expect(accepted.ok).toBe(true);
+    if (!accepted.ok) return;
+    const next = accepted.state;
+    expect(next.pending).toBeNull();
+    expect(next.players[3].hand).toHaveLength(13);
+    expect(next.currentPlayerId).toBe('p1');
+    expect(next.activeColor).toBe('blue');
+    expect(next.drawPile).toEqual([]);
+    expect(accepted.events).toContainEqual({
       type: 'penaltyAccepted',
       playerId: 'p4',
       count: 12,
@@ -323,7 +412,7 @@ describe('penalty stacking', () => {
     expect(state).toEqual(snapshot);
   });
 
-  it('auto-accepts after a wild four stack when the next responder has no wild four', () => {
+  it('creates a pending penalty after a wild four stack when the next responder has no wild four', () => {
     const w4a = card(null, 'wild4');
     const w4b = card(null, 'wild4');
     const blue2 = card('blue', 'number', 2);
@@ -359,12 +448,15 @@ describe('penalty stacking', () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const next = result.state;
-    expect(next.pending).toBeNull();
-    expect(next.players[2].hand).toHaveLength(9);
-    expect(next.currentPlayerId).toBe('p4');
-    expect(next.activeColor).toBe('green');
-    expect(next.drawPile).toEqual([]);
+    const pendingState = result.state;
+    expect(pendingState.pending).toEqual({
+      kind: 'penalty',
+      responderId: 'p3',
+      count: 8,
+      topKind: 'wild4',
+    });
+    expect(pendingState.currentPlayerId).toBe('p3');
+    expect(pendingState.players[2].hand.map((c) => c.id)).toEqual([yellow1.id]);
     expect(result.events).toContainEqual({
       type: 'cardStacked',
       playerId: 'p2',
@@ -374,6 +466,28 @@ describe('penalty stacking', () => {
       chosenColor: 'green',
     });
     expect(result.events).toContainEqual({
+      type: 'penaltyCreated',
+      responderId: 'p3',
+      count: 8,
+      topKind: 'wild4',
+      challengeable: false,
+    });
+    expect(
+      result.events.some(
+        (event) => event.type === 'cardsDrawn' || event.type === 'penaltyAccepted',
+      ),
+    ).toBe(false);
+
+    const accepted = reduce(pendingState, 'p3', { type: 'acceptPenalty' });
+    expect(accepted.ok).toBe(true);
+    if (!accepted.ok) return;
+    const next = accepted.state;
+    expect(next.pending).toBeNull();
+    expect(next.players[2].hand).toHaveLength(9);
+    expect(next.currentPlayerId).toBe('p4');
+    expect(next.activeColor).toBe('green');
+    expect(next.drawPile).toEqual([]);
+    expect(accepted.events).toContainEqual({
       type: 'penaltyAccepted',
       playerId: 'p3',
       count: 8,
@@ -419,13 +533,17 @@ describe('penalty stacking', () => {
 
     expect(stack.ok).toBe(true);
     if (!stack.ok) return;
-    const next = stack.state;
-    expect(next.pending).toBeNull();
-    expect(next.activeColor).toBe('red');
-    expect(next.players[1].hand).toHaveLength(1);
-    expect(next.players[2].hand).toHaveLength(7);
-    expect(next.currentPlayerId).toBe('p4');
-    expect(next.drawPile).toEqual([]);
+    const pendingState = stack.state;
+    expect(pendingState.pending).toEqual({
+      kind: 'penalty',
+      responderId: 'p3',
+      count: 6,
+      topKind: 'wild4',
+    });
+    expect(pendingState.currentPlayerId).toBe('p3');
+    expect(pendingState.activeColor).toBe('red');
+    expect(pendingState.players[1].hand).toHaveLength(1);
+    expect(pendingState.players[2].hand).toHaveLength(1);
     expect(stack.events).toContainEqual({
       type: 'cardStacked',
       playerId: 'p2',
@@ -435,13 +553,31 @@ describe('penalty stacking', () => {
       chosenColor: 'red',
     });
     expect(stack.events).toContainEqual({
+      type: 'penaltyCreated',
+      responderId: 'p3',
+      count: 6,
+      topKind: 'wild4',
+      challengeable: false,
+    });
+
+    const accepted = reduce(pendingState, 'p3', { type: 'acceptPenalty' });
+    expect(accepted.ok).toBe(true);
+    if (!accepted.ok) return;
+    const next = accepted.state;
+    expect(next.pending).toBeNull();
+    expect(next.activeColor).toBe('red');
+    expect(next.players[1].hand).toHaveLength(1);
+    expect(next.players[2].hand).toHaveLength(7);
+    expect(next.currentPlayerId).toBe('p4');
+    expect(next.drawPile).toEqual([]);
+    expect(accepted.events).toContainEqual({
       type: 'penaltyAccepted',
       playerId: 'p3',
       count: 6,
     });
   });
 
-  it('auto-accepts a draw two lead when the responder only holds a draw two but stackDraw2 is off', () => {
+  it('creates a pending draw two lead when the responder only holds a draw two but stackDraw2 is off', () => {
     const blueD2 = card('blue', 'draw2');
     const blue9 = card('blue', 'number', 9);
     const redD2 = card('red', 'draw2');
@@ -463,17 +599,36 @@ describe('penalty stacking', () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const next = result.state;
+    const pendingState = result.state;
+    expect(pendingState.pending).toEqual({
+      kind: 'penalty',
+      responderId: 'p2',
+      count: 2,
+      topKind: 'draw2',
+    });
+    expect(pendingState.currentPlayerId).toBe('p2');
+    expect(pendingState.players[1].hand).toHaveLength(2);
+    expect(result.events).toContainEqual({
+      type: 'penaltyCreated',
+      responderId: 'p2',
+      count: 2,
+      topKind: 'draw2',
+      challengeable: false,
+    });
+
+    const accepted = reduce(pendingState, 'p2', { type: 'acceptPenalty' });
+    expect(accepted.ok).toBe(true);
+    if (!accepted.ok) return;
+    const next = accepted.state;
     expect(next.pending).toBeNull();
     expect(next.players[1].hand).toHaveLength(4);
     expect(next.currentPlayerId).toBe('p3');
     expect(next.activeColor).toBe('blue');
-    expect(result.events).toContainEqual({
+    expect(accepted.events).toContainEqual({
       type: 'penaltyAccepted',
       playerId: 'p2',
       count: 2,
     });
-    expect(result.events.some((event) => event.type === 'penaltyCreated')).toBe(false);
   });
 
   it('stacks a draw two on a wild four when only stackDraw2OnDraw4 is enabled and challenge is off', () => {
@@ -517,11 +672,16 @@ describe('penalty stacking', () => {
 
     expect(stack.ok).toBe(true);
     if (!stack.ok) return;
-    const next = stack.state;
-    expect(next.activeColor).toBe('green');
-    expect(next.players[2].hand).toHaveLength(7);
-    expect(next.currentPlayerId).toBe('p4');
-    expect(next.pending).toBeNull();
+    const pendingState = stack.state;
+    expect(pendingState.pending).toEqual({
+      kind: 'penalty',
+      responderId: 'p3',
+      count: 6,
+      topKind: 'draw2',
+    });
+    expect(pendingState.activeColor).toBe('green');
+    expect(pendingState.players[2].hand).toHaveLength(1);
+    expect(pendingState.currentPlayerId).toBe('p3');
     expect(stack.events).toContainEqual({
       type: 'cardStacked',
       playerId: 'p2',
@@ -530,13 +690,29 @@ describe('penalty stacking', () => {
       topKind: 'draw2',
     });
     expect(stack.events).toContainEqual({
+      type: 'penaltyCreated',
+      responderId: 'p3',
+      count: 6,
+      topKind: 'draw2',
+      challengeable: false,
+    });
+
+    const accepted = reduce(pendingState, 'p3', { type: 'acceptPenalty' });
+    expect(accepted.ok).toBe(true);
+    if (!accepted.ok) return;
+    const next = accepted.state;
+    expect(next.activeColor).toBe('green');
+    expect(next.players[2].hand).toHaveLength(7);
+    expect(next.currentPlayerId).toBe('p4');
+    expect(next.pending).toBeNull();
+    expect(accepted.events).toContainEqual({
       type: 'penaltyAccepted',
       playerId: 'p3',
       count: 6,
     });
   });
 
-  it('accumulates all four stack switches into one penalty and auto-accepts', () => {
+  it('accumulates all four stack switches into one pending penalty', () => {
     const blueD2 = card('blue', 'draw2');
     const blue9 = card('blue', 'number', 9);
     const w4b = card(null, 'wild4');
@@ -608,12 +784,16 @@ describe('penalty stacking', () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const next = result.state;
-    expect(next.pending).toBeNull();
-    expect(next.players[0].hand).toHaveLength(13);
-    expect(next.activeColor).toBe('green');
-    expect(next.currentPlayerId).toBe('p2');
-    expect(next.drawPile).toEqual([]);
+    const pendingState = result.state;
+    expect(pendingState.pending).toEqual({
+      kind: 'penalty',
+      responderId: 'p1',
+      count: 12,
+      topKind: 'draw2',
+    });
+    expect(pendingState.currentPlayerId).toBe('p1');
+    expect(pendingState.activeColor).toBe('green');
+    expect(pendingState.players[0].hand.map((c) => c.id)).toEqual([blue9.id]);
     expect(result.events).toContainEqual({
       type: 'cardStacked',
       playerId: 'p4',
@@ -622,6 +802,23 @@ describe('penalty stacking', () => {
       topKind: 'draw2',
     });
     expect(result.events).toContainEqual({
+      type: 'penaltyCreated',
+      responderId: 'p1',
+      count: 12,
+      topKind: 'draw2',
+      challengeable: false,
+    });
+
+    const accepted = reduce(pendingState, 'p1', { type: 'acceptPenalty' });
+    expect(accepted.ok).toBe(true);
+    if (!accepted.ok) return;
+    const next = accepted.state;
+    expect(next.pending).toBeNull();
+    expect(next.players[0].hand).toHaveLength(13);
+    expect(next.activeColor).toBe('green');
+    expect(next.currentPlayerId).toBe('p2');
+    expect(next.drawPile).toEqual([]);
+    expect(accepted.events).toContainEqual({
       type: 'penaltyAccepted',
       playerId: 'p1',
       count: 12,

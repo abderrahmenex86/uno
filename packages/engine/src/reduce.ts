@@ -156,15 +156,6 @@ function drawFor(draft: GameState, playerId: string, count: number): Card[] {
   return cards.map((card) => ({ ...card }));
 }
 
-function hasStackableCard(
-  hand: readonly Card[],
-  topKind: 'draw2' | 'wild4',
-  config: GameState['config'],
-): boolean {
-  const kinds = stackableKinds(topKind, config);
-  return hand.some((card) => isStackableKind(card.kind, kinds));
-}
-
 function applyPenaltyAccept(
   draft: GameState,
   responderId: string,
@@ -303,26 +294,22 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
         if (newResponder === undefined) {
           throw new Error(`Unknown player: ${newResponderId}`);
         }
-        if (hasStackableCard(newResponder.hand, topKind, draft.config)) {
-          draft.pending = {
-            kind: 'penalty',
-            responderId: newResponderId,
-            count,
-            topKind,
-          };
-          draft.currentPlayerId = newResponderId;
-          draft.turn = resetTurn();
-          events.push({
-            type: 'penaltyCreated',
-            responderId: newResponderId,
-            count,
-            topKind,
-            challengeable: false,
-          });
-          events.push({ type: 'turnChanged', currentPlayerId: newResponderId });
-        } else {
-          applyPenaltyAccept(draft, newResponderId, count, events);
-        }
+        draft.pending = {
+          kind: 'penalty',
+          responderId: newResponderId,
+          count,
+          topKind,
+        };
+        draft.currentPlayerId = newResponderId;
+        draft.turn = resetTurn();
+        events.push({
+          type: 'penaltyCreated',
+          responderId: newResponderId,
+          count,
+          topKind,
+          challengeable: false,
+        });
+        events.push({ type: 'turnChanged', currentPlayerId: newResponderId });
         return { ok: true, state: draft, events };
       }
       const cardIndex = player.hand.findIndex((card) => card.id === action.cardId);
@@ -452,31 +439,27 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
           const topKind: 'draw2' | 'wild4' = removed.kind === 'wild4' ? 'wild4' : 'draw2';
           const count = topKind === 'wild4' ? 4 : 2;
           const challengeable = topKind === 'wild4' && draft.config.challengeWild4;
-          if (hasStackableCard(responder.hand, topKind, draft.config) || challengeable) {
-            const pending: Extract<Pending, { kind: 'penalty' }> = {
-              kind: 'penalty',
-              responderId: nextId,
-              count,
-              topKind,
-            };
-            if (challengeable) {
-              const guilty = player.hand.some((card) => card.color === previousActiveColor);
-              pending.challenge = { sourceId: actorId, guilty };
-            }
-            draft.pending = pending;
-            draft.currentPlayerId = nextId;
-            draft.turn = resetTurn();
-            events.push({
-              type: 'penaltyCreated',
-              responderId: nextId,
-              count,
-              topKind,
-              challengeable,
-            });
-            events.push({ type: 'turnChanged', currentPlayerId: nextId });
-          } else {
-            applyPenaltyAccept(draft, nextId, count, events);
+          const pending: Extract<Pending, { kind: 'penalty' }> = {
+            kind: 'penalty',
+            responderId: nextId,
+            count,
+            topKind,
+          };
+          if (challengeable) {
+            const guilty = player.hand.some((card) => card.color === previousActiveColor);
+            pending.challenge = { sourceId: actorId, guilty };
           }
+          draft.pending = pending;
+          draft.currentPlayerId = nextId;
+          draft.turn = resetTurn();
+          events.push({
+            type: 'penaltyCreated',
+            responderId: nextId,
+            count,
+            topKind,
+            challengeable,
+          });
+          events.push({ type: 'turnChanged', currentPlayerId: nextId });
           break;
         }
       }
@@ -576,6 +559,28 @@ export function reduce(state: GameState, actorId: string, action: Action): Reduc
 
       beginAction(draft);
       applyPenaltyAccept(draft, actorId, pending.count, events);
+      return { ok: true, state: draft, events };
+    }
+
+    case 'useShield': {
+      const pending = state.pending;
+      if (pending === null || pending.kind !== 'penalty') {
+        return fail('not_pending', 'No penalty is pending');
+      }
+      if (pending.responderId !== actorId) {
+        return fail('not_your_turn', `Player ${pending.responderId} must respond to the penalty`);
+      }
+
+      beginAction(draft);
+      draft.pending = null;
+      draft.currentPlayerId = actorId;
+      draft.turn = resetTurn();
+      events.push({
+        type: 'shieldUsed',
+        playerId: actorId,
+        count: pending.count,
+        topKind: pending.topKind,
+      });
       return { ok: true, state: draft, events };
     }
 

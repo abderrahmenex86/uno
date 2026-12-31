@@ -290,21 +290,42 @@ describe('calling UNO', () => {
     const next = third.state;
     expect(next.unoWindow).toEqual({ playerId: 'p3' });
     expect(third.events).toContainEqual({ type: 'unoWindowOpened', playerId: 'p3' });
-    expect(next.pending).toBeNull();
-    expect(next.players[3].hand).toHaveLength(7);
-    expect(next.currentPlayerId).toBe('p1');
+    expect(next.pending).toEqual({
+      kind: 'penalty',
+      responderId: 'p4',
+      count: 6,
+      topKind: 'draw2',
+    });
+    expect(next.players[3].hand).toHaveLength(1);
+    expect(next.currentPlayerId).toBe('p4');
 
     const caught = reduce(next, 'p2', { type: 'catchUno' });
     expect(caught.ok).toBe(true);
     if (!caught.ok) return;
     expect(caught.state.unoWindow).toBeNull();
     expect(caught.state.players[2].hand).toHaveLength(3);
-    expect(caught.state.currentPlayerId).toBe('p1');
+    expect(caught.state.currentPlayerId).toBe('p4');
     expect(caught.events).toContainEqual({
       type: 'unoCaught',
       targetId: 'p3',
       catcherId: 'p2',
       count: 2,
+    });
+
+    const accepted = reduce(caught.state, 'p4', { type: 'acceptPenalty' });
+    expect(accepted.ok).toBe(true);
+    if (!accepted.ok) return;
+    expect(accepted.state.pending).toBeNull();
+    expect(accepted.state.players[3].hand).toHaveLength(7);
+    expect(accepted.state.currentPlayerId).toBe('p1');
+    expect(accepted.events).toContainEqual({
+      type: 'penaltyAccepted',
+      playerId: 'p4',
+      count: 6,
+    });
+    expect(accepted.events).toContainEqual({
+      type: 'turnChanged',
+      currentPlayerId: 'p1',
     });
   });
 
