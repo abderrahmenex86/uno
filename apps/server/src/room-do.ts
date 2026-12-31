@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   CLOSE_CODES,
+  EMOTE_COOLDOWN_MS,
   FORFEIT_BONUS_POINTS,
   ITEM_REFUSAL_EXTRA_CARDS,
   ITEM_REFUSAL_POINTS,
@@ -131,6 +132,8 @@ function firstOnlineAfter(room: RoomSnapshot, hostId: string): string | null {
 export class RoomDO extends DurableObject<Env> {
   private queue: Promise<void> = Promise.resolve();
 
+  private emoteReadyAt = new Map<string, number>();
+
   private enqueue(task: () => Promise<void>): Promise<void> {
     const next = this.queue.then(task, task);
     this.queue = next.catch(() => undefined);
@@ -193,6 +196,7 @@ export class RoomDO extends DurableObject<Env> {
   }
 
   private async deleteRoom(): Promise<void> {
+    this.emoteReadyAt.clear();
     await this.ctx.storage.deleteAll();
     await this.ctx.storage.deleteAlarm();
   }
@@ -436,6 +440,43 @@ export class RoomDO extends DurableObject<Env> {
         return;
       }
 
+      case 'emote': {
+        const readyAt = this.emoteReadyAt.get(seat.id);
+        if (readyAt !== undefined && now < readyAt) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            false,
+            'illegal_action',
+            'Wait a moment before sending another emote',
+          );
+          return;
+        }
+        this.emoteReadyAt.set(seat.id, now + EMOTE_COOLDOWN_MS);
+        await this.persist(room, now);
+        for (const other of this.ctx.getWebSockets()) {
+          const otherAttachment = this.readAttachment(other);
+          if (
+            !otherAttachment ||
+            otherAttachment.playerId === null ||
+            otherAttachment.connId === null
+          ) {
+            continue;
+          }
+          const otherSeat = room.seats.find(
+            (candidate) => candidate.id === otherAttachment.playerId,
+          );
+          if (!otherSeat || otherSeat.activeConnId !== otherAttachment.connId) continue;
+          this.send(other, {
+            t: 'emote',
+            playerId: seat.id,
+            emoteId: msg.emoteId,
+          });
+        }
+        return;
+      }
+
       case 'updateSettings': {
         if (room.hostId !== seat.id) {
           await this.rejectBoundCommand(
@@ -524,6 +565,7 @@ export class RoomDO extends DurableObject<Env> {
         }
         const targetId = target.id;
         const targetConnId = target.activeConnId;
+        this.emoteReadyAt.delete(targetId);
         const previousActorId = room.engine?.currentPlayerId ?? null;
         const events = this.applyEngineRemoval(room, targetId);
         room.seats = room.seats.filter((candidate) => candidate.id !== targetId);
@@ -549,6 +591,7 @@ export class RoomDO extends DurableObject<Env> {
 
       case 'leaveRoom': {
         const seatId = seat.id;
+        this.emoteReadyAt.delete(seatId);
         const remainingSeats = room.seats.filter((candidate) => candidate.id !== seatId);
         if (remainingSeats.length === 0) {
           room.seats = remainingSeats;
@@ -592,6 +635,7 @@ export class RoomDO extends DurableObject<Env> {
           return;
         }
         const forfeiterId = seat.id;
+        this.emoteReadyAt.delete(forfeiterId);
         const result = forfeitPlayer(room.engine, forfeiterId, FORFEIT_BONUS_POINTS);
         if (room.seats.length === 2) {
           room.engine = result.state;
