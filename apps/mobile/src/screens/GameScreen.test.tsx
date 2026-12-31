@@ -34,6 +34,7 @@ import { OFFICIAL_RULES } from '@/game/rules';
 import { createSessionStore, type SessionStore } from '@/store/session';
 import { useSoundStore } from '@/store/sound';
 import { useWalletStore } from '@/store/wallet';
+import { emptyWallet } from '@/storage/wallet';
 
 jest.mock('expo-clipboard', () => ({
   setStringAsync: jest.fn().mockResolvedValue(true),
@@ -358,6 +359,14 @@ function promptLabel(): string | undefined {
     | undefined;
 }
 
+function setWalletInventory(
+  items: Partial<Record<'seer' | 'shield', number>>,
+): void {
+  useWalletStore.setState({
+    inventory: { ...emptyWallet().inventory, ...items },
+  });
+}
+
 type AppStateChangeListener = (state: AppStateStatus) => void;
 let appStateListeners: AppStateChangeListener[] = [];
 
@@ -395,7 +404,7 @@ describe('GameScreen', () => {
     jest.mocked(Clipboard.setStringAsync).mockResolvedValue(true);
     jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(false);
     mockAppState('active');
-    useWalletStore.setState({ points: 0 });
+    useWalletStore.setState({ points: 0, inventory: emptyWallet().inventory });
     useSoundStore.setState({ muted: false, hydrated: false });
     playedSoundCues.length = 0;
     jest.mocked(ExpoAudio.createAudioPlayer).mockImplementation((source) => {
@@ -416,7 +425,10 @@ describe('GameScreen', () => {
     appStateListeners = [];
     AppState.currentState = 'active';
     await act(async () => {
-      useWalletStore.setState({ points: 0 });
+      useWalletStore.setState({
+        points: 0,
+        inventory: emptyWallet().inventory,
+      });
       useSoundStore.setState({ muted: false, hydrated: false });
     });
   });
@@ -1184,6 +1196,161 @@ describe('GameScreen', () => {
       { t: 'action', action: { type: 'acceptPenalty' } },
       { t: 'action', action: { type: 'challengeWild4' } },
     ]);
+  });
+
+  it('shows Shield count in the penalty tray and sends useShield without consuming locally', async () => {
+    setWalletInventory({ shield: 2 });
+    const view = makeView({
+      gameOverride: {
+        pending: {
+          kind: 'penalty',
+          responderId: 'p1',
+          count: 6,
+          topKind: 'wild4',
+          challengeable: true,
+          youAreResponder: true,
+        },
+        you: makeYou({ stackableCardIds: ['d2'] }),
+      },
+    });
+    const { socket } = await renderGame(view);
+
+    expect(screen.getByText('Shield (2)')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Use Shield' }));
+
+    expect(socket.sent).toEqual([
+      { t: 'action', action: { type: 'useShield' } },
+    ]);
+    expect(useWalletStore.getState().inventory.shield).toBe(2);
+  });
+
+  it('consumes one Shield only when a delivered shieldUsed event confirms it for you', async () => {
+    setWalletInventory({ shield: 2 });
+    const view = makeView({
+      gameOverride: {
+        pending: {
+          kind: 'penalty',
+          responderId: 'p1',
+          count: 4,
+          topKind: 'draw2',
+          challengeable: true,
+          youAreResponder: true,
+        },
+      },
+    });
+    const { socket, seq } = await renderGame(view);
+
+    await deliverState({ socket, seq }, makeView(), [
+      {
+        type: 'shieldUsed',
+        playerId: 'p2',
+        count: 4,
+        topKind: 'draw2',
+      },
+    ]);
+    expect(useWalletStore.getState().inventory.shield).toBe(2);
+
+    await deliverState({ socket, seq }, makeView(), [
+      {
+        type: 'shieldUsed',
+        playerId: 'p1',
+        count: 4,
+        topKind: 'draw2',
+      },
+    ]);
+    expect(useWalletStore.getState().inventory.shield).toBe(1);
+  });
+
+  it('Use Seer closes the menu, sends useSeer, consumes on private seer message, and opens the reveal modal', async () => {
+    setWalletInventory({ seer: 1 });
+    const { socket, store } = await renderGame(makeView());
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Menu' }));
+    expect(screen.getByText('Items')).toBeOnTheScreen();
+    expect(screen.getByText('Use Seer (1)')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Use Seer' }));
+    expect(screen.queryByText('Rules in play')).toBeNull();
+    expect(socket.sent).toEqual([{ t: 'useSeer' }]);
+    expect(useWalletStore.getState().inventory.seer).toBe(1);
+
+    await act(async () => {
+      socket.emitMessage({
+        t: 'seer',
+        players: [
+          { playerId: 'p2', name: 'Aya', cards: [red5, wild] },
+          { playerId: 'p3', name: 'Yacine', cards: [blueSkip] },
+        ],
+      });
+    });
+
+    expect(useWalletStore.getState().inventory.seer).toBe(0);
+    expect(store.getState().seerReveal).not.toBeNull();
+    const modal = screen.getByTestId('seer-reveal-modal');
+    expect(within(modal).getByText('Seer')).toBeOnTheScreen();
+    expect(within(modal).getByText('Aya')).toBeOnTheScreen();
+    expect(within(modal).getByLabelText('Red 5')).toBeOnTheScreen();
+    expect(within(modal).getByLabelText('Wild')).toBeOnTheScreen();
+    expect(within(modal).getByText('Yacine')).toBeOnTheScreen();
+    expect(within(modal).getByLabelText('Blue Skip')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('seer-reveal-modal')).toBeNull();
+    expect(store.getState().seerReveal).toBeNull();
+  });
+
+  it('does not reveal opponent cards or consume a Seer for non-requesters', async () => {
+    setWalletInventory({ seer: 2 });
+    const p2View = makeView({
+      players: [
+        makePlayer('p1', 'A', { isHost: true, cardCount: 3 }),
+        makePlayer('p2', 'Aya', { cardCount: 4 }),
+      ],
+      you: { id: 'p2', name: 'Aya', isHost: false },
+      gameOverride: {
+        topCard: blueSkip,
+        activeColor: 'blue',
+        you: makeYou({
+          id: 'p2',
+          hand: [blueSkip],
+          playableCardIds: [blueSkip.id],
+        }),
+      },
+    });
+    const { socket, seq, store } = await renderGame(p2View);
+
+    await deliverState({ socket, seq }, p2View, []);
+
+    expect(screen.queryByTestId('seer-reveal-modal')).toBeNull();
+    expect(screen.queryByLabelText('Red 5')).toBeNull();
+    expect(store.getState().seerReveal).toBeNull();
+    expect(useWalletStore.getState().inventory.seer).toBe(2);
+  });
+
+  it('hides in-game Seer and Shield controls in training', async () => {
+    setWalletInventory({ seer: 2, shield: 2 });
+    const view = makeView({
+      gameOverride: {
+        pending: {
+          kind: 'penalty',
+          responderId: 'p1',
+          count: 4,
+          topKind: 'draw2',
+          challengeable: false,
+          youAreResponder: true,
+        },
+      },
+    });
+    await renderGame(view, { training: true });
+
+    expect(screen.getByRole('button', { name: 'Take +4' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Use Shield' })).toBeNull();
+    expect(screen.queryByText('Shield (2)')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Menu' }));
+    expect(screen.queryByText('Items')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Use Seer' })).toBeNull();
+    expect(screen.queryByText('Use Seer (2)')).toBeNull();
   });
 
   it('calls UNO from arm mode', async () => {

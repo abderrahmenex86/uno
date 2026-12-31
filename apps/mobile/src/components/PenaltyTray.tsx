@@ -16,18 +16,22 @@ export interface PenaltyTrayProps {
   count: number;
   challengeable: boolean;
   canStack: boolean;
+  shieldCount: number;
   disabled?: boolean;
   onAccept(): void;
   onChallenge(): void;
+  onShield(): void;
 }
 
 export function PenaltyTray({
   count,
   challengeable,
   canStack,
+  shieldCount,
   disabled = false,
   onAccept,
   onChallenge,
+  onShield,
 }: PenaltyTrayProps) {
   const { mode, colors } = useTheme();
   const styles = useThemedStyles(createStyles);
@@ -92,6 +96,20 @@ export function PenaltyTray({
             />
           ) : null}
         </View>
+        {shieldCount > 0 ? (
+          <InkButton
+            label={`Shield (${shieldCount})`}
+            accessibilityLabel="Use Shield"
+            variant="secondary"
+            disabled={disabled}
+            onPress={() => {
+              if (!disabled) {
+                onShield();
+              }
+            }}
+            style={styles.shieldButton}
+          />
+        ) : null}
         {canStack ? (
           <Text style={styles.stackHint}>or stack a +2 / +4</Text>
         ) : null}
@@ -151,6 +169,9 @@ function createStyles(colors: ThemeColors) {
     },
     challengeButton: {
       flex: 1,
+    },
+    shieldButton: {
+      width: '100%',
     },
     stackHint: {
       fontFamily: fonts.body,

@@ -38,6 +38,7 @@ import { ChallengeRevealModal } from '@/components/sheets/ChallengeRevealModal';
 import { ColorPickerSheet } from '@/components/sheets/ColorPickerSheet';
 import { MatchResultSheet } from '@/components/sheets/MatchResultSheet';
 import { MenuSheet } from '@/components/sheets/MenuSheet';
+import { SeerRevealModal } from '@/components/sheets/SeerRevealModal';
 import { OFFICIAL_RULES } from '@/game/rules';
 import type { ResultRow, ResultSummary } from '@/game/results';
 import type { RoomSocketLike, RoomSocketOptions } from '@/net/RoomSocket';
@@ -50,6 +51,7 @@ import {
 import { useSoundStore } from '@/store/sound';
 import { useThemeStore } from '@/store/theme';
 import { useWalletStore } from '@/store/wallet';
+import { emptyWallet } from '@/storage/wallet';
 
 let mockScheme: ColorSchemeName | null = 'light';
 
@@ -335,7 +337,7 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     jest.clearAllMocks();
     mockScheme = 'light';
     useThemeStore.setState({ preference: 'system', hydrated: false });
-    useWalletStore.setState({ points: 0 });
+    useWalletStore.setState({ points: 0, inventory: emptyWallet().inventory });
     useSoundStore.setState({ muted: false, hydrated: false });
   });
 
@@ -344,7 +346,10 @@ describe('dark mode game table, sheets, and GameScreen', () => {
       useThemeStore.setState({ preference: 'system', hydrated: false });
     });
     await act(async () => {
-      useWalletStore.setState({ points: 0 });
+      useWalletStore.setState({
+        points: 0,
+        inventory: emptyWallet().inventory,
+      });
     });
     await act(async () => {
       useSoundStore.setState({ muted: false, hydrated: false });
@@ -607,8 +612,10 @@ describe('dark mode game table, sheets, and GameScreen', () => {
         count={6}
         challengeable
         canStack
+        shieldCount={1}
         onAccept={noop}
         onChallenge={noop}
+        onShield={noop}
       />,
     );
     const take = screen.getByTestId('take-penalty-button');
@@ -633,6 +640,14 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     });
     expect(styleOf(screen.getByText('or stack a +2 / +4'))).toMatchObject({
       color: 'rgba(242,235,221,0.62)',
+    });
+    const shield = screen.getByRole('button', { name: 'Use Shield' });
+    expect(styleOf(shield)).toMatchObject({
+      backgroundColor: '#24211C',
+      borderColor: '#F2EBDD',
+    });
+    expect(styleOf(screen.getByText('Shield (1)'))).toMatchObject({
+      color: '#F2EBDD',
     });
     await tray.unmount();
 
@@ -681,8 +696,10 @@ describe('dark mode game table, sheets, and GameScreen', () => {
           count={6}
           challengeable={false}
           canStack={false}
+          shieldCount={0}
           onAccept={noop}
           onChallenge={noop}
+          onShield={noop}
         />
         <PenaltyBanner text="+6 to Aya — stack or take" />
       </View>,
@@ -824,6 +841,8 @@ describe('dark mode game table, sheets, and GameScreen', () => {
         onLeave={noop}
         onCloseRoom={noop}
         onDismiss={onDismiss}
+        seerCount={0}
+        onUseSeer={noop}
       />,
     );
 
@@ -895,6 +914,69 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     expect(useThemeStore.getState().preference).toBe('dark');
     expect(onDismiss).not.toHaveBeenCalled();
     expect(findAncestor(screen.getByText('Menu'), isDarkPanel)).not.toBeNull();
+  });
+
+  it('themes MenuSheet Items and SeerRevealModal in dark', async () => {
+    useThemeStore.setState({ preference: 'dark' });
+
+    const menu = await render(
+      <MenuSheet
+        visible
+        view={menuView()}
+        onCopyCode={noop}
+        onRemovePlayer={noop}
+        onBackToLobby={noop}
+        onForfeit={noop}
+        onLeave={noop}
+        onCloseRoom={noop}
+        onDismiss={noop}
+        seerCount={2}
+        onUseSeer={noop}
+      />,
+    );
+    expect(styleOf(screen.getByText('Items'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+    const useSeer = screen.getByRole('button', { name: 'Use Seer' });
+    expect(styleOf(useSeer)).toMatchObject({
+      backgroundColor: '#24211C',
+      borderColor: '#F2EBDD',
+    });
+    expect(styleOf(screen.getByText('Use Seer (2)'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+    await menu.unmount();
+
+    await render(
+      <SeerRevealModal
+        players={[
+          { playerId: 'p2', name: 'Aya', cards: [red5, wild] },
+        ]}
+        onClose={noop}
+      />,
+    );
+    const title = screen.getByText('Seer');
+    expect(styleOf(title)).toMatchObject({ color: '#F2EBDD' });
+    expect(
+      findAncestor(
+        title,
+        (node) => styleOf(node).backgroundColor === 'rgba(0,0,0,0.6)',
+      ),
+    ).not.toBeNull();
+    expect(
+      findAncestor(
+        title,
+        (node) =>
+          styleOf(node).backgroundColor === '#24211C' &&
+          styleOf(node).borderColor === '#F2EBDD' &&
+          styleOf(node).borderWidth === 2,
+      ),
+    ).not.toBeNull();
+    expect(styleOf(screen.getByText('Aya'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+    expect(screen.getByLabelText('Red 5')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Wild')).toBeOnTheScreen();
   });
 
   it('themes GameScreen surfaces in dark and keeps gameplay interactions working', async () => {

@@ -46,6 +46,7 @@ import { ChallengeRevealModal } from '@/components/sheets/ChallengeRevealModal';
 import { ColorPickerSheet } from '@/components/sheets/ColorPickerSheet';
 import { MatchResultSheet } from '@/components/sheets/MatchResultSheet';
 import { MenuSheet } from '@/components/sheets/MenuSheet';
+import { SeerRevealModal } from '@/components/sheets/SeerRevealModal';
 import {
   derivePenaltyBanner,
   derivePrompt,
@@ -455,7 +456,10 @@ export function GameScreen({
   const events = useStore(store, (state) => state.events);
   const reveal = useStore(store, (state) => state.reveal);
   const terminal = useStore(store, (state) => state.terminal);
+  const seerReveal = useStore(store, (state) => state.seerReveal);
   const walletPoints = useWalletStore((state) => state.points);
+  const seerCount = useWalletStore((state) => state.inventory.seer);
+  const shieldCount = useWalletStore((state) => state.inventory.shield);
   const reducedMotion = useReducedMotion();
   const appActive = useAppActive();
   const styles = useThemedStyles(createStyles);
@@ -1088,6 +1092,19 @@ export function GameScreen({
     }
   };
 
+  const handleUseShield = () => {
+    if (connected) {
+      store.getState().sendAction({ type: 'useShield' });
+    }
+  };
+
+  const handleUseSeer = () => {
+    setMenuOpen(false);
+    if (connected) {
+      store.getState().useSeer();
+    }
+  };
+
   const handleCopyCode = () => {
     Clipboard.setStringAsync(view.code)
       .then(() => {
@@ -1273,9 +1290,11 @@ export function GameScreen({
                 count={pendingPenalty.count}
                 challengeable={pendingPenalty.challengeable}
                 canStack={(game?.you.stackableCardIds.length ?? 0) > 0}
+                shieldCount={training ? 0 : shieldCount}
                 disabled={!connected}
                 onAccept={handleAcceptPenalty}
                 onChallenge={handleChallenge}
+                onShield={handleUseShield}
               />
             ) : null}
             {unoMode !== 'hidden' ? (
@@ -1317,6 +1336,13 @@ export function GameScreen({
           reveal={view.phase === 'playing' ? reveal : null}
           sourceName={revealSourceName}
           onClose={() => store.getState().dismissReveal()}
+        />
+
+        <SeerRevealModal
+          players={
+            view.phase === 'playing' && !training ? seerReveal : null
+          }
+          onClose={() => store.getState().dismissSeerReveal()}
         />
 
         <ColorPickerSheet
@@ -1365,6 +1391,8 @@ export function GameScreen({
             setConfirmClose(true);
           }}
           onDismiss={() => setMenuOpen(false)}
+          seerCount={training ? 0 : seerCount}
+          onUseSeer={handleUseSeer}
           disabled={!connected}
           training={training}
         />

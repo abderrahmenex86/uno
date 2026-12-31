@@ -322,6 +322,8 @@ describe('MenuSheet', () => {
         onLeave={() => {}}
         onCloseRoom={() => {}}
         onDismiss={() => {}}
+        seerCount={0}
+        onUseSeer={() => {}}
       />,
     );
 
@@ -355,6 +357,8 @@ describe('MenuSheet', () => {
         onLeave={() => {}}
         onCloseRoom={() => {}}
         onDismiss={() => {}}
+        seerCount={0}
+        onUseSeer={() => {}}
       />,
     );
 
@@ -399,6 +403,8 @@ describe('MenuSheet', () => {
         onLeave={() => {}}
         onCloseRoom={() => {}}
         onDismiss={() => {}}
+        seerCount={0}
+        onUseSeer={() => {}}
       />,
     );
 
@@ -437,6 +443,8 @@ describe('MenuSheet', () => {
         onLeave={onLeave}
         onCloseRoom={onCloseRoom}
         onDismiss={onDismiss}
+        seerCount={0}
+        onUseSeer={() => {}}
       />,
     );
 
@@ -475,6 +483,8 @@ describe('MenuSheet', () => {
         onLeave={() => {}}
         onCloseRoom={() => {}}
         onDismiss={() => {}}
+        seerCount={0}
+        onUseSeer={() => {}}
       />,
     );
 
@@ -499,6 +509,8 @@ describe('MenuSheet', () => {
         onLeave={() => {}}
         onCloseRoom={() => {}}
         onDismiss={() => {}}
+        seerCount={0}
+        onUseSeer={() => {}}
       />,
     );
 
@@ -521,6 +533,8 @@ describe('MenuSheet', () => {
           onLeave={() => {}}
           onCloseRoom={() => {}}
           onDismiss={() => {}}
+          seerCount={0}
+          onUseSeer={() => {}}
         />,
       );
       expect(screen.queryByRole('button', { name: 'Forfeit' })).toBeNull();
@@ -540,6 +554,8 @@ describe('MenuSheet', () => {
         onLeave={() => {}}
         onCloseRoom={() => {}}
         onDismiss={() => {}}
+        seerCount={0}
+        onUseSeer={() => {}}
       />,
     );
 
@@ -559,6 +575,8 @@ describe('MenuSheet', () => {
         onLeave={() => {}}
         onCloseRoom={() => {}}
         onDismiss={() => {}}
+        seerCount={0}
+        onUseSeer={() => {}}
       />,
     );
     expect(screen.getByRole('button', { name: 'Back to lobby' })).toBeOnTheScreen();
@@ -585,6 +603,8 @@ describe('MenuSheet', () => {
         onLeave={onLeave}
         onCloseRoom={() => {}}
         onDismiss={() => {}}
+        seerCount={0}
+        onUseSeer={() => {}}
       />,
     );
 
@@ -618,6 +638,8 @@ describe('MenuSheet', () => {
         onLeave={() => {}}
         onCloseRoom={() => {}}
         onDismiss={() => {}}
+        seerCount={0}
+        onUseSeer={() => {}}
       />,
     );
 
@@ -638,6 +660,8 @@ describe('MenuSheet', () => {
         onLeave={() => {}}
         onCloseRoom={() => {}}
         onDismiss={() => {}}
+        seerCount={0}
+        onUseSeer={() => {}}
       />,
     );
 
@@ -662,6 +686,8 @@ describe('MenuSheet', () => {
         onLeave={() => {}}
         onCloseRoom={() => {}}
         onDismiss={() => {}}
+        seerCount={0}
+        onUseSeer={() => {}}
       />,
     );
 
@@ -691,6 +717,8 @@ describe('MenuSheet', () => {
         onLeave={() => {}}
         onCloseRoom={() => {}}
         onDismiss={() => {}}
+        seerCount={0}
+        onUseSeer={() => {}}
       />,
     );
     expect(screen.getByText('Appearance')).toBeOnTheScreen();

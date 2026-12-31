@@ -35,6 +35,8 @@ export interface MenuSheetProps {
   onLeave(): void;
   onCloseRoom(): void;
   onDismiss(): void;
+  seerCount: number;
+  onUseSeer(): void;
   disabled?: boolean;
   training?: boolean;
 }
@@ -55,6 +57,8 @@ export function MenuSheet({
   onLeave,
   onCloseRoom,
   onDismiss,
+  seerCount,
+  onUseSeer,
   disabled = false,
   training = false,
 }: MenuSheetProps) {
@@ -72,6 +76,7 @@ export function MenuSheet({
   );
   const showBackToLobby = view.phase === 'matchOver';
   const showForfeit = !training && view.phase === 'playing';
+  const showItems = !training && view.phase === 'playing' && seerCount > 0;
 
   return (
     <Modal
@@ -142,6 +147,25 @@ export function MenuSheet({
                   ))}
                 </View>
               </View>
+
+              {showItems ? (
+                <View style={styles.section}>
+                  <Text style={styles.sectionTitle}>Items</Text>
+                  <View style={styles.actionList}>
+                    <InkButton
+                      label={`Use Seer (${seerCount})`}
+                      accessibilityLabel="Use Seer"
+                      onPress={() => {
+                        if (!disabled) {
+                          onUseSeer();
+                        }
+                      }}
+                      variant="secondary"
+                      disabled={disabled}
+                    />
+                  </View>
+                </View>
+              ) : null}
 
               <View style={styles.section}>
                 <Text style={styles.sectionTitle}>Appearance</Text>
