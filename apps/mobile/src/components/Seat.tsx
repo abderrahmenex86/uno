@@ -11,6 +11,8 @@ import type { RoomPlayerInfo } from '@uno/protocol';
 
 import { AvatarDisc } from '@/components/AvatarDisc';
 import { CardBack } from '@/components/CardView';
+import { EmoteBubble } from '@/components/EmoteBubble';
+import type { ActiveEmote } from '@/store/session';
 import { durations } from '@/theme/motion';
 import {
   fonts,
@@ -32,6 +34,7 @@ export interface SeatProps {
   offlineWaitInMs: number | null;
   disabled?: boolean;
   countPulseKey?: number | null;
+  activeEmote?: ActiveEmote | null;
   onCatchUno(playerId: string): void;
 }
 
@@ -44,6 +47,7 @@ export function Seat({
   offlineWaitInMs,
   disabled = false,
   countPulseKey = null,
+  activeEmote = null,
   onCatchUno,
 }: SeatProps) {
   const { mode, colors } = useTheme();
@@ -159,6 +163,16 @@ export function Seat({
           </View>
         ) : null}
       </View>
+
+      {activeEmote !== null ? (
+        <View pointerEvents="none" style={styles.emoteWrap}>
+          <EmoteBubble
+            playerId={player.id}
+            playerName={player.name}
+            emoteId={activeEmote.emoteId}
+          />
+        </View>
+      ) : null}
 
       {showSticker ? (
         <Animated.View
@@ -312,6 +326,12 @@ function createStyles(colors: ThemeColors) {
       fontFamily: fonts.bodySemi,
       fontSize: fontSizes.micro,
       color: colors.ink,
+    },
+    emoteWrap: {
+      position: 'absolute',
+      top: -12,
+      left: -4,
+      zIndex: 10,
     },
     sticker: {
       position: 'absolute',

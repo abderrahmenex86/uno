@@ -34,6 +34,7 @@ import { useStore } from 'zustand';
 
 import { CardBack, CardView } from '@/components/CardView';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { EmoteBubble } from '@/components/EmoteBubble';
 import { Hand } from '@/components/Hand';
 import { PaperPanel } from '@/components/PaperPanel';
 import { PenaltyBanner } from '@/components/PenaltyBanner';
@@ -44,6 +45,7 @@ import { TableCenter } from '@/components/TableCenter';
 import { UnoButton } from '@/components/UnoButton';
 import { ChallengeRevealModal } from '@/components/sheets/ChallengeRevealModal';
 import { ColorPickerSheet } from '@/components/sheets/ColorPickerSheet';
+import { EmoteSheet } from '@/components/sheets/EmoteSheet';
 import { MatchResultSheet } from '@/components/sheets/MatchResultSheet';
 import { MenuSheet } from '@/components/sheets/MenuSheet';
 import { SeerRevealModal } from '@/components/sheets/SeerRevealModal';
@@ -80,7 +82,11 @@ import { summarizeResult } from '@/game/results';
 import { playSound, SOUND_CUES, type SoundCue } from '@/game/sounds';
 import { turnDemandKey } from '@/game/turn';
 import { useAppActive } from '@/net/useAppActive';
-import { useSession, type SessionStore } from '@/store/session';
+import {
+  useSession,
+  type ActiveEmote,
+  type SessionStore,
+} from '@/store/session';
 import { useWalletStore } from '@/store/wallet';
 import { durations } from '@/theme/motion';
 import { PaperBackground } from '@/theme/PaperBackground';
@@ -160,6 +166,19 @@ interface SeatRect {
   y: number;
   width: number;
   height: number;
+}
+
+function latestEmoteFor(
+  emotes: readonly ActiveEmote[],
+  playerId: string,
+): ActiveEmote | null {
+  let active: ActiveEmote | null = null;
+  for (const emote of emotes) {
+    if (emote.playerId === playerId) {
+      active = emote;
+    }
+  }
+  return active;
 }
 
 function sameRect(a: SeatRect | null, b: SeatRect | null): boolean {
@@ -457,6 +476,7 @@ export function GameScreen({
   const reveal = useStore(store, (state) => state.reveal);
   const terminal = useStore(store, (state) => state.terminal);
   const seerReveal = useStore(store, (state) => state.seerReveal);
+  const emotes = useStore(store, (state) => state.emotes);
   const walletPoints = useWalletStore((state) => state.points);
   const seerCount = useWalletStore((state) => state.inventory.seer);
   const shieldCount = useWalletStore((state) => state.inventory.shield);
@@ -467,6 +487,7 @@ export function GameScreen({
 
   const [handUi, setHandUi] = useState<HandUiState>(initialHandUi);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [emoteSheetOpen, setEmoteSheetOpen] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [confirmForfeit, setConfirmForfeit] = useState(false);
@@ -948,12 +969,19 @@ export function GameScreen({
   useEffect(() => {
     if (!active || !connected || terminal !== null) {
       setMenuOpen(false);
+      setEmoteSheetOpen(false);
       setConfirmLeave(false);
       setConfirmClose(false);
       setConfirmForfeit(false);
       setPendingRemove(null);
     }
   }, [active, connected, terminal]);
+
+  useEffect(() => {
+    if (training) {
+      setEmoteSheetOpen(false);
+    }
+  }, [training]);
 
   useEffect(() => {
     if (view === null || training || view.phase !== 'playing') {
@@ -986,6 +1014,7 @@ export function GameScreen({
   const penaltyBanner = derivePenaltyBanner(view);
   const seatSlots = deriveSeatSlots(view);
   const summary = summarizeResult(view);
+  const selfEmote = training ? null : latestEmoteFor(emotes, view.you.id);
   const hand = game?.you.hand ?? [];
   const playableIds = game?.you.playableCardIds ?? [];
   const canPass = game?.you.canPass ?? false;
@@ -1180,6 +1209,48 @@ export function GameScreen({
           style={styles.safeArea}
         >
           <View style={styles.topBar}>
+            {!training ? (
+              <View style={styles.menuWrap}>
+                <View
+                  pointerEvents="none"
+                  style={[
+                    styles.menuShadow,
+                    {
+                      transform: [
+                        { translateX: shadows.button.dx },
+                        { translateY: shadows.button.dy },
+                      ],
+                    },
+                  ]}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Emotes"
+                  accessibilityState={{ disabled: !connected }}
+                  disabled={!connected}
+                  onPress={() => {
+                    if (connected) {
+                      setEmoteSheetOpen(true);
+                    }
+                  }}
+                  testID="emote-button"
+                  style={({ pressed }) => [
+                    styles.menuButton,
+                    !connected && styles.disabledButton,
+                    pressed && connected
+                      ? {
+                          transform: [
+                            { translateX: shadows.button.dx },
+                            { translateY: shadows.button.dy },
+                          ],
+                        }
+                      : null,
+                  ]}
+                >
+                  <Text style={styles.menuGlyph}>☺</Text>
+                </Pressable>
+              </View>
+            ) : null}
             <View style={styles.menuWrap}>
               <View
                 pointerEvents="none"
@@ -1235,6 +1306,11 @@ export function GameScreen({
                       ? flight.id
                       : null
                   }
+                  activeEmote={
+                    training
+                      ? null
+                      : latestEmoteFor(emotes, slot.player.id)
+                  }
                   onCatchUno={handleCatchUno}
                 />
               </SeatSlotView>
@@ -1262,27 +1338,38 @@ export function GameScreen({
           </View>
 
           <View style={styles.bottomArea}>
-            <View
-              accessible
-              accessibilityLabel={`You, ${hand.length} cards, ${walletPoints} points`}
-              testID="self-status"
-              style={styles.selfStatus}
-            >
-              <Text style={styles.selfName}>You</Text>
-              <View style={styles.selfPill}>
-                <CardBack size="mini" accessible={false} />
-                <Text testID="self-card-count" style={styles.selfCountText}>
-                  {hand.length}
-                </Text>
+            <View style={styles.selfStatusWrap}>
+              <View
+                accessible
+                accessibilityLabel={`You, ${hand.length} cards, ${walletPoints} points`}
+                testID="self-status"
+                style={styles.selfStatus}
+              >
+                <Text style={styles.selfName}>You</Text>
+                <View style={styles.selfPill}>
+                  <CardBack size="mini" accessible={false} />
+                  <Text testID="self-card-count" style={styles.selfCountText}>
+                    {hand.length}
+                  </Text>
+                </View>
+                <View style={styles.selfPill}>
+                  <Text
+                    testID="self-wallet-points"
+                    style={styles.selfPointsText}
+                  >
+                    {walletPoints} pts
+                  </Text>
+                </View>
               </View>
-              <View style={styles.selfPill}>
-                <Text
-                  testID="self-wallet-points"
-                  style={styles.selfPointsText}
-                >
-                  {walletPoints} pts
-                </Text>
-              </View>
+              {selfEmote !== null ? (
+                <View pointerEvents="none" style={styles.selfEmote}>
+                  <EmoteBubble
+                    playerId={view.you.id}
+                    playerName={view.you.name}
+                    emoteId={selfEmote.emoteId}
+                  />
+                </View>
+              ) : null}
             </View>
             <PromptBar text={promptText} />
             {pendingPenalty !== null ? (
@@ -1371,6 +1458,18 @@ export function GameScreen({
             onBackToLobby={() => store.getState().backToLobby()}
           />
         ) : null}
+
+        <EmoteSheet
+          visible={!training && emoteSheetOpen}
+          disabled={!connected}
+          onPick={(emoteId) => {
+            const sent = store.getState().sendEmote(emoteId);
+            if (sent) {
+              setEmoteSheetOpen(false);
+            }
+          }}
+          onClose={() => setEmoteSheetOpen(false)}
+        />
 
         <MenuSheet
           visible={menuOpen}
@@ -1492,10 +1591,15 @@ function createStyles(colors: ThemeColors) {
     },
     topBar: {
       flexDirection: 'row',
+      alignItems: 'center',
       justifyContent: 'flex-end',
+      gap: 8,
       paddingHorizontal: 12,
       paddingTop: 4,
       minHeight: 48,
+    },
+    disabledButton: {
+      opacity: 0.5,
     },
     menuWrap: {
       position: 'relative',
@@ -1547,10 +1651,19 @@ function createStyles(colors: ThemeColors) {
       paddingBottom: 8,
       gap: 8,
     },
+    selfStatusWrap: {
+      position: 'relative',
+    },
     selfStatus: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
+    },
+    selfEmote: {
+      position: 'absolute',
+      top: -16,
+      right: 0,
+      zIndex: 10,
     },
     selfName: {
       fontFamily: fonts.bodyBold,

@@ -2347,4 +2347,135 @@ describe('GameScreen', () => {
     const second = await render(<GameScreen store={store} />);
     expect(second.toJSON()).toBeNull();
   });
+
+  it('shows the top-bar emote button online, opens the sheet, sends an emote, and closes on success', async () => {
+    const { socket } = await renderGame(makeView());
+
+    const button = screen.getByTestId('emote-button');
+    expect(button).toBe(screen.getByRole('button', { name: 'Emotes' }));
+    expect(button).toBeEnabled();
+
+    await fireEvent.press(button);
+    expect(screen.getByTestId('emote-modal')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Emote' })).toBeOnTheScreen();
+    expect(screen.getByTestId('emote-middle_finger')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByTestId('emote-laugh'));
+    expect(socket.sent).toEqual([{ t: 'emote', emoteId: 'laugh' }]);
+    expect(screen.queryByTestId('emote-modal')).toBeNull();
+  });
+
+  it('enforces the local cooldown before sending a second emote and keeps the sheet open on failure', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(10_000);
+    try {
+      const { socket } = await renderGame(makeView());
+
+      await fireEvent.press(screen.getByTestId('emote-button'));
+      await fireEvent.press(screen.getByTestId('emote-laugh'));
+      expect(socket.sent).toEqual([{ t: 'emote', emoteId: 'laugh' }]);
+      expect(screen.queryByTestId('emote-modal')).toBeNull();
+
+      await fireEvent.press(screen.getByTestId('emote-button'));
+      await fireEvent.press(screen.getByTestId('emote-cry'));
+      expect(socket.sent).toEqual([{ t: 'emote', emoteId: 'laugh' }]);
+      expect(screen.getByTestId('emote-modal')).toBeOnTheScreen();
+
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+      });
+      await fireEvent.press(screen.getByTestId('emote-cry'));
+      expect(socket.sent).toEqual([
+        { t: 'emote', emoteId: 'laugh' },
+        { t: 'emote', emoteId: 'cry' },
+      ]);
+      expect(screen.queryByTestId('emote-modal')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('renders opponent and self bubbles after incoming emotes and clears them after 2.5s', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(10_000);
+    try {
+      const { socket } = await renderGame(makeView());
+
+      await act(async () => {
+        socket.emitMessage({ t: 'emote', playerId: 'p2', emoteId: 'laugh' });
+      });
+      const opponentBubble = within(
+        screen.getByTestId('seat-p2'),
+      ).getByTestId('emote-bubble-p2');
+      expect(opponentBubble).toBeOnTheScreen();
+      expect(opponentBubble).toBe(screen.getByLabelText('Aya: Laugh'));
+      expect(within(opponentBubble).getByText('😂')).toBeOnTheScreen();
+
+      await act(async () => {
+        socket.emitMessage({
+          t: 'emote',
+          playerId: 'p1',
+          emoteId: 'middle_finger',
+        });
+      });
+      const selfBubble = screen.getByTestId('emote-bubble-p1');
+      expect(selfBubble).toBeOnTheScreen();
+      expect(selfBubble).toBe(screen.getByLabelText('A: Middle finger'));
+      expect(within(selfBubble).getByText('🖕')).toBeOnTheScreen();
+
+      await act(async () => {
+        jest.advanceTimersByTime(2_500);
+      });
+      expect(screen.queryByTestId('emote-bubble-p2')).toBeNull();
+      expect(screen.queryByTestId('emote-bubble-p1')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('disables the emote button while disconnected and blocks opening the sheet', async () => {
+    const { socket } = await renderGame(makeView());
+
+    await act(async () => {
+      socket.emitStatus('reconnecting');
+    });
+
+    const button = screen.getByTestId('emote-button');
+    expect(button).toBeDisabled();
+    expect(button.props.accessibilityState).toMatchObject({ disabled: true });
+
+    await fireEvent.press(button);
+    expect(screen.queryByTestId('emote-modal')).toBeNull();
+  });
+
+  it('closes an open emote sheet when the connection drops', async () => {
+    const { socket } = await renderGame(makeView());
+
+    await fireEvent.press(screen.getByTestId('emote-button'));
+    expect(screen.getByTestId('emote-modal')).toBeOnTheScreen();
+
+    await act(async () => {
+      socket.emitStatus('reconnecting');
+    });
+    expect(screen.queryByTestId('emote-modal')).toBeNull();
+  });
+
+  it('hides all emote controls, sheet, and bubbles in training', async () => {
+    const { store } = await renderGame(makeView(), { training: true });
+
+    expect(screen.queryByTestId('emote-button')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Emotes' })).toBeNull();
+    expect(screen.queryByTestId('emote-modal')).toBeNull();
+
+    await act(async () => {
+      store.setState({
+        emotes: [
+          { id: 1, playerId: 'p2', emoteId: 'laugh' },
+          { id: 2, playerId: 'p1', emoteId: 'cry' },
+        ],
+      });
+    });
+    expect(screen.queryByTestId('emote-bubble-p2')).toBeNull();
+    expect(screen.queryByTestId('emote-bubble-p1')).toBeNull();
+  });
 });

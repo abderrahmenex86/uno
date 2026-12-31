@@ -759,6 +759,82 @@ describe('LobbyView', () => {
     );
     expect(screen.queryByTestId('shop-item-truth')).toBeNull();
   });
+
+  it('opens the emote sheet from the wallet row, sends on success, and renders bubbles on player rows including self', async () => {
+    const onSendEmote = jest.fn(() => true);
+    const { props } = await renderLobby(lobbyView(), {
+      emotes: [
+        { id: 1, playerId: 'p1', emoteId: 'laugh' },
+        { id: 2, playerId: 'p2', emoteId: 'clap' },
+      ],
+      onSendEmote,
+    });
+
+    const button = screen.getByTestId('lobby-emote-button');
+    expect(button).toBe(screen.getByRole('button', { name: 'Emotes' }));
+    expect(button).toBeEnabled();
+
+    const selfBubble = within(
+      screen.getByTestId('lobby-player-p1'),
+    ).getByTestId('emote-bubble-p1');
+    expect(selfBubble).toBe(screen.getByLabelText('Aya: Laugh'));
+    const otherBubble = within(
+      screen.getByTestId('lobby-player-p2'),
+    ).getByTestId('emote-bubble-p2');
+    expect(otherBubble).toBe(screen.getByLabelText('Yacine: Clap'));
+    expect(
+      within(
+        screen.getByRole('button', { name: 'Remove Yacine' }),
+      ).queryByTestId('emote-bubble-p2'),
+    ).toBeNull();
+
+    await fireEvent.press(button);
+    expect(screen.getByTestId('emote-modal')).toBeOnTheScreen();
+    expect(screen.getByText('Emote')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByTestId('emote-gg'));
+    expect(onSendEmote).toHaveBeenCalledTimes(1);
+    expect(onSendEmote).toHaveBeenCalledWith('gg');
+    expect(screen.queryByTestId('emote-modal')).toBeNull();
+    expect(props.onSendEmote).toBe(onSendEmote);
+  });
+
+  it('keeps the emote sheet open and does not crash when sending fails or the default handler is used', async () => {
+    const onSendEmote = jest.fn(() => false);
+    const first = await renderLobby(lobbyView(), { onSendEmote });
+
+    await fireEvent.press(screen.getByTestId('lobby-emote-button'));
+    await fireEvent.press(screen.getByTestId('emote-cry'));
+    expect(onSendEmote).toHaveBeenCalledWith('cry');
+    expect(screen.getByTestId('emote-modal')).toBeOnTheScreen();
+    await first.unmount();
+
+    await renderLobby();
+    await fireEvent.press(screen.getByTestId('lobby-emote-button'));
+    await fireEvent.press(screen.getByTestId('emote-laugh'));
+    expect(screen.getByTestId('emote-modal')).toBeOnTheScreen();
+  });
+
+  it('disables the lobby emote button while disconnected and closes an open sheet', async () => {
+    const onSendEmote = jest.fn(() => true);
+    const { props, rerender } = await renderLobby(lobbyView(), {
+      onSendEmote,
+    });
+
+    await fireEvent.press(screen.getByTestId('lobby-emote-button'));
+    expect(screen.getByTestId('emote-modal')).toBeOnTheScreen();
+
+    await rerender(
+      <LobbyView {...props} disconnectedText="Reconnecting…" />,
+    );
+
+    expect(screen.queryByTestId('emote-modal')).toBeNull();
+    const button = screen.getByTestId('lobby-emote-button');
+    expect(button).toBeDisabled();
+    await fireEvent.press(button);
+    expect(screen.queryByTestId('emote-modal')).toBeNull();
+    expect(onSendEmote).not.toHaveBeenCalled();
+  });
 });
 
 describe('LobbyScreen (connected)', () => {
@@ -1056,5 +1132,53 @@ describe('LobbyScreen (connected)', () => {
       { t: 'respondItem', pendingItemId: 'pi-1', done: true },
       { t: 'respondItem', pendingItemId: 'pi-1', done: false },
     ]);
+  });
+
+  it('sends lobby emotes through the session with cooldown and renders incoming bubbles', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(10_000);
+    try {
+      const { socket } = await renderConnectedLobby(lobbyView());
+
+      await fireEvent.press(screen.getByTestId('lobby-emote-button'));
+      await fireEvent.press(screen.getByTestId('emote-middle_finger'));
+      expect(socket.sent.filter((message) => message.t === 'emote')).toEqual([
+        { t: 'emote', emoteId: 'middle_finger' },
+      ]);
+      expect(screen.queryByTestId('emote-modal')).toBeNull();
+
+      await fireEvent.press(screen.getByTestId('lobby-emote-button'));
+      await fireEvent.press(screen.getByTestId('emote-cry'));
+      expect(socket.sent.filter((message) => message.t === 'emote')).toEqual([
+        { t: 'emote', emoteId: 'middle_finger' },
+      ]);
+      expect(screen.getByTestId('emote-modal')).toBeOnTheScreen();
+
+      await act(async () => {
+        socket.emitMessage({ t: 'emote', playerId: 'p2', emoteId: 'laugh' });
+      });
+      expect(
+        within(screen.getByTestId('lobby-player-p2')).getByTestId(
+          'emote-bubble-p2',
+        ),
+      ).toBe(screen.getByLabelText('Yacine: Laugh'));
+
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+      });
+      await fireEvent.press(screen.getByTestId('emote-cry'));
+      expect(socket.sent.filter((message) => message.t === 'emote')).toEqual([
+        { t: 'emote', emoteId: 'middle_finger' },
+        { t: 'emote', emoteId: 'cry' },
+      ]);
+      expect(screen.queryByTestId('emote-modal')).toBeNull();
+
+      await act(async () => {
+        jest.advanceTimersByTime(500);
+      });
+      expect(screen.queryByTestId('emote-bubble-p2')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

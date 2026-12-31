@@ -442,6 +442,45 @@ describe('dark mode rendering', () => {
     });
   });
 
+  it('themes the lobby emote button, sheet, and row bubbles in dark', async () => {
+    useThemeStore.setState({ preference: 'dark' });
+
+    await render(
+      <LobbyView
+        {...lobbyProps({
+          emotes: [{ id: 1, playerId: 'p2', emoteId: 'clap' }],
+          onSendEmote: () => true,
+        })}
+      />,
+      {
+        wrapper: SafeAreaWrapper,
+      },
+    );
+
+    const button = screen.getByTestId('lobby-emote-button');
+    expect(styleOf(button)).toMatchObject({
+      backgroundColor: '#24211C',
+      borderColor: '#F2EBDD',
+    });
+    const bubble = screen.getByTestId('emote-bubble-p2');
+    expect(
+      findNode(
+        bubble,
+        (node) =>
+          styleOf(node).backgroundColor === '#24211C' &&
+          styleOf(node).borderColor === '#F2EBDD',
+      ),
+    ).not.toBeNull();
+    expect(styleOf(screen.getByText('👏'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+
+    await fireEvent.press(button);
+    expect(styleOf(screen.getByText('Emote'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+  });
+
   it('themes ShopSheet and UseItemSheet with dark tokens', async () => {
     useThemeStore.setState({ preference: 'dark' });
 

@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   MAX_PLAYERS,
   MIN_PLAYERS,
+  type EmoteId,
   type ItemId,
   type RoomPlayerInfo,
   type RoomView,
@@ -24,9 +25,11 @@ import { useStore } from 'zustand';
 
 import { AvatarDisc } from '@/components/AvatarDisc';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { EmoteBubble } from '@/components/EmoteBubble';
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
 import { RulesPanel } from '@/components/RulesPanel';
+import { EmoteSheet } from '@/components/sheets/EmoteSheet';
 import { ShopSheet } from '@/components/sheets/ShopSheet';
 import { UseItemSheet } from '@/components/sheets/UseItemSheet';
 import { reconnectPrompt } from '@/game/derive';
@@ -37,7 +40,11 @@ import {
   shopItemName,
   type ShopItemDef,
 } from '@/game/shop';
-import { useSession, type SessionStore } from '@/store/session';
+import {
+  useSession,
+  type ActiveEmote,
+  type SessionStore,
+} from '@/store/session';
 import { useWalletStore } from '@/store/wallet';
 import { PaperBackground } from '@/theme/PaperBackground';
 import {
@@ -67,6 +74,23 @@ export interface LobbyViewProps {
   onActivateBoost(): void;
   onUseItem(itemId: SocialItemId, targetId: string, prompt: string): void;
   onRespondItem(pendingItemId: string, done: boolean): void;
+  emotes?: ActiveEmote[];
+  onSendEmote?: (emoteId: EmoteId) => boolean;
+}
+
+const defaultSendEmote = (): boolean => false;
+
+function latestEmoteFor(
+  emotes: readonly ActiveEmote[],
+  playerId: string,
+): ActiveEmote | null {
+  let active: ActiveEmote | null = null;
+  for (const emote of emotes) {
+    if (emote.playerId === playerId) {
+      active = emote;
+    }
+  }
+  return active;
 }
 
 interface HeaderActionProps {
@@ -147,6 +171,8 @@ export function LobbyView({
   onActivateBoost,
   onUseItem,
   onRespondItem,
+  emotes = [],
+  onSendEmote = defaultSendEmote,
 }: LobbyViewProps) {
   const styles = useThemedStyles(createStyles);
   const [pendingRemove, setPendingRemove] = useState<RoomPlayerInfo | null>(
@@ -154,12 +180,14 @@ export function LobbyView({
   );
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
+  const [emoteSheetOpen, setEmoteSheetOpen] = useState(false);
   const [useItem, setUseItem] = useState<ShopItemDef | null>(null);
   const disconnected = disconnectedText != null;
 
   useEffect(() => {
     if (disconnected) {
       setShopOpen(false);
+      setEmoteSheetOpen(false);
       setUseItem(null);
     }
   }, [disconnected]);
@@ -255,14 +283,25 @@ export function LobbyView({
             <Text style={styles.walletPoints} testID="wallet-points">
               {points} pts
             </Text>
-            <InkButton
-              accessibilityLabel="Shop"
-              disabled={disconnected}
-              label="Shop"
-              onPress={() => setShopOpen(true)}
-              style={styles.shopButton}
-              variant="secondary"
-            />
+            <View style={styles.walletActions}>
+              <InkButton
+                accessibilityLabel="Emotes"
+                disabled={disconnected}
+                label="☺"
+                onPress={() => setEmoteSheetOpen(true)}
+                style={styles.emoteButton}
+                testID="lobby-emote-button"
+                variant="secondary"
+              />
+              <InkButton
+                accessibilityLabel="Shop"
+                disabled={disconnected}
+                label="Shop"
+                onPress={() => setShopOpen(true)}
+                style={styles.shopButton}
+                variant="secondary"
+              />
+            </View>
           </View>
 
           {tableBoosted ? (
@@ -283,6 +322,7 @@ export function LobbyView({
                   !player.online && styles.offlineRow,
                 ];
                 const extraCards = player.nextRoundExtraCards ?? 0;
+                const activeEmote = latestEmoteFor(emotes, player.id);
                 const content = (
                   <>
                     <AvatarDisc
@@ -315,34 +355,55 @@ export function LobbyView({
                     </View>
                   </>
                 );
+                const bubble =
+                  activeEmote !== null ? (
+                    <View pointerEvents="none" style={styles.rowEmote}>
+                      <EmoteBubble
+                        playerId={player.id}
+                        playerName={player.name}
+                        emoteId={activeEmote.emoteId}
+                      />
+                    </View>
+                  ) : null;
 
                 if (canRemove) {
                   return (
-                    <Pressable
+                    <View
                       key={player.id}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Remove ${player.name}`}
-                      accessibilityState={{ disabled: disconnected }}
-                      disabled={disconnected}
-                      onPress={() => {
-                        if (!disconnected) {
-                          setPendingRemove(player);
-                        }
-                      }}
-                      style={({ pressed }) => [
-                        ...rowStyle,
-                        disconnected && styles.disabledControl,
-                        pressed && styles.playerRowPressed,
-                      ]}
+                      style={styles.playerRowWrap}
+                      testID={`lobby-player-${player.id}`}
                     >
-                      {content}
-                    </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove ${player.name}`}
+                        accessibilityState={{ disabled: disconnected }}
+                        disabled={disconnected}
+                        onPress={() => {
+                          if (!disconnected) {
+                            setPendingRemove(player);
+                          }
+                        }}
+                        style={({ pressed }) => [
+                          ...rowStyle,
+                          disconnected && styles.disabledControl,
+                          pressed && styles.playerRowPressed,
+                        ]}
+                      >
+                        {content}
+                      </Pressable>
+                      {bubble}
+                    </View>
                   );
                 }
 
                 return (
-                  <View key={player.id} style={rowStyle}>
+                  <View
+                    key={player.id}
+                    style={[styles.playerRowWrap, ...rowStyle]}
+                    testID={`lobby-player-${player.id}`}
+                  >
                     {content}
+                    {bubble}
                   </View>
                 );
               })}
@@ -487,6 +548,17 @@ export function LobbyView({
         visible={shopOpen}
       />
 
+      <EmoteSheet
+        visible={emoteSheetOpen}
+        disabled={disconnected}
+        onPick={(emoteId) => {
+          if (!disconnected && onSendEmote(emoteId)) {
+            setEmoteSheetOpen(false);
+          }
+        }}
+        onClose={() => setEmoteSheetOpen(false)}
+      />
+
       <UseItemSheet
         item={useItem}
         onClose={() => setUseItem(null)}
@@ -512,6 +584,7 @@ export function LobbyScreen({
   const status = useStore(store, (state) => state.status);
   const synced = useStore(store, (state) => state.synced);
   const statusSince = useStore(store, (state) => state.statusSince);
+  const emotes = useStore(store, (state) => state.emotes);
   const points = useWalletStore((state) => state.points);
   const inventory = useWalletStore((state) => state.inventory);
   const permanentSpecialBoost = useWalletStore(
@@ -593,6 +666,8 @@ export function LobbyScreen({
       onActivateBoost={() => store.getState().activateBoost()}
       onUseItem={handleUseItem}
       onRespondItem={handleRespondItem}
+      emotes={emotes}
+      onSendEmote={(emoteId) => store.getState().sendEmote(emoteId)}
     />
   );
 }
@@ -681,6 +756,16 @@ function createStyles(colors: ThemeColors) {
       fontSize: 16,
       color: colors.ink,
     },
+    walletActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      flexShrink: 0,
+    },
+    emoteButton: {
+      flexShrink: 0,
+      minWidth: 48,
+    },
     shopButton: {
       flexShrink: 0,
       minWidth: 96,
@@ -722,7 +807,11 @@ function createStyles(colors: ThemeColors) {
       padding: 12,
       gap: 8,
     },
+    playerRowWrap: {
+      position: 'relative',
+    },
     playerRow: {
+      position: 'relative',
       flexDirection: 'row',
       alignItems: 'center',
       gap: 12,
@@ -730,6 +819,12 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: 8,
       paddingVertical: 6,
       borderRadius: radii.card,
+    },
+    rowEmote: {
+      position: 'absolute',
+      top: -10,
+      right: 8,
+      zIndex: 10,
     },
     playerRowPressed: {
       backgroundColor: colors.background,

@@ -27,6 +27,7 @@ import type {
 } from '@uno/protocol';
 
 import { CardBack, CardView } from '@/components/CardView';
+import { EmoteBubble } from '@/components/EmoteBubble';
 import { Hand } from '@/components/Hand';
 import { PenaltyBanner } from '@/components/PenaltyBanner';
 import { PenaltyTray } from '@/components/PenaltyTray';
@@ -36,6 +37,7 @@ import { TableCenter } from '@/components/TableCenter';
 import { UnoButton } from '@/components/UnoButton';
 import { ChallengeRevealModal } from '@/components/sheets/ChallengeRevealModal';
 import { ColorPickerSheet } from '@/components/sheets/ColorPickerSheet';
+import { EmoteSheet } from '@/components/sheets/EmoteSheet';
 import { MatchResultSheet } from '@/components/sheets/MatchResultSheet';
 import { MenuSheet } from '@/components/sheets/MenuSheet';
 import { SeerRevealModal } from '@/components/sheets/SeerRevealModal';
@@ -770,6 +772,58 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     await picker.unmount();
   });
 
+  it('themes EmoteSheet and EmoteBubble in dark', async () => {
+    useThemeStore.setState({ preference: 'dark' });
+
+    const sheet = await render(
+      <EmoteSheet visible onPick={noop} onClose={noop} />,
+    );
+    const title = screen.getByText('Emote');
+    expect(styleOf(title)).toMatchObject({ color: '#F2EBDD' });
+    expect(
+      findAncestor(
+        title,
+        (node) => styleOf(node).backgroundColor === 'rgba(0,0,0,0.6)',
+      ),
+    ).not.toBeNull();
+    expect(
+      findAncestor(
+        title,
+        (node) =>
+          styleOf(node).backgroundColor === '#24211C' &&
+          styleOf(node).borderColor === '#F2EBDD' &&
+          styleOf(node).borderWidth === 2,
+      ),
+    ).not.toBeNull();
+    const middleFinger = screen.getByTestId('emote-middle_finger');
+    expect(styleOf(middleFinger)).toMatchObject({
+      backgroundColor: '#161513',
+      borderColor: '#F2EBDD',
+    });
+    expect(styleOf(screen.getByText('🖕'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+    await sheet.unmount();
+
+    await render(
+      <EmoteBubble playerId="p2" playerName="Aya" emoteId="laugh" />,
+    );
+    const bubble = screen.getByTestId('emote-bubble-p2');
+    expect(styleOf(screen.getByText('😂'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+    const pill = findAncestor(
+      screen.getByText('😂'),
+      (node) =>
+        styleOf(node).backgroundColor === '#24211C' &&
+        styleOf(node).borderColor === '#F2EBDD' &&
+        styleOf(node).borderWidth === 2,
+    );
+    expect(pill).not.toBeNull();
+    expect(pill).not.toBe(bubble);
+    expect(containsBackground(bubble, '#000000')).toBe(true);
+  });
+
   it('themes ChallengeRevealModal and match result sheet in dark', async () => {
     useThemeStore.setState({ preference: 'dark' });
 
@@ -1020,6 +1074,13 @@ describe('dark mode game table, sheets, and GameScreen', () => {
       color: '#171717',
     });
     expect(containsBackground(menuButton.parent!, '#F0A000')).toBe(true);
+
+    const emoteButton = screen.getByRole('button', { name: 'Emotes' });
+    expect(styleOf(emoteButton)).toMatchObject({
+      backgroundColor: '#F2EBDD',
+      borderColor: '#F2EBDD',
+    });
+    expect(containsBackground(emoteButton.parent!, '#F0A000')).toBe(true);
 
     const prompt = screen.getByTestId('prompt-bar');
     expect(styleOf(prompt)).toMatchObject({

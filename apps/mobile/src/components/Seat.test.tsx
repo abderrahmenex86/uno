@@ -261,4 +261,56 @@ describe('Seat', () => {
     await fireEvent.press(button);
     expect(onCatchUno).not.toHaveBeenCalled();
   });
+
+  it('renders the active emote bubble outside the accessible seat block', async () => {
+    const { element } = renderSeat({
+      activeEmote: { id: 1, playerId: 'p2', emoteId: 'clap' },
+    });
+    await render(element);
+
+    const info = screen.getByTestId('seat-info-p2');
+    const bubble = screen.getByTestId('emote-bubble-p2');
+    expect(bubble).toBeOnTheScreen();
+    expect(bubble).toBe(screen.getByLabelText('Aya: Clap'));
+    expect(screen.getByText('👏')).toBeOnTheScreen();
+    expect(within(info).queryByTestId('emote-bubble-p2')).toBeNull();
+  });
+
+  it('does not render an emote bubble without an active emote', async () => {
+    const { element } = renderSeat();
+    await render(element);
+
+    expect(screen.queryByTestId('emote-bubble-p2')).toBeNull();
+    expect(screen.queryByLabelText(/Aya:/)).toBeNull();
+  });
+
+  it('does not render an emote bubble when activeEmote is null', async () => {
+    const { element } = renderSeat({ activeEmote: null });
+    await render(element);
+
+    expect(screen.queryByTestId('emote-bubble-p2')).toBeNull();
+  });
+
+  it('keeps the emote bubble visible alongside the UNO sticker and Catch UNO', async () => {
+    const stickerView = renderSeat({
+      player: { ...aya, cardCount: 1 },
+      activeEmote: { id: 1, playerId: 'p2', emoteId: 'laugh' },
+    });
+    const sticker = await render(stickerView.element);
+    expect(screen.getByTestId('uno-sticker')).toBeOnTheScreen();
+    expect(screen.getByTestId('emote-bubble-p2')).toBeOnTheScreen();
+    await sticker.unmount();
+
+    const catchView = renderSeat({
+      player: { ...aya, cardCount: 1 },
+      unoWindowOpen: true,
+      canCatchUno: true,
+      activeEmote: { id: 2, playerId: 'p2', emoteId: 'cry' },
+    });
+    await render(catchView.element);
+    expect(
+      screen.getByRole('button', { name: 'Catch UNO, Aya' }),
+    ).toBeOnTheScreen();
+    expect(screen.getByTestId('emote-bubble-p2')).toBeOnTheScreen();
+  });
 });
