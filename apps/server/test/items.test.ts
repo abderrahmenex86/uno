@@ -7,6 +7,7 @@ import type {
   PendingItemInfo,
   RoomPlayerInfo,
   RoomView,
+  SeerMessage,
   ServerMessage,
   SocialItemId,
   StateMessage,
@@ -27,6 +28,7 @@ import {
   getRoom,
   invitePlayers,
   joinRoom,
+  patchRoom,
   roomStub,
   startGame,
   waitForClientSeq,
@@ -1552,6 +1554,265 @@ describe('Legacy snapshot normalization', () => {
             player.permanentSpecialBoost === false,
         ),
       ).toBe(true);
+    }
+  });
+});
+
+function expectSeer(message: ServerMessage): SeerMessage {
+  expect(message.t).toBe('seer');
+  if (message.t !== 'seer') throw new Error(`expected seer, got ${message.t}`);
+  return message;
+}
+
+describe('Seer private reveal', () => {
+  it('sends only the requester every opponent current hand without mutating state or seq', async () => {
+    const code = 'W23457';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+    const started = await startGame(code, a);
+    await statesFor([a, b], started.seq);
+    await settle();
+
+    const before = await requireRoom(code);
+    const engine = before.engine;
+    if (!engine) throw new Error('missing engine');
+    const aPlayer = engine.players.find((player) => player.id === a.playerId);
+    const bPlayer = engine.players.find((player) => player.id === b.playerId);
+    if (!aPlayer || !bPlayer) throw new Error('missing engine player');
+    const aHand = aPlayer.hand.map((card) => ({ ...card }));
+    const bHand = bPlayer.hand.map((card) => ({ ...card }));
+    expect(bHand.length).toBeGreaterThan(0);
+
+    const aStateCount = a.messages.filter((message) => message.t === 'state').length;
+    const bStateCount = b.messages.filter((message) => message.t === 'state').length;
+    const bMessageCount = b.messages.length;
+    const bFrameCount = b.rawFrames.length;
+
+    a.send({ t: 'useSeer' });
+    const seer = expectSeer(await a.next((message) => message.t === 'seer'));
+    expect(seer.players).toEqual([
+      { playerId: b.playerId, name: 'Bilal', cards: bHand },
+    ]);
+    expect(seer.players.map((player) => player.playerId)).not.toContain(a.playerId);
+
+    const seerFrame = a.rawFrames.find((frame) => frame.includes('"t":"seer"'));
+    if (seerFrame === undefined) throw new Error('missing seer raw frame');
+    for (const card of bHand) {
+      expect(seerFrame).toContain(`"${card.id}"`);
+    }
+    for (const card of aHand) {
+      expect(seerFrame).not.toContain(`"${card.id}"`);
+    }
+
+    await settle();
+    expect(b.messages.filter((message) => message.t === 'seer')).toHaveLength(0);
+    expect(b.messages).toHaveLength(bMessageCount);
+    expect(b.rawFrames).toHaveLength(bFrameCount);
+    expect(a.messages.filter((message) => message.t === 'state')).toHaveLength(
+      aStateCount,
+    );
+    expect(b.messages.filter((message) => message.t === 'state')).toHaveLength(
+      bStateCount,
+    );
+
+    const after = await requireRoom(code);
+    expect(after.seq).toBe(before.seq);
+    expect(structuralSnapshot(after)).toEqual(structuralSnapshot(before));
+  });
+
+  it('rejects useSeer outside the playing phase with wrong_phase and no mutation', async () => {
+    const code = 'X23457';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+
+    const lobbyBefore = await requireRoom(code);
+    a.send({ t: 'useSeer' });
+    const lobbyError = await nextError(a);
+    expect(lobbyError.code).toBe('wrong_phase');
+    expect(lobbyError.message).toBe('Seer can only be used while playing');
+    expect(a.messages.filter((message) => message.t === 'seer')).toHaveLength(0);
+    expect(structuralSnapshot(await requireRoom(code))).toEqual(
+      structuralSnapshot(lobbyBefore),
+    );
+
+    const started = await startGame(code, a);
+    await statesFor([a, b], started.seq);
+    await settle();
+
+    await patchRoom(code, (room) => {
+      room.phase = 'roundOver';
+    });
+    const roundOverBefore = await requireRoom(code);
+    a.send({ t: 'useSeer' });
+    const roundOverError = await nextError(a);
+    expect(roundOverError.code).toBe('wrong_phase');
+    expect(roundOverError.message).toBe('Seer can only be used while playing');
+    expect(structuralSnapshot(await requireRoom(code))).toEqual(
+      structuralSnapshot(roundOverBefore),
+    );
+
+    await patchRoom(code, (room) => {
+      room.phase = 'playing';
+      room.engine = null;
+    });
+    const noEngineBefore = await requireRoom(code);
+    b.send({ t: 'useSeer' });
+    const noEngineError = await nextError(b);
+    expect(noEngineError.code).toBe('wrong_phase');
+    expect(noEngineError.message).toBe('Seer can only be used while playing');
+    expect(structuralSnapshot(await requireRoom(code))).toEqual(
+      structuralSnapshot(noEngineBefore),
+    );
+    expect(b.messages.filter((message) => message.t === 'seer')).toHaveLength(0);
+  });
+
+  it('returns all opponents except the requester in a four-player game without leaking to others', async () => {
+    const code = 'Y23457';
+    const [a, b, c, d] = await invitePlayers(code, ['Aya', 'Bilal', 'Chloé', 'Dina']);
+    if (!a || !b || !c || !d) throw new Error('missing clients');
+    const started = await startGame(code, a);
+    await statesFor([a, b, c, d], started.seq);
+    await settle();
+
+    const before = await requireRoom(code);
+    const engine = before.engine;
+    if (!engine) throw new Error('missing engine');
+    const expected = engine.players
+      .filter((player) => player.id !== a.playerId)
+      .map((player) => ({
+        playerId: player.id,
+        name: player.name,
+        cards: player.hand.map((card) => ({ ...card })),
+      }));
+    expect(expected).toHaveLength(3);
+
+    const opponentFrameCounts = [b, c, d].map((client) => client.rawFrames.length);
+    const aFrameCount = a.rawFrames.length;
+
+    a.send({ t: 'useSeer' });
+    const seer = expectSeer(await a.next((message) => message.t === 'seer'));
+    expect(seer.players.map((player) => player.playerId)).toEqual(
+      expected.map((player) => player.playerId),
+    );
+    expect(seer.players).toEqual(expected);
+
+    await settle();
+    expect(a.rawFrames).toHaveLength(aFrameCount + 1);
+    expect([b, c, d].map((client) => client.rawFrames.length)).toEqual(
+      opponentFrameCounts,
+    );
+    for (const client of [b, c, d]) {
+      expect(client.messages.filter((message) => message.t === 'seer')).toHaveLength(0);
+    }
+    for (const viewer of [b, c, d]) {
+      for (const opponent of engine.players) {
+        if (opponent.id === viewer.playerId) continue;
+        for (const card of opponent.hand) {
+          expect(
+            viewer.rawFrames.every((frame) => !frame.includes(`"${card.id}"`)),
+          ).toBe(true);
+        }
+      }
+    }
+
+    const after = await requireRoom(code);
+    expect(after.seq).toBe(before.seq);
+    expect(structuralSnapshot(after)).toEqual(structuralSnapshot(before));
+  });
+});
+
+describe('Shield action flow', () => {
+  it('accepts useShield only from the pending penalty responder and broadcasts shieldUsed without draws', async () => {
+    const code = 'Z23457';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+    const started = await startGame(code, a);
+    await statesFor([a, b], started.seq);
+    await settle();
+
+    await patchRoom(code, (room) => {
+      const engine = room.engine;
+      if (!engine) throw new Error('missing engine');
+      room.phase = 'playing';
+      engine.phase = 'playing';
+      engine.currentPlayerId = a.playerId;
+      engine.pending = null;
+      engine.turn = { hasDrawn: false, drawnCardId: null };
+      engine.direction = 1;
+      engine.activeColor = 'red';
+      engine.discardPile = [
+        { id: 'test:shield-top', kind: 'number', color: 'red', value: 9 },
+      ];
+      engine.drawPile = [
+        { id: 'test:shield-draw-2', kind: 'number', color: 'red', value: 2 },
+        { id: 'test:shield-draw-1', kind: 'number', color: 'red', value: 1 },
+      ];
+      const playerA = engine.players.find((player) => player.id === a.playerId);
+      const playerB = engine.players.find((player) => player.id === b.playerId);
+      if (!playerA || !playerB) throw new Error('missing players');
+      playerA.hand = [
+        { id: 'test:shield-draw2', kind: 'draw2', color: 'red', value: null },
+        { id: 'test:shield-a-card', kind: 'number', color: 'yellow', value: 5 },
+      ];
+      playerB.hand = [
+        { id: 'test:shield-b-card', kind: 'number', color: 'green', value: 6 },
+      ];
+    });
+
+    const beforePlay = await requireRoom(code);
+    a.send({ t: 'action', action: { type: 'playCard', cardId: 'test:shield-draw2' } });
+    const before = await waitForSnapshot(
+      code,
+      (room) => room.seq === beforePlay.seq + 1 && room.engine?.pending !== null,
+    );
+    expect(before.engine?.pending).toEqual({
+      kind: 'penalty',
+      responderId: b.playerId,
+      count: 2,
+      topKind: 'draw2',
+    });
+    expect(before.engine?.currentPlayerId).toBe(b.playerId);
+    await statesFor([a, b], before.seq);
+
+    a.send({ t: 'action', action: { type: 'useShield' } });
+    const rejected = await nextError(a);
+    expect(rejected.code).toBe('illegal_action');
+    expect(rejected.message).toBe(`Player ${b.playerId} must respond to the penalty`);
+    const afterReject = await requireRoom(code);
+    expect(afterReject.seq).toBe(before.seq);
+    expect(afterReject.engine).toEqual(before.engine);
+
+    b.send({ t: 'action', action: { type: 'useShield' } });
+    const after = await waitForSnapshot(
+      code,
+      (room) => room.seq === before.seq + 1 && room.engine?.pending === null,
+    );
+    expect(after.engine?.pending).toBeNull();
+    expect(after.engine?.currentPlayerId).toBe(b.playerId);
+    expect(after.engine?.players.map((player) => ({ id: player.id, hand: player.hand }))).toEqual(
+      before.engine?.players.map((player) => ({ id: player.id, hand: player.hand })),
+    );
+    expect(after.engine?.drawPile).toEqual(before.engine?.drawPile);
+    expect(after.engine?.discardPile).toEqual(before.engine?.discardPile);
+    expect(after.engine?.activeColor).toBe('red');
+    expect(
+      after.engine?.players.find((player) => player.id === b.playerId)?.hand.map((card) => card.id),
+    ).toEqual(['test:shield-b-card']);
+
+    const states = await statesFor([a, b], after.seq);
+    for (const state of states) {
+      expect(state.seq).toBe(after.seq);
+      expect(state.events).toContainEqual({
+        type: 'shieldUsed',
+        playerId: b.playerId,
+        count: 2,
+        topKind: 'draw2',
+      });
+      expect(state.events.some((event) => event.type === 'cardsDrawn')).toBe(false);
+      expect(state.events.some((event) => event.type === 'penaltyAccepted')).toBe(false);
+      expect(state.view.game?.pending).toBeNull();
+      expect(playerOf(state.view, a.playerId).cardCount).toBe(1);
+      expect(playerOf(state.view, b.playerId).cardCount).toBe(1);
     }
   });
 });

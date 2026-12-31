@@ -988,6 +988,30 @@ export class RoomDO extends DurableObject<Env> {
         return;
       }
 
+      case 'useSeer': {
+        if (room.phase !== 'playing' || !room.engine) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            stateChanged,
+            'wrong_phase',
+            'Seer can only be used while playing',
+          );
+          return;
+        }
+        const players = room.engine.players
+          .filter((player) => player.id !== seat.id)
+          .map((player) => ({
+            playerId: player.id,
+            name: player.name,
+            cards: player.hand.map((card) => ({ ...card })),
+          }));
+        await this.persist(room, now);
+        this.send(ws, { t: 'seer', players });
+        return;
+      }
+
       case 'activateBoost': {
         if (room.phase !== 'lobby') {
           await this.rejectBoundCommand(
