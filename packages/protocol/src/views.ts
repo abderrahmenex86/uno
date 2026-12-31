@@ -1,5 +1,5 @@
 import type { Card, PlayerGameView, PublicEvent, RulesConfig } from '@uno/engine';
-import type { ClosedReason, ErrorCode, ItemId } from './constants';
+import type { ClosedReason, EmoteId, ErrorCode, ItemId } from './constants';
 
 export type RoomPhase = 'lobby' | 'playing' | 'roundOver' | 'matchOver';
 
@@ -97,4 +97,16 @@ export interface SeerMessage {
   players: SeerPlayerHand[];
 }
 
-export type ServerMessage = JoinedMessage | StateMessage | ErrorMessage | ClosedMessage | SeerMessage;
+export interface EmoteMessage {
+  t: 'emote';
+  playerId: string;
+  emoteId: EmoteId;
+}
+
+export type ServerMessage =
+  | JoinedMessage
+  | StateMessage
+  | ErrorMessage
+  | ClosedMessage
+  | SeerMessage
+  | EmoteMessage;

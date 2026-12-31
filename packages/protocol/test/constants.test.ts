@@ -3,6 +3,8 @@ import * as protocol from '../src/index';
 import {
   CLOSE_CODES,
   CLOSED_REASONS,
+  EMOTE_COOLDOWN_MS,
+  EMOTE_IDS,
   ERROR_CODES,
   FORFEIT_BONUS_POINTS,
   HEARTBEAT_INTERVAL_MS,
@@ -23,7 +25,7 @@ import {
   normalizeDisplayName,
   normalizeRoomCode,
 } from '../src/index';
-import type { ItemId, ShopItemId, SocialItemId } from '../src/index';
+import type { EmoteId, ItemId, ShopItemId, SocialItemId } from '../src/index';
 
 describe('room code alphabet and validation', () => {
   it('uses 31 unambiguous characters', () => {
@@ -171,5 +173,29 @@ describe('item constants', () => {
 
   it('does not expose item prices from the protocol package', () => {
     expect(Object.keys(protocol).filter((key) => /PRICE/i.test(key))).toEqual([]);
+  });
+});
+
+describe('emote constants', () => {
+  it('pins the ordered emote ids and cooldown', () => {
+    expect(EMOTE_IDS).toEqual([
+      'laugh',
+      'cry',
+      'angry',
+      'cool',
+      'clap',
+      'handshake',
+      'gg',
+      'oops',
+      'middle_finger',
+    ]);
+    expect(EMOTE_IDS).toHaveLength(9);
+    expect(new Set(EMOTE_IDS).size).toBe(9);
+    expect(EMOTE_COOLDOWN_MS).toBe(2_000);
+  });
+
+  it('derives EmoteId from EMOTE_IDS', () => {
+    const emoteIds: EmoteId[] = [...EMOTE_IDS];
+    expect(emoteIds).toEqual(EMOTE_IDS);
   });
 });

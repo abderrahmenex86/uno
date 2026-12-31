@@ -70,6 +70,20 @@ export type SocialItemId = (typeof SOCIAL_ITEM_IDS)[number];
 export const PERMANENT_BOOST_ID = 'permanent_boost' as const;
 export const SHOP_ITEM_IDS = [...ITEM_IDS, PERMANENT_BOOST_ID] as const;
 export type ShopItemId = (typeof SHOP_ITEM_IDS)[number];
+export const EMOTE_IDS = [
+  'laugh',
+  'cry',
+  'angry',
+  'cool',
+  'clap',
+  'handshake',
+  'gg',
+  'oops',
+  'middle_finger',
+] as const;
+export type EmoteId = (typeof EMOTE_IDS)[number];
+export const EMOTE_COOLDOWN_MS = 2_000;
+
 export const ITEM_PROMPT_MAX_LENGTH = 280;
 export const ITEM_REFUSAL_POINTS = 100;
 export const ITEM_REFUSAL_EXTRA_CARDS = 7;

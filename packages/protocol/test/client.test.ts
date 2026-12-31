@@ -1,9 +1,16 @@
 import type { Action, RulesConfig } from '@uno/engine';
 import { describe, expect, it } from 'vitest';
-import { clientMessageSchema, ITEM_PROMPT_MAX_LENGTH, parseClientMessage } from '../src/index';
+import {
+  clientMessageSchema,
+  EMOTE_IDS,
+  ITEM_PROMPT_MAX_LENGTH,
+  parseClientMessage,
+} from '../src/index';
 import type {
   Card,
   ClientMessage,
+  EmoteId,
+  EmoteMessage,
   ItemId,
   PendingItemInfo,
   RoomPlayerInfo,
@@ -52,6 +59,7 @@ describe('parseClientMessage valid messages', () => {
     { t: 'wallet', points: 250 },
     { t: 'wallet', points: 250, permanentSpecialBoost: true },
     { t: 'wallet', points: 250, permanentSpecialBoost: false },
+    ...EMOTE_IDS.map((emoteId): ClientMessage => ({ t: 'emote', emoteId })),
   ];
 
   for (const message of valid) {
@@ -207,6 +215,12 @@ describe('parseClientMessage rejections', () => {
     ['wallet string points', JSON.stringify({ t: 'wallet', points: '10' })],
     ['wallet boolean points', JSON.stringify({ t: 'wallet', points: true })],
     ['wallet extra key', JSON.stringify({ t: 'wallet', points: 10, extra: 1 })],
+    ['emote unknown id', JSON.stringify({ t: 'emote', emoteId: 'wave' })],
+    ['emote empty id', JSON.stringify({ t: 'emote', emoteId: '' })],
+    ['emote numeric id', JSON.stringify({ t: 'emote', emoteId: 1 })],
+    ['emote null id', JSON.stringify({ t: 'emote', emoteId: null })],
+    ['emote missing emoteId', JSON.stringify({ t: 'emote' })],
+    ['emote extra key', JSON.stringify({ t: 'emote', emoteId: 'laugh', extra: 1 })],
   ];
 
   for (const [label, raw] of invalid) {
@@ -401,6 +415,30 @@ describe('item message and view type compatibility', () => {
     if (message.t === 'useItem') {
       const social: 'truth' | 'dare' = message.itemId;
       expect(social).toBe('truth');
+    }
+  });
+});
+
+describe('emote message type compatibility', () => {
+  it('narrows emote through the ClientMessage union', () => {
+    const message: ClientMessage = { t: 'emote', emoteId: 'middle_finger' };
+    if (message.t === 'emote') {
+      const emoteId: EmoteId = message.emoteId;
+      expect(emoteId).toBe('middle_finger');
+    } else {
+      throw new Error('Expected emote message');
+    }
+  });
+
+  it('builds EmoteMessage and narrows the ServerMessage union', () => {
+    const message: ServerMessage = { t: 'emote', playerId: 'p2', emoteId: 'gg' };
+    expect(message.t).toBe('emote');
+    if (message.t === 'emote') {
+      const emoteMessage: EmoteMessage = message;
+      const playerId: string = emoteMessage.playerId;
+      const emoteId: EmoteId = emoteMessage.emoteId;
+      expect(playerId).toBe('p2');
+      expect(emoteId).toBe('gg');
     }
   });
 });

@@ -1,6 +1,6 @@
 import type { Action } from '@uno/engine';
 import { z } from 'zod';
-import { ITEM_PROMPT_MAX_LENGTH, SOCIAL_ITEM_IDS } from './constants';
+import { EMOTE_IDS, ITEM_PROMPT_MAX_LENGTH, SOCIAL_ITEM_IDS } from './constants';
 
 export const colorSchema = z.enum(['red', 'yellow', 'green', 'blue']);
 
@@ -79,6 +79,7 @@ export const clientMessageSchema = z.discriminatedUnion('t', [
       permanentSpecialBoost: z.boolean().optional(),
     })
     .strict(),
+  z.object({ t: z.literal('emote'), emoteId: z.enum(EMOTE_IDS) }).strict(),
 ]);
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
 
