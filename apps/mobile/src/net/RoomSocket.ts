@@ -1,4 +1,5 @@
 import {
+  EMOTE_IDS,
   HEARTBEAT_INTERVAL_MS,
   type ClientMessage,
   type ServerMessage,
@@ -66,19 +67,37 @@ function createDefaultWebSocket(url: string): SocketLike {
   return socket;
 }
 
+const EMOTE_ID_SET: ReadonlySet<string> = new Set(EMOTE_IDS);
+
+function isEmoteMessage(value: Record<string, unknown>): boolean {
+  const playerId = value.playerId;
+  const emoteId = value.emoteId;
+  return (
+    typeof playerId === 'string' &&
+    playerId.trim().length > 0 &&
+    typeof emoteId === 'string' &&
+    EMOTE_ID_SET.has(emoteId)
+  );
+}
+
 function isServerMessage(value: unknown): value is ServerMessage {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
-  const t = (value as { t?: unknown }).t;
+  const record = value as Record<string, unknown>;
+  const t = record.t;
+  if (typeof t !== 'string') {
+    return false;
+  }
+  if (t === 'emote') {
+    return isEmoteMessage(record);
+  }
   return (
-    typeof t === 'string' &&
-    (t === 'joined' ||
-      t === 'state' ||
-      t === 'error' ||
-      t === 'closed' ||
-      t === 'seer' ||
-      t === 'emote')
+    t === 'joined' ||
+    t === 'state' ||
+    t === 'error' ||
+    t === 'closed' ||
+    t === 'seer'
   );
 }
 

@@ -588,7 +588,16 @@ export function createSessionStore(
       handleServerMessage: (message) => {
         if (message.t === 'joined') {
           clearJoinTimer();
+          const previousView = get().view;
+          const preserveCooldown =
+            previousView !== null &&
+            previousView.code === message.view.code &&
+            previousView.you.id === message.view.you.id;
+          const previousEmoteReadyAt = emoteReadyAt;
           clearEmoteState();
+          if (preserveCooldown) {
+            emoteReadyAt = previousEmoteReadyAt;
+          }
           const activeToken = message.token ?? sessionToken ?? joinToken;
           sessionToken = activeToken;
           joinToken = activeToken;

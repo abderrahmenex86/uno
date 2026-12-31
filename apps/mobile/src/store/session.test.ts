@@ -1927,6 +1927,28 @@ describe('session store', () => {
       expect(h.store.getState().emotes).toEqual([]);
     });
 
+    it('gives a same-emote replacement a new local id and restarts its timer', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+
+      socket.emitMessage({ t: 'emote', playerId: 'p2', emoteId: 'laugh' });
+      const firstId = h.store.getState().emotes[0]?.id;
+      jest.advanceTimersByTime(1_500);
+
+      socket.emitMessage({ t: 'emote', playerId: 'p2', emoteId: 'laugh' });
+      const emotes = h.store.getState().emotes;
+      expect(emotes).toHaveLength(1);
+      expect(emotes[0]?.emoteId).toBe('laugh');
+      expect(emotes[0]?.id).not.toBe(firstId);
+
+      jest.advanceTimersByTime(EMOTE_VISIBLE_MS - 1_500);
+      expect(h.store.getState().emotes).toHaveLength(1);
+      jest.advanceTimersByTime(1_499);
+      expect(h.store.getState().emotes).toHaveLength(1);
+      jest.advanceTimersByTime(1);
+      expect(h.store.getState().emotes).toEqual([]);
+    });
+
     it('keeps emotes from different players active independently', () => {
       const h = createHarness();
       const socket = openRoom(h);
@@ -2108,6 +2130,62 @@ describe('session store', () => {
       expect(h.store.getState().emotes).toHaveLength(1);
       jest.advanceTimersByTime(1);
       expect(h.store.getState().emotes).toEqual([]);
+    });
+
+    it('preserves local cooldown across a same-room same-seat reconnect handshake', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      h.setNow(10_000);
+
+      expect(h.store.getState().sendEmote('laugh')).toBe(true);
+      h.setNow(10_500);
+      expect(h.store.getState().sendEmote('cry')).toBe(false);
+
+      socket.emitStatus('reconnecting');
+      socket.open();
+      socket.emitMessage({
+        t: 'joined',
+        token: 'tok1',
+        seq: 2,
+        view: makeView({ phase: 'playing' }),
+      });
+
+      expect(h.store.getState().sendEmote('cry')).toBe(false);
+      h.setNow(10_000 + EMOTE_COOLDOWN_MS);
+      expect(h.store.getState().sendEmote('clap')).toBe(true);
+    });
+
+    it('resets local cooldown on different-room, different-seat, and fresh joins', () => {
+      const h = createHarness();
+      h.setNow(10_000);
+      let socket = openRoom(h);
+      expect(h.store.getState().sendEmote('laugh')).toBe(true);
+
+      h.setNow(10_500);
+      socket.emitMessage({
+        t: 'joined',
+        token: 'tok1',
+        seq: 2,
+        view: makeView({ code: 'BBBBBB' }),
+      });
+      expect(h.store.getState().sendEmote('cry')).toBe(true);
+
+      h.setNow(11_000);
+      socket.emitMessage({
+        t: 'joined',
+        token: 'tok1',
+        seq: 3,
+        view: makeView({
+          code: 'BBBBBB',
+          you: { id: 'p2', name: 'Yacine', isHost: false },
+        }),
+      });
+      expect(h.store.getState().sendEmote('clap')).toBe(true);
+
+      h.setNow(11_500);
+      h.store.getState().reset();
+      socket = openRoom(h);
+      expect(h.store.getState().sendEmote('cool')).toBe(true);
     });
 
     it('resets local cooldown on room changes and reset', () => {

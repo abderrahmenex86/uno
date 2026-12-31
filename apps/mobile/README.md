@@ -241,17 +241,18 @@ catalog lives in `apps/mobile/src/game/emotes.ts` (`EMOTE_CATALOG`); ids and
 timings come from `@uno/protocol` (`EMOTE_IDS`, `EMOTE_COOLDOWN_MS`).
 
 - **Where:** available in online rooms in the lobby and every match phase
-  (playing, round over, match over) while connected: the Lobby has an `Emote`
-  button next to Shop, and the game table has an `Emotes` button next to Menu.
-  Both open the same 3×3 tray sheet. Hidden in Training, and disabled when
-  disconnected.
+  (playing, round over, match over) while connected via compact `☺` emote
+  buttons with accessibility label `Emotes`: next to `Shop` in the lobby, next
+  to `Menu` in the game table top bar, and next to `Menu` on the match result
+  sheet. Each opens the same 3×3 tray sheet. Hidden in Training, and disabled
+  when disconnected.
 - **Bubbles:** selecting an emote sends it and, on success, closes the sheet
-  and shows a bubble near the sender's lobby row or seat for **2.5 s**
-  (`EMOTE_VISIBLE_MS`). There is one active bubble per player: a newer emote
-  replaces that player's previous bubble and restarts its timer, and bubbles
-  from different players coexist. Bubbles are ephemeral — never stored in room
-  state, not replayed after reconnect/sync, and cleared on leave, close, or
-  reset.
+  and shows a bubble near the sender's lobby row, table seat, or result row for
+  **2.5 s** (`EMOTE_VISIBLE_MS`). There is one active bubble per player: a newer
+  emote replaces that player's previous bubble and restarts its timer (and pop
+  animation), and bubbles from different players coexist. Bubbles are ephemeral
+  — never stored in room state, not replayed after reconnect/sync, and cleared
+  on leave, close, or reset.
 - **Cooldown:** one emote per player every **2 s** (`EMOTE_COOLDOWN_MS`),
   enforced locally and authoritatively by the server. Rapid repeats return
   without sending locally; the server rejects them with `illegal_action`
@@ -779,16 +780,21 @@ final manual acceptance gate from the design):
       turn, or disconnect and verify both stop. With reduce motion on, verify
       the pulse and haptic nudge are skipped.
 
-18. **Quick emotes (two devices):** open the Lobby `Emote` button and the game
-    table `Emotes` button, verify the 3×3 tray shows all nine emotes including
-    `Middle finger`, and send one; verify both devices show the sender's bubble
-    near their row/seat for about 2.5 s. Within that window send another emote
-    and verify the old bubble is replaced and its timer restarts; have both
-    players send at once and verify bubbles coexist. Press an emote twice
-    rapidly and verify only one bubble appears and no error toast appears; wait
-    2 s and verify sending works again. Verify bubbles clear on leave/close,
-    do not reappear after reconnect, and play no sound or haptic. Enter
-    Training and verify no emote button, tray, or bubbles appear.
+18. **Quick emotes (two devices):** open the Lobby `☺` emote button, the game
+    table `☺` emote button, and the match result sheet `☺` emote button (each
+    has accessibility label `Emotes`), verify the 3×3 tray shows all nine
+    emotes including `Middle finger`, and send one; verify both devices show
+    the sender's bubble near their row/seat/result row for about 2.5 s. Within
+    that window send another emote (including the same emote again) and verify
+    the old bubble is replaced, its timer restarts, and its pop replays; have
+    both players send at once and verify bubbles coexist. Verify the table
+    `☺` button still sends emotes after a round ends (`roundOver`) and the
+    result sheet `☺` button works at `matchOver`. Press an emote twice rapidly
+    and verify only one bubble appears and no error toast appears; wait 2 s and
+    verify sending works again. Verify bubbles clear on leave/close, do not
+    reappear after reconnect, and play no sound or haptic. Enter Training and
+    verify no emote button, tray, or bubbles appear (including on the result
+    sheet).
 
 ## Troubleshooting
 

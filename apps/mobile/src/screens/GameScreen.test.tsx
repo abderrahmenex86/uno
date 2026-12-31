@@ -2478,4 +2478,59 @@ describe('GameScreen', () => {
     expect(screen.queryByTestId('emote-bubble-p2')).toBeNull();
     expect(screen.queryByTestId('emote-bubble-p1')).toBeNull();
   });
+
+  it('sends an emote from the match result sheet and shows result-row bubbles at matchOver', async () => {
+    const { socket } = await renderGame(matchOverView());
+
+    expect(screen.getByTestId('match-result-modal')).toBeOnTheScreen();
+    const button = screen.getByTestId('result-emote-button');
+    expect(button.props.accessibilityLabel).toBe('Emotes');
+    expect(button).toBeEnabled();
+
+    await fireEvent.press(button);
+    expect(screen.getByTestId('emote-modal')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('emote-laugh'));
+    expect(socket.sent).toEqual([{ t: 'emote', emoteId: 'laugh' }]);
+    expect(screen.queryByTestId('emote-modal')).toBeNull();
+
+    await act(async () => {
+      socket.emitMessage({ t: 'emote', playerId: 'p1', emoteId: 'laugh' });
+      socket.emitMessage({ t: 'emote', playerId: 'p2', emoteId: 'cry' });
+    });
+    const p1Row = screen.getByTestId('match-row-p1');
+    const p1Bubble = within(p1Row).getByTestId('emote-bubble-p1');
+    expect(within(p1Row).getByLabelText('A: Laugh')).toBe(p1Bubble);
+    const p2Row = screen.getByTestId('match-row-p2');
+    const p2Bubble = within(p2Row).getByTestId('emote-bubble-p2');
+    expect(within(p2Row).getByLabelText('Aya: Cry')).toBe(p2Bubble);
+  });
+
+  it('keeps table emotes working at roundOver', async () => {
+    const view = makeView({
+      phase: 'roundOver',
+      gameOverride: {
+        phase: 'roundOver',
+        roundResult: {
+          round: 1,
+          winnerId: 'p1',
+          roundPoints: 55,
+          scores: { p1: 55, p2: 0 },
+          hands: { p1: [], p2: [red5, wild] },
+        },
+      },
+    });
+    const { socket } = await renderGame(view);
+
+    expect(screen.queryByTestId('match-result-modal')).toBeNull();
+    await fireEvent.press(screen.getByTestId('emote-button'));
+    await fireEvent.press(screen.getByTestId('emote-clap'));
+    expect(socket.sent).toEqual([{ t: 'emote', emoteId: 'clap' }]);
+
+    await act(async () => {
+      socket.emitMessage({ t: 'emote', playerId: 'p2', emoteId: 'clap' });
+    });
+    expect(
+      within(screen.getByTestId('seat-p2')).getByTestId('emote-bubble-p2'),
+    ).toBe(screen.getByLabelText('Aya: Clap'));
+  });
 });

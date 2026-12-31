@@ -167,6 +167,7 @@ export function Seat({
       {activeEmote !== null ? (
         <View pointerEvents="none" style={styles.emoteWrap}>
           <EmoteBubble
+            key={activeEmote.id}
             playerId={player.id}
             playerName={player.name}
             emoteId={activeEmote.emoteId}

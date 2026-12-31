@@ -1364,6 +1364,7 @@ export function GameScreen({
               {selfEmote !== null ? (
                 <View pointerEvents="none" style={styles.selfEmote}>
                   <EmoteBubble
+                    key={selfEmote.id}
                     playerId={view.you.id}
                     playerName={view.you.name}
                     emoteId={selfEmote.emoteId}
@@ -1451,6 +1452,8 @@ export function GameScreen({
             summary={summary}
             training={training}
             disabled={!connected}
+            emotes={training ? [] : emotes}
+            onSendEmote={(emoteId) => store.getState().sendEmote(emoteId)}
             reconnectText={connected ? null : reconnectPrompt(elapsed)}
             onMenu={() => setMenuOpen(true)}
             onRequestLeave={() => setConfirmLeave(true)}

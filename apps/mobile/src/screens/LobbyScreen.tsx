@@ -359,6 +359,7 @@ export function LobbyView({
                   activeEmote !== null ? (
                     <View pointerEvents="none" style={styles.rowEmote}>
                       <EmoteBubble
+                        key={activeEmote.id}
                         playerId={player.id}
                         playerName={player.name}
                         emoteId={activeEmote.emoteId}

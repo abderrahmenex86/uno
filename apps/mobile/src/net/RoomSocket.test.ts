@@ -292,6 +292,16 @@ describe('RoomSocket incoming messages', () => {
       '{"t":"emotes"}',
       '{"t":"EMOTE"}',
       '{"t":"emote","playerId":"p2","emoteId":"laugh"',
+      '{"t":"emote"}',
+      '{"t":"emote","playerId":"p2"}',
+      '{"t":"emote","emoteId":"laugh"}',
+      '{"t":"emote","playerId":"","emoteId":"laugh"}',
+      '{"t":"emote","playerId":"   ","emoteId":"laugh"}',
+      '{"t":"emote","playerId":5,"emoteId":"laugh"}',
+      '{"t":"emote","playerId":null,"emoteId":"laugh"}',
+      '{"t":"emote","playerId":"p2","emoteId":"unknown"}',
+      '{"t":"emote","playerId":"p2","emoteId":5}',
+      '{"t":"emote","playerId":"p2","emoteId":"LAUGH"}',
       '{"t":"state"}extra',
     ];
     for (const frame of badFrames) {

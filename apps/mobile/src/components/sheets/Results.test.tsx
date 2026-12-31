@@ -307,6 +307,123 @@ describe('MatchResultSheet', () => {
     await fireEvent(screen.getByTestId('match-result-modal'), 'requestClose');
     expect(onRequestLeave).toHaveBeenCalledTimes(1);
   });
+
+  it('opens the emote sheet from the result sheet, sends and closes on success, and stays open on failure', async () => {
+    const onSendEmote = jest.fn(() => true);
+    const rendered = await render(
+      <MatchResultSheet
+        summary={makeSummary()}
+        onSendEmote={onSendEmote}
+        onMenu={() => {}}
+        onRequestLeave={() => {}}
+        onRematch={() => {}}
+        onBackToLobby={() => {}}
+      />,
+    );
+
+    const button = screen.getByTestId('result-emote-button');
+    expect(button).toBe(screen.getByRole('button', { name: 'Emotes' }));
+    expect(button).toBeEnabled();
+
+    await fireEvent.press(button);
+    expect(screen.getByTestId('emote-modal')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Emote' })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('emote-laugh'));
+    expect(onSendEmote).toHaveBeenCalledTimes(1);
+    expect(onSendEmote).toHaveBeenCalledWith('laugh');
+    expect(screen.queryByTestId('emote-modal')).toBeNull();
+    await rendered.unmount();
+
+    const failingSend = jest.fn(() => false);
+    await render(
+      <MatchResultSheet
+        summary={makeSummary()}
+        onSendEmote={failingSend}
+        onMenu={() => {}}
+        onRequestLeave={() => {}}
+        onRematch={() => {}}
+        onBackToLobby={() => {}}
+      />,
+    );
+    await fireEvent.press(screen.getByTestId('result-emote-button'));
+    await fireEvent.press(screen.getByTestId('emote-cry'));
+    expect(failingSend).toHaveBeenCalledWith('cry');
+    expect(screen.getByTestId('emote-modal')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('emote-modal')).toBeNull();
+
+    // Without an onSendEmote handler, picking an emote is a safe no-op.
+    await fireEvent.press(screen.getByTestId('result-emote-button'));
+    await fireEvent.press(screen.getByTestId('emote-clap'));
+    expect(screen.getByTestId('emote-modal')).toBeOnTheScreen();
+  });
+
+  it('renders the latest active emote bubble in each matching result row', async () => {
+    await render(
+      <MatchResultSheet
+        summary={makeSummary()}
+        emotes={[
+          { id: 1, playerId: 'p2', emoteId: 'laugh' },
+          { id: 2, playerId: 'p2', emoteId: 'cry' },
+          { id: 3, playerId: 'p1', emoteId: 'clap' },
+        ]}
+        onMenu={() => {}}
+        onRequestLeave={() => {}}
+        onRematch={() => {}}
+        onBackToLobby={() => {}}
+      />,
+    );
+
+    expect(
+      within(screen.getByTestId('match-row-p2')).getByTestId(
+        'emote-bubble-p2',
+      ),
+    ).toBe(screen.getByLabelText('Yacine: Cry'));
+    expect(
+      within(screen.getByTestId('match-row-p1')).getByTestId(
+        'emote-bubble-p1',
+      ),
+    ).toBe(screen.getByLabelText('Aya: Clap'));
+    expect(screen.queryByText('😂')).toBeNull();
+    expect(screen.getByText('😭')).toBeOnTheScreen();
+  });
+
+  it('disables the result emote button while disconnected and blocks opening the sheet', async () => {
+    await render(
+      <MatchResultSheet
+        summary={makeSummary()}
+        disabled
+        onMenu={() => {}}
+        onRequestLeave={() => {}}
+        onRematch={() => {}}
+        onBackToLobby={() => {}}
+      />,
+    );
+
+    const button = screen.getByRole('button', { name: 'Emotes' });
+    expect(button).toBeDisabled();
+    expect(button.props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.press(button);
+    expect(screen.queryByTestId('emote-modal')).toBeNull();
+  });
+
+  it('hides result emote controls and bubbles in training', async () => {
+    await render(
+      <MatchResultSheet
+        summary={makeSummary()}
+        training
+        emotes={[{ id: 1, playerId: 'p2', emoteId: 'laugh' }]}
+        onMenu={() => {}}
+        onRequestLeave={() => {}}
+        onRematch={() => {}}
+        onBackToLobby={() => {}}
+      />,
+    );
+
+    expect(screen.queryByTestId('result-emote-button')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Emotes' })).toBeNull();
+    expect(screen.queryByTestId('emote-bubble-p2')).toBeNull();
+  });
 });
 
 describe('MenuSheet', () => {

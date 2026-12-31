@@ -858,6 +858,8 @@ describe('dark mode game table, sheets, and GameScreen', () => {
     await render(
       <MatchResultSheet
         summary={summary}
+        emotes={[{ id: 1, playerId: 'p2', emoteId: 'laugh' }]}
+        onSendEmote={() => true}
         onMenu={noop}
         onRequestLeave={noop}
         onRematch={noop}
@@ -878,6 +880,19 @@ describe('dark mode game table, sheets, and GameScreen', () => {
       backgroundColor: '#161513',
       borderColor: '#F2EBDD',
     });
+    const resultEmoteButton = screen.getByTestId('result-emote-button');
+    expect(styleOf(resultEmoteButton)).toMatchObject({
+      backgroundColor: '#24211C',
+      borderColor: '#F2EBDD',
+    });
+    expect(styleOf(within(resultEmoteButton).getByText('☺'))).toMatchObject({
+      color: '#F2EBDD',
+    });
+    expect(
+      styleOf(
+        within(screen.getByTestId('match-row-p2')).getByText('😂'),
+      ),
+    ).toMatchObject({ color: '#F2EBDD' });
   });
 
   it('themes MenuSheet in dark and toggles appearance live without dismissing the sheet', async () => {
