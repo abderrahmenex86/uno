@@ -48,6 +48,16 @@ when the settings match the defaults; the host can change them or use
 - Wild Draw Four challenge (on by default)
 - Call UNO (on by default)
 
+**Pending penalties:** every non-winning +2 or +4 pauses play for the
+responder, even when they hold no stackable card and even when the Wild Draw
+Four challenge is off. The penalty tray always shows `Take +N` (draw the
+accumulated cards and lose the turn), adds `Challenge` only when a +4 is
+challengeable, adds `Shield (n)` during online play when the responder owns a
+Shield, and shows `or stack a +2 / +4` when they hold a stackable card. A +2/+4
+played as the last card still ends the round immediately: the next player draws
+the bonus cards during scoring, with no pending decision and no Shield. In
+Training the bot accepts pending penalties as before, and Shield is hidden.
+
 **Last-used rules:** each explicit host rule change in the lobby (including
 `Reset to official`) is saved on-device in AsyncStorage under `uno.rules.last`
 (invalid or missing values fall back to no saved rules). When the host creates
@@ -98,15 +108,33 @@ available in Training.
 ## Points, shop & items
 
 The wallet is **device-local** (AsyncStorage key `uno.wallet`): there are no
-accounts and no authoritative server-side balance, and balances, inventory and
-penalties are not verified by the server (friends-only trust model). To show
-wallet points at the table, each app reports its current local balance to the
-room server (`{ t: 'wallet', points }`) whenever it is connected and synced in
-an online room and whenever the balance changes; the server only stores and
-broadcasts those reported numbers to room members and does not verify them.
-Points are therefore visible to everyone in the room (trust-based). Clearing
-app data resets the wallet to 0 points and an empty inventory. The balance
-never goes below 0, and a purchase is only allowed when points cover the price.
+accounts and no authoritative server-side balance, and balances, inventory,
+permanent boost and penalties are not verified by the server (friends-only trust
+model). To show wallet points at the table, each app reports its current local
+balance and permanent-boost flag to the room server
+(`{ t: 'wallet', points, permanentSpecialBoost }`) whenever it is connected and
+synced in an online room and whenever either value changes; the server only
+stores and broadcasts those reported values to room members and does not verify
+them. Join/rejoin messages also carry the hydrated `permanentSpecialBoost` flag
+so a seat's permanent upgrade is known as soon as it joins. Points are therefore
+visible to everyone in the room (trust-based). Clearing app data resets the
+wallet to 0 points, an empty inventory, and `permanentSpecialBoost: false`.
+
+Wallet shape:
+
+```ts
+{
+  points: number;
+  inventory: Record<'truth' | 'dare' | 'seer' | 'shield' | 'boost', number>;
+  permanentSpecialBoost: boolean;
+  creditedRounds: string[];
+  appliedPenaltyIds: string[];
+}
+```
+
+Missing inventory keys default to `0`, `permanentSpecialBoost` defaults to
+`false`, and old or corrupt stored data is parsed tolerantly. The balance never
+goes below 0, and a purchase is only allowed when points cover the price.
 
 - **Table display:** opponent seats show a card count plus a `<points> pts`
   pill (accessibility labels include `, N points`), and the self summary row at
@@ -125,21 +153,70 @@ never goes below 0, and a purchase is only allowed when points cover the price.
   `Back to lobby` / `Rematch`); the forfeiter earns nothing.
 - **Catalog** (constants in `src/game/shop.ts`):
 
-  | Item | Price | Buyer prompt |
-  | --- | --- | --- |
-  | Truth | 200 pts | Free text (any question) |
-  | Dare | 700 pts | Free text (any challenge) |
+  | Item | Price | Kind | Description |
+  | --- | --- | --- | --- |
+  | Truth | 200 pts | social | Ask any player a question they must answer honestly. |
+  | Dare | 700 pts | social | Challenge any player to do something they cannot refuse. |
+  | Seer | 150 pts | in-game | See every opponent's current hand once during a match. |
+  | Shield | 200 pts | in-game | Discard the pending draw penalty aimed at you once during a match. |
+  | Special Boost | 250 pts | one-game | 50% more special cards in the deck for one match. |
+  | Permanent Boost | 1500 pts | permanent | Permanent 50% special-card boost in every match you play. |
 
 - **Buying:** open the `Shop` button on Home (wallet balance + Shop; browse and
   buy only) or in the Lobby (wallet balance + Shop; buy and use owned items).
-  Buying deducts points and adds one item to the inventory; `Buy` is disabled
-  when unaffordable, and owned counts are shown per item.
-- **Using:** items are used in the **lobby** only. Pick `Use` on an owned item,
-  choose any **other seated player** as the target, and type a free-text
-  prompt (trimmed, 1–280 characters; plain text, no content filter). Sending
-  consumes one item from the buyer's inventory and posts a pending item card
-  visible to everyone in the lobby: `buyer → target · Truth/Dare` plus the
-  prompt.
+  The Shop lists all six entries. Buying a consumable deducts its price and
+  adds one to the matching `inventory` count; consumables show `Owned: n`.
+  `Permanent Boost` deducts 1500 pts, sets `permanentSpecialBoost` to `true`,
+  shows `Owned: Yes`/`No`, is active immediately (no `Use` button), and its
+  `Buy` button is disabled once owned. `Buy` is disabled when unaffordable.
+- **Using social items (Truth, Dare):** social items are used in the **lobby**
+  only. Pick `Use` on an owned item, choose any **other seated player** as the
+  target, and type a free-text prompt (trimmed, 1–280 characters; plain text,
+  no content filter). Sending consumes one item from the buyer's inventory and
+  posts a pending item card visible to everyone in the lobby:
+  `buyer → target · Truth/Dare` plus the prompt.
+- **Seer (in-game):** during an online match's playing phase, Menu shows an
+  `Items` section with `Use Seer (n)` when you own a Seer. Pressing it closes
+  the menu and sends `{ t: 'useSeer' }`; it is usable on or off turn and
+  captures the opponents' current hands at request time. The server sends a
+  private `seer` message only to you, and one Seer is consumed only when that
+  message arrives (rejected requests consume nothing). A `Seer` modal then lists
+  each opponent by name with their cards (or `No cards`), scrolls for 3–4
+  players, and closes with `Close`. Opponents never receive the reveal or any
+  notification. The modal clears on close/leave/reset or when play leaves the
+  playing phase.
+- **Shield (in-game):** when a penalty is pending for you in an online match
+  and you own a Shield, the penalty tray shows `Shield (n)` next to `Take +N`.
+  Pressing it sends `useShield`. When accepted, the pending penalty (a single
+  +2/+4, a challengeable +4, or an accumulated stack total) is discarded, nobody
+  draws, and you continue your turn under the same top card and active color;
+  one Shield is consumed only when a state frame carries `shieldUsed` for you,
+  so rejected or racing attempts consume nothing.
+- **Special Boost (one-game):** in the Lobby Shop, `Use` appears on an owned
+  Special Boost when no boost is active. Pressing it sends `activateBoost`; the
+  server accepts it only in the lobby and only when no seat already has a
+  one-game or permanent boost (so boosts never stack and an item is not
+  wasted). It sets your seat's `specialBoost` flag and consumes one Boost only
+  when a state frame shows your own seat `specialBoost: true`; an error reply
+  clears the pending activation without consuming. While active, the lobby
+  shows `Special boost active`, the Boost `Use` button is hidden, and the next
+  started match uses a table-wide boosted 108-card deck: 48 specials (60
+  numbers, 36 actions, 12 wilds) instead of 32 specials, exactly 50% more
+  special-card frequency. The one-game flag clears when that match starts, so
+  `Rematch` does not keep a one-game boost.
+- **Permanent Boost:** buying it upgrades the wallet permanently
+  (`permanentSpecialBoost: true`, no `Use` button). The flag is reported on
+  join/rejoin and through `wallet` updates, and the server applies the same
+  table-wide boosted deck to every future online match you play, including
+  rematches; the lobby shows `Special boost active` while a permanent-boosted
+  seat is seated. While you own it, the Special Boost item shows
+  `Permanent boost active` and its `Use` button is hidden. Leaving removes the
+  seat's flag; rejoining reports your hydrated wallet flag again.
+- **Confirmation-based consumption:** Seer, Shield and Special Boost consume
+  from local inventory only after the server confirms them (private `seer`
+  message, a `shieldUsed` event for you, or your own `specialBoost: true`).
+  Rejected or disconnected attempts consume nothing. Truth and Dare keep their
+  consume-on-send behavior.
 - **Resolving:** only the buyer sees `Done` and `Didn't do it` on the pending
   card. `Done` removes the card with no penalty. `Didn't do it` removes the
   card, applies a **−100 point** penalty to the target (floor 0, applied once
@@ -160,25 +237,28 @@ the server down. Rules are always the official defaults from `@uno/engine`
 (`OFFICIAL_RULES`) and use the same engine reducer and `autoPlayActions` bot
 policy (now used only by Training): lowest legal play, most common color for
 wilds, calls UNO when playing to one card, draws/passes when it cannot play,
-and accepts penalties. The bot takes its turns after a short (~800 ms) pause.
+and accepts pending penalties. Training always uses the standard unboosted
+108-card deck (32 specials). The bot takes its turns after a short (~800 ms)
+pause.
 
 Training reuses the Game table, animations, sheets, haptics, sound effects,
 the draw cue, dark mode, and the result sheet:
 
 - **Online-only controls are hidden:** no room code, no offline/remove-player
   rows, no `Forfeit`, no `Back to lobby`, no `Close room`, no local turn
-  notifications, and no shop/items. Menu still shows Appearance (theme +
-  `Sound`).
+  notifications, and no shop/items: no `Shop`, no Truth/Dare prompt flows, no
+  Seer or Shield in-game controls, and no Special/Permanent Boost activation.
+  Menu still shows Appearance (theme + `Sound`).
 - **Result sheet:** shows `X wins!`, scores, the muted note
   `Training match — no points are earned.`, and `Rematch` only (no `Back to
   lobby`); `Rematch` starts a fresh single-round match against the bot.
 - **Leaving:** Menu → `Leave training` confirms with `Leave training?` /
   `Return to Home? Training progress is not saved.` and returns to Home.
 - **Wallet and saved state untouched:** no points are earned or lost, no
-  inventory or penalties change, no wallet toasts appear, the recent room is
-  not written or cleared, and saved last-used rules are not overwritten or
-  applied. The training store is a separate in-memory session with wallet sync
-  disabled and no wallet reporting or notifications.
+  inventory, `permanentSpecialBoost` or penalties change, no wallet toasts
+  appear, the recent room is not written or cleared, and saved last-used rules
+  are not overwritten or applied. The training store is a separate in-memory
+  session with wallet sync disabled and no wallet reporting or notifications.
 
 ## Play animations
 
@@ -416,11 +496,16 @@ need the URL in `eas.json` env or as an EAS environment variable (see the APK
 section below).
 
 Deploy the Worker before (or together with) the app: the room protocol must
-match the client build. Item messages plus this release's `wallet` and
-`forfeit` messages and `offlineWaitInMs` / `walletPoints` / `walletAwards` view
-fields require the updated Worker — against an old Worker, `useItem` is
-rejected while the local item is still consumed, and the new commands fail.
-Update the server first, then install the new app build.
+match the client build. This release's item messages (`useSeer`,
+`activateBoost`, `useShield` through `action`, `useItem` restricted to
+Truth/Dare), the private `seer` message, join/wallet `permanentSpecialBoost`,
+seat `specialBoost`/`permanentSpecialBoost` fields, `wallet` and `forfeit`
+messages, `offlineWaitInMs` / `walletPoints` / `walletAwards` view fields, and
+the engine's always-pending penalties require the updated Worker. Against an
+old Worker the new commands fail (Seer, Shield and Boost consume only after
+confirmation, so they are not wasted), while a rejected Truth/Dare `useItem`
+still consumes the local item on send. Update the server first, then install
+the new app build.
 
 ## Android preview APK
 
@@ -548,26 +633,56 @@ final manual acceptance gate from the design):
     floors at 0 and clearing app data resets the wallet. Win a match, press
     `Rematch`, win again in the same room, and verify the balance increases
     both times.
-13. **Shop & use dark mode:** switch to Dark and check the Home wallet/Shop
+13. **New shop items & pending penalties (two devices):**
+    - **Catalog & buying:** open the Lobby Shop and verify all six entries,
+      prices, descriptions, `Owned: n` for consumables vs `Owned: Yes/No` for
+      Permanent Boost, disabled `Buy` when unaffordable or when Permanent Boost
+      is already owned, and no `Use` button on Seer, Shield or Permanent Boost.
+    - **Pending +2/+4 & Shield:** with Stack +2 off (or no stackable card),
+      play a +2 at the other player; verify the responder pauses with
+      `Take +2` and prompt `You must take +2`, with no auto-draw. Do the same
+      with a +4 and challenge off. With a Shield owned, verify `Shield (n)`
+      appears; press it on a single penalty and on a stacked +2/+4 total and
+      verify the pending penalty clears, nobody draws, the same player
+      continues their turn, and one Shield is consumed only after the state
+      update. Also play a +2 as the last card and verify the round ends
+      immediately with the next player drawing the bonus cards during scoring.
+    - **Seer:** during a match open Menu → `Use Seer (n)`; verify the menu
+      closes, only the buyer sees the `Seer` modal with each opponent's current
+      hand, opponents receive no reveal or notification, `Close` dismisses it,
+      and one Seer is consumed only when the modal opens.
+    - **Special Boost:** buy Special Boost (250 pts), press `Use` in the
+      Lobby, verify `Special boost active` appears on both devices, one Boost
+      is consumed only after the seat flag updates, a redundant activation is
+      rejected without consuming an item, and the started match uses the
+      boosted 108-card deck (48 specials: 60 numbers, 36 actions, 12 wilds).
+      Press `Rematch` and verify the one-game boost is gone.
+    - **Permanent Boost:** buy Permanent Boost (1500 pts) and verify
+      `Owned: Yes`, `Permanent boost active`, disabled `Buy`, no `Use`, the
+      boosted deck in the next match and in `Rematch`, and that it survives
+      leaving/rejoining and an app restart (reported from the local wallet).
+14. **Shop & use dark mode:** switch to Dark and check the Home wallet/Shop
     row, Lobby wallet/Shop row, `Shop` and `Use item` sheets, pending item
-    cards, and the extra-cards hint for readable contrast and focus states.
-14. **Play animations:** observe a played card fly from the hand/seat to the
+    cards, the extra-cards hint, boost status labels, the in-game `Shield`
+    button, and the `Seer` modal for readable contrast and focus states.
+15. **Play animations:** observe a played card fly from the hand/seat to the
     discard pile (the top card swaps in when the flight lands) and card backs
     fly from the draw pile on draws and accepted penalties (sequentially for
     multi-card draws, up to four); then enable system reduce motion and verify
     flights are skipped.
-15. **Training (offline):** note the Home wallet balance, recent room, and
+16. **Training (offline):** note the Home wallet balance, recent room, and
     saved rules; enable airplane mode (with the dev Worker stopped or
     unreachable), enter a name, and press `Training`. Play a full single-round
-    match against `Bot`: observe bot plays, wild color choice, penalty
+    match against `Bot`: observe bot plays, wild color choice, pending penalty
     acceptance, UNO calls, and draw/pass turns after the short pause. Verify
-    Menu has no `Forfeit` and no notifications fire while backgrounded. Verify
-    the result sheet shows `Training match — no points are earned.` with
-    `Rematch` only (no `Back to lobby`), press `Rematch`, and confirm a fresh
-    match starts. Open Menu → `Leave training`, confirm the dialog, and verify
-    it returns Home with the wallet balance, recent room, and saved rules
-    unchanged.
-16. **Online fair-play, notifications, sound & polish (two devices; add a
+    Menu has no `Forfeit`, no Seer/Shield/boost item controls, and no
+    notifications fire while backgrounded; verify the standard unboosted deck
+    is used. Verify the result sheet shows `Training match — no points are
+    earned.` with `Rematch` only (no `Back to lobby`), press `Rematch`, and
+    confirm a fresh match starts. Open Menu → `Leave training`, confirm the
+    dialog, and verify it returns Home with the wallet balance, inventory,
+    permanent boost, recent room, and saved rules unchanged.
+17. **Online fair-play, notifications, sound & polish (two devices; add a
     third for 3–4 player checks):**
     - **Offline abort (60 s):** during a match, background or airplane-mode the
       device whose turn it is (or whose turn comes up); verify the prompt and

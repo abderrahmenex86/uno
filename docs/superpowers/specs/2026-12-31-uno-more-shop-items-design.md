@@ -137,7 +137,8 @@ New rule:
 - Works for single penalties, stacked totals (e.g. +2+2+4 = +8), and a fresh
   challengeable +4.
 - Server handles it through the existing `action` message; mobile consumes one
-  Shield from local inventory when `sendAction` returns true.
+  Shield from local inventory only when a state frame carries `shieldUsed` for
+  the local player (confirmation-based consumption, see §10).
 
 ## 7. Seer
 

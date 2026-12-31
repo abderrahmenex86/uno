@@ -4,6 +4,8 @@
 **Status:** Approved 2026-12-27
 **Amends:** `docs/superpowers/specs/2026-12-25-uno-mobile-app-design.md` (§5.3 rules, §5.4 lobby/game/menu, §6.6–6.7, §7.4–7.5 protocol/server, §7.6 mobile). Dark mode amendment (`2026-12-27-uno-dark-mode-design.md`) stays in force.
 
+> **Amended 2026-12-31:** the shop catalog, wallet shape, item protocol and penalty resolution below were extended by `docs/superpowers/specs/2026-12-31-uno-more-shop-items-design.md` — six shop items, `seer`/`shield`/`boost` inventory keys plus `permanentSpecialBoost`, always-pending +2/+4 penalties with `useShield`, Seer private reveals, and one-game/permanent special boosts. Where this document differs, the 2026-12-31 spec and the shipped implementation take precedence; this document remains the 2026-12-27 record.
+
 ## 1. Intent
 
 Make the game feel like a night with friends: winning rounds earns a local currency; players spend it on party prompts (**Truth**, **Dare**) they can assign to anyone in the lobby; refusing costs the target points and a heavier starting hand next round. At the same time simplify the app (drop 7-0 and First to 500) and make card play feel properly animated.
