@@ -1,4 +1,4 @@
-import type { PlayerGameView, PublicEvent, RulesConfig } from '@uno/engine';
+import type { Card, PlayerGameView, PublicEvent, RulesConfig } from '@uno/engine';
 import type { ClosedReason, ErrorCode, ItemId } from './constants';
 
 export type RoomPhase = 'lobby' | 'playing' | 'roundOver' | 'matchOver';
@@ -33,6 +33,8 @@ export interface RoomPlayerInfo {
   /** Server always sends this field; optional for backward-compatible fixtures and older snapshots. */
   nextRoundExtraCards?: number;
   walletPoints?: number;
+  specialBoost?: boolean;
+  permanentSpecialBoost?: boolean;
 }
 
 export interface RoomView {
@@ -82,4 +84,15 @@ export interface ClosedMessage {
   reason: ClosedReason;
 }
 
-export type ServerMessage = JoinedMessage | StateMessage | ErrorMessage | ClosedMessage;
+export interface SeerPlayerHand {
+  playerId: string;
+  name: string;
+  cards: Card[];
+}
+
+export interface SeerMessage {
+  t: 'seer';
+  players: SeerPlayerHand[];
+}
+
+export type ServerMessage = JoinedMessage | StateMessage | ErrorMessage | ClosedMessage | SeerMessage;

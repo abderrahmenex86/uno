@@ -2,11 +2,14 @@ import type { Action, RulesConfig } from '@uno/engine';
 import { describe, expect, it } from 'vitest';
 import { clientMessageSchema, ITEM_PROMPT_MAX_LENGTH, parseClientMessage } from '../src/index';
 import type {
+  Card,
   ClientMessage,
   ItemId,
   PendingItemInfo,
   RoomPlayerInfo,
   RoomView,
+  SeerPlayerHand,
+  ServerMessage,
   WalletAwardInfo,
   WalletPenaltyInfo,
 } from '../src/index';
@@ -16,6 +19,8 @@ describe('parseClientMessage valid messages', () => {
     { t: 'join', name: 'Aya' },
     { t: 'join', name: 'Aya', create: true },
     { t: 'join', token: 'tok' },
+    { t: 'join', name: 'Aya', permanentSpecialBoost: true },
+    { t: 'join', name: 'Aya', permanentSpecialBoost: false },
     { t: 'hb' },
     { t: 'sync' },
     { t: 'updateSettings', patch: { stackDraw2: true, matchMode: 'to500' } },
@@ -27,6 +32,7 @@ describe('parseClientMessage valid messages', () => {
     { t: 'action', action: { type: 'callUno' } },
     { t: 'action', action: { type: 'catchUno' } },
     { t: 'action', action: { type: 'acceptPenalty' } },
+    { t: 'action', action: { type: 'useShield' } },
     { t: 'action', action: { type: 'challengeWild4' } },
     { t: 'action', action: { type: 'chooseColor', color: 'green' } },
     { t: 'startNextRound' },
@@ -39,9 +45,13 @@ describe('parseClientMessage valid messages', () => {
     { t: 'useItem', itemId: 'dare', targetId: 'p2', prompt: 'Do ten push-ups' },
     { t: 'respondItem', pendingItemId: 'item1', done: true },
     { t: 'respondItem', pendingItemId: 'item1', done: false },
+    { t: 'useSeer' },
+    { t: 'activateBoost' },
     { t: 'forfeit' },
     { t: 'wallet', points: 0 },
     { t: 'wallet', points: 250 },
+    { t: 'wallet', points: 250, permanentSpecialBoost: true },
+    { t: 'wallet', points: 250, permanentSpecialBoost: false },
   ];
 
   for (const message of valid) {
@@ -141,6 +151,22 @@ describe('parseClientMessage rejections', () => {
       }),
     ],
     ['useItem bad itemId', JSON.stringify({ t: 'useItem', itemId: 'joke', targetId: 'p2', prompt: 'hi' })],
+    [
+      'useItem non-social itemId seer',
+      JSON.stringify({ t: 'useItem', itemId: 'seer', targetId: 'p2', prompt: 'hi' }),
+    ],
+    [
+      'useItem non-social itemId shield',
+      JSON.stringify({ t: 'useItem', itemId: 'shield', targetId: 'p2', prompt: 'hi' }),
+    ],
+    [
+      'useItem non-social itemId boost',
+      JSON.stringify({ t: 'useItem', itemId: 'boost', targetId: 'p2', prompt: 'hi' }),
+    ],
+    [
+      'useItem non-shop itemId permanent_boost',
+      JSON.stringify({ t: 'useItem', itemId: 'permanent_boost', targetId: 'p2', prompt: 'hi' }),
+    ],
     ['useItem missing itemId', JSON.stringify({ t: 'useItem', targetId: 'p2', prompt: 'hi' })],
     ['useItem missing targetId', JSON.stringify({ t: 'useItem', itemId: 'truth', prompt: 'hi' })],
     ['useItem missing prompt', JSON.stringify({ t: 'useItem', itemId: 'truth', targetId: 'p2' })],
@@ -164,7 +190,16 @@ describe('parseClientMessage rejections', () => {
       'respondItem extra key',
       JSON.stringify({ t: 'respondItem', pendingItemId: 'item1', done: true, extra: 1 }),
     ],
+    ['extra key on useShield action', JSON.stringify({ t: 'action', action: { type: 'useShield', extra: 1 } })],
+    ['extra key on useSeer', JSON.stringify({ t: 'useSeer', extra: 1 })],
+    ['extra key on activateBoost', JSON.stringify({ t: 'activateBoost', extra: 1 })],
     ['extra key on forfeit', JSON.stringify({ t: 'forfeit', extra: 1 })],
+    ['join non-boolean permanentSpecialBoost string', JSON.stringify({ t: 'join', name: 'A', permanentSpecialBoost: 'yes' })],
+    ['join non-boolean permanentSpecialBoost number', JSON.stringify({ t: 'join', name: 'A', permanentSpecialBoost: 1 })],
+    ['join non-boolean permanentSpecialBoost null', JSON.stringify({ t: 'join', name: 'A', permanentSpecialBoost: null })],
+    ['wallet non-boolean permanentSpecialBoost string', JSON.stringify({ t: 'wallet', points: 10, permanentSpecialBoost: 'yes' })],
+    ['wallet non-boolean permanentSpecialBoost number', JSON.stringify({ t: 'wallet', points: 10, permanentSpecialBoost: 1 })],
+    ['wallet non-boolean permanentSpecialBoost null', JSON.stringify({ t: 'wallet', points: 10, permanentSpecialBoost: null })],
     ['wallet missing points', JSON.stringify({ t: 'wallet' })],
     ['wallet negative points', JSON.stringify({ t: 'wallet', points: -1 })],
     ['wallet fractional points', JSON.stringify({ t: 'wallet', points: 1.5 })],
@@ -323,6 +358,64 @@ describe('item message and view type compatibility', () => {
       expect(points).toBe(42);
     } else {
       throw new Error('Expected wallet message');
+    }
+  });
+
+  it('constructs RoomPlayerInfo with optional boost flags', () => {
+    const base: RoomPlayerInfo = {
+      id: 'p1',
+      name: 'Aya',
+      isHost: true,
+      online: true,
+      cardCount: 0,
+      score: 0,
+    };
+    const boosted: RoomPlayerInfo = {
+      ...base,
+      specialBoost: true,
+      permanentSpecialBoost: true,
+    };
+    expect(base.specialBoost).toBeUndefined();
+    expect(base.permanentSpecialBoost).toBeUndefined();
+    expect(boosted.specialBoost).toBe(true);
+    expect(boosted.permanentSpecialBoost).toBe(true);
+  });
+
+  it('supports useSeer and activateBoost through the ClientMessage union', () => {
+    const messages: ClientMessage[] = [{ t: 'useSeer' }, { t: 'activateBoost' }];
+    expect(messages).toEqual([{ t: 'useSeer' }, { t: 'activateBoost' }]);
+    const wallet: ClientMessage = { t: 'wallet', points: 10, permanentSpecialBoost: true };
+    if (wallet.t === 'wallet') {
+      const flag: boolean | undefined = wallet.permanentSpecialBoost;
+      expect(flag).toBe(true);
+    }
+    const join: ClientMessage = { t: 'join', permanentSpecialBoost: true };
+    if (join.t === 'join') {
+      const flag: boolean | undefined = join.permanentSpecialBoost;
+      expect(flag).toBe(true);
+    }
+  });
+
+  it('narrows useItem itemId to SocialItemId', () => {
+    const message: ClientMessage = { t: 'useItem', itemId: 'truth', targetId: 'p2', prompt: 'hi' };
+    if (message.t === 'useItem') {
+      const social: 'truth' | 'dare' = message.itemId;
+      expect(social).toBe('truth');
+    }
+  });
+});
+
+describe('seer server message types', () => {
+  it('builds SeerPlayerHand and narrows the ServerMessage union', () => {
+    const card: Card = { id: 'c1', kind: 'number', color: 'red', value: 7 };
+    const hand: SeerPlayerHand = { playerId: 'p2', name: 'Aya', cards: [card] };
+    const message: ServerMessage = { t: 'seer', players: [hand] };
+    expect(message.t).toBe('seer');
+    if (message.t === 'seer') {
+      const players: SeerPlayerHand[] = message.players;
+      expect(players).toEqual([hand]);
+      const cards: Card[] = players[0]!.cards;
+      expect(cards).toEqual([card]);
     }
   });
 });

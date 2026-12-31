@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as protocol from '../src/index';
 import {
   CLOSE_CODES,
   CLOSED_REASONS,
@@ -13,13 +14,16 @@ import {
   MAX_PLAYERS,
   MIN_PLAYERS,
   NAME_MAX_LENGTH,
+  PERMANENT_BOOST_ID,
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
+  SHOP_ITEM_IDS,
+  SOCIAL_ITEM_IDS,
   isValidRoomCode,
   normalizeDisplayName,
   normalizeRoomCode,
 } from '../src/index';
-import type { ItemId } from '../src/index';
+import type { ItemId, ShopItemId, SocialItemId } from '../src/index';
 
 describe('room code alphabet and validation', () => {
   it('uses 31 unambiguous characters', () => {
@@ -140,7 +144,7 @@ describe('constants', () => {
 
 describe('item constants', () => {
   it('pins item ids and values', () => {
-    expect(ITEM_IDS).toEqual(['truth', 'dare']);
+    expect(ITEM_IDS).toEqual(['truth', 'dare', 'seer', 'shield', 'boost']);
     expect(ITEM_PROMPT_MAX_LENGTH).toBe(280);
     expect(ITEM_REFUSAL_POINTS).toBe(100);
     expect(ITEM_REFUSAL_EXTRA_CARDS).toBe(7);
@@ -148,6 +152,24 @@ describe('item constants', () => {
 
   it('derives ItemId from ITEM_IDS', () => {
     const itemIds: ItemId[] = [...ITEM_IDS];
-    expect(itemIds).toEqual(['truth', 'dare']);
+    expect(itemIds).toEqual(['truth', 'dare', 'seer', 'shield', 'boost']);
+  });
+
+  it('defines social item ids and permanent boost id', () => {
+    expect(SOCIAL_ITEM_IDS).toEqual(['truth', 'dare']);
+    expect(PERMANENT_BOOST_ID).toBe('permanent_boost');
+    const social: SocialItemId[] = [...SOCIAL_ITEM_IDS];
+    expect(social).toEqual(['truth', 'dare']);
+  });
+
+  it('composes SHOP_ITEM_IDS from ITEM_IDS and PERMANENT_BOOST_ID in order', () => {
+    expect(SHOP_ITEM_IDS).toEqual(['truth', 'dare', 'seer', 'shield', 'boost', 'permanent_boost']);
+    expect(SHOP_ITEM_IDS).toEqual([...ITEM_IDS, PERMANENT_BOOST_ID]);
+    const shopItemIds: ShopItemId[] = [...SHOP_ITEM_IDS];
+    expect(shopItemIds).toEqual(['truth', 'dare', 'seer', 'shield', 'boost', 'permanent_boost']);
+  });
+
+  it('does not expose item prices from the protocol package', () => {
+    expect(Object.keys(protocol).filter((key) => /PRICE/i.test(key))).toEqual([]);
   });
 });

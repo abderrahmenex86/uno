@@ -63,8 +63,13 @@ export type ClosedReason = (typeof CLOSED_REASONS)[number];
 
 export const FORFEIT_BONUS_POINTS = 100;
 
-export const ITEM_IDS = ['truth', 'dare'] as const;
+export const ITEM_IDS = ['truth', 'dare', 'seer', 'shield', 'boost'] as const;
 export type ItemId = (typeof ITEM_IDS)[number];
+export const SOCIAL_ITEM_IDS = ['truth', 'dare'] as const;
+export type SocialItemId = (typeof SOCIAL_ITEM_IDS)[number];
+export const PERMANENT_BOOST_ID = 'permanent_boost' as const;
+export const SHOP_ITEM_IDS = [...ITEM_IDS, PERMANENT_BOOST_ID] as const;
+export type ShopItemId = (typeof SHOP_ITEM_IDS)[number];
 export const ITEM_PROMPT_MAX_LENGTH = 280;
 export const ITEM_REFUSAL_POINTS = 100;
 export const ITEM_REFUSAL_EXTRA_CARDS = 7;
