@@ -374,15 +374,12 @@ describe('MenuSheet Items section', () => {
     expect(screen.queryByRole('button', { name: 'Use Seer' })).toBeNull();
   });
 
-  it('disables Use Seer when disabled', async () => {
+  it('hides Items when disabled', async () => {
     const onUseSeer = jest.fn();
     await renderMenu({ disabled: true, onUseSeer, seerCount: 1 });
 
-    const useSeer = screen.getByRole('button', { name: 'Use Seer' });
-    expect(useSeer.props.accessibilityState).toMatchObject({
-      disabled: true,
-    });
-    await fireEvent.press(useSeer);
+    expect(screen.queryByText('Items')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Use Seer' })).toBeNull();
     expect(onUseSeer).not.toHaveBeenCalled();
   });
 });

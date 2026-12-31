@@ -136,6 +136,13 @@ function playerName(view: RoomView, playerId: string): string {
   );
 }
 
+function ownSeatHasSpecialBoost(view: RoomView): boolean {
+  return (
+    view.players.find((player) => player.id === view.you.id)?.specialBoost ===
+    true
+  );
+}
+
 function mergeRulesPatch(
   base: RulesConfig,
   patch: RulesConfigPatch,
@@ -549,6 +556,9 @@ export function createSessionStore(
           createAttempts = 0;
           const createRules = mode === 'create' ? pendingCreateRules : null;
           pendingCreateRules = null;
+          if (pendingBoost && ownSeatHasSpecialBoost(message.view)) {
+            useWalletStore.getState().consumeItem('boost');
+          }
           pendingBoost = false;
           if (activeToken !== null) {
             const savedAt = deps.now();
@@ -632,14 +642,7 @@ export function createSessionStore(
           ) {
             useWalletStore.getState().consumeItem('shield');
           }
-          if (
-            pendingBoost &&
-            message.view.players.some(
-              (player) =>
-                player.id === message.view.you.id &&
-                player.specialBoost === true,
-            )
-          ) {
+          if (pendingBoost && ownSeatHasSpecialBoost(message.view)) {
             pendingBoost = false;
             useWalletStore.getState().consumeItem('boost');
           }

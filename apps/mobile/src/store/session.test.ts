@@ -2225,5 +2225,54 @@ describe('session store', () => {
       });
       expect(useWalletStore.getState().inventory.boost).toBe(1);
     });
+
+    it('consumes one boost when joined confirms your own specialBoost on reconnect', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      setInventory({ boost: 2 });
+      expect(h.store.getState().activateBoost()).toBe(true);
+      expect(useWalletStore.getState().inventory.boost).toBe(2);
+
+      socket.emitMessage({
+        t: 'joined',
+        token: 'tok1',
+        seq: 2,
+        view: lobbyViewWithBoost('p1'),
+      });
+      expect(useWalletStore.getState().inventory.boost).toBe(1);
+
+      // The pending activation is cleared, so later frames do not consume again.
+      socket.emitMessage({
+        t: 'joined',
+        token: 'tok1',
+        seq: 3,
+        view: lobbyViewWithBoost('p1'),
+      });
+      expect(useWalletStore.getState().inventory.boost).toBe(1);
+    });
+
+    it('does not consume a boost when joined lacks your own specialBoost', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      setInventory({ boost: 2 });
+      expect(h.store.getState().activateBoost()).toBe(true);
+
+      socket.emitMessage({
+        t: 'joined',
+        token: 'tok1',
+        seq: 2,
+        view: makeView(),
+      });
+      expect(useWalletStore.getState().inventory.boost).toBe(2);
+
+      // Pending state was cleared on joined, so a later state does not consume.
+      socket.emitMessage({
+        t: 'state',
+        seq: 3,
+        view: lobbyViewWithBoost('p1'),
+        events: [],
+      });
+      expect(useWalletStore.getState().inventory.boost).toBe(2);
+    });
   });
 });

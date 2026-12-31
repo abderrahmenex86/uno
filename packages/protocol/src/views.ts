@@ -33,7 +33,9 @@ export interface RoomPlayerInfo {
   /** Server always sends this field; optional for backward-compatible fixtures and older snapshots. */
   nextRoundExtraCards?: number;
   walletPoints?: number;
+  /** Active in-match special boost for this player's seat. */
   specialBoost?: boolean;
+  /** Owned permanent 50% special-card boost for this player. */
   permanentSpecialBoost?: boolean;
 }
 

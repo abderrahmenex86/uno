@@ -73,7 +73,11 @@ function isServerMessage(value: unknown): value is ServerMessage {
   const t = (value as { t?: unknown }).t;
   return (
     typeof t === 'string' &&
-    (t === 'joined' || t === 'state' || t === 'error' || t === 'closed')
+    (t === 'joined' ||
+      t === 'state' ||
+      t === 'error' ||
+      t === 'closed' ||
+      t === 'seer')
   );
 }
 

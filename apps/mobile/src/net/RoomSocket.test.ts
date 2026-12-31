@@ -202,6 +202,57 @@ describe('RoomSocket incoming messages', () => {
     expect(harness.messages).toEqual(frames);
   });
 
+  it('delivers seer frames with player hands to onMessage', () => {
+    const harness = createHarness();
+    harness.socket.connect();
+    const first = onlySocket(harness.sockets);
+    first.open();
+
+    const frame = {
+      t: 'seer',
+      players: [
+        {
+          playerId: 'p2',
+          name: 'Yacine',
+          cards: [{ id: 'c1', kind: 'number', color: 'red', value: 7 }],
+        },
+      ],
+    };
+    first.receive(JSON.stringify(frame));
+
+    expect(harness.messages).toEqual([frame]);
+  });
+
+  it('delivers a realistic seer flow frame after the useSeer request', () => {
+    const harness = createHarness();
+    harness.socket.connect();
+    const first = onlySocket(harness.sockets);
+    first.open();
+
+    expect(harness.socket.send({ t: 'useSeer' })).toBe(true);
+    const seerFrame = {
+      t: 'seer',
+      players: [
+        {
+          playerId: 'p2',
+          name: 'Yacine',
+          cards: [
+            { id: 'c1', kind: 'number', color: 'red', value: 7 },
+            { id: 'c2', kind: 'action', color: 'blue', action: 'skip' },
+          ],
+        },
+        {
+          playerId: 'p3',
+          name: 'Aya',
+          cards: [{ id: 'c3', kind: 'wild', color: null, action: 'wild' }],
+        },
+      ],
+    };
+    first.receive(JSON.stringify(seerFrame));
+
+    expect(harness.messages).toEqual([seerFrame]);
+  });
+
   it('ignores malformed JSON and unknown message shapes without throwing', () => {
     const harness = createHarness();
     harness.socket.connect();
@@ -218,6 +269,8 @@ describe('RoomSocket incoming messages', () => {
       '{}',
       '{"t":5}',
       '{"t":"unknown"}',
+      '{"t":"useSeer"}',
+      '{"t":"seerX"}',
       '{"t":"state"}extra',
     ];
     for (const frame of badFrames) {

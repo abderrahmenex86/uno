@@ -76,7 +76,8 @@ export function MenuSheet({
   );
   const showBackToLobby = view.phase === 'matchOver';
   const showForfeit = !training && view.phase === 'playing';
-  const showItems = !training && view.phase === 'playing' && seerCount > 0;
+  const showItems =
+    !disabled && !training && view.phase === 'playing' && seerCount > 0;
 
   return (
     <Modal
