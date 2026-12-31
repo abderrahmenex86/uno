@@ -77,7 +77,8 @@ function isServerMessage(value: unknown): value is ServerMessage {
       t === 'state' ||
       t === 'error' ||
       t === 'closed' ||
-      t === 'seer')
+      t === 'seer' ||
+      t === 'emote')
   );
 }
 

@@ -253,6 +253,23 @@ describe('RoomSocket incoming messages', () => {
     expect(harness.messages).toEqual([seerFrame]);
   });
 
+  it('delivers realistic emote frames to onMessage', () => {
+    const harness = createHarness();
+    harness.socket.connect();
+    const first = onlySocket(harness.sockets);
+    first.open();
+
+    const frames = [
+      { t: 'emote', playerId: 'p2', emoteId: 'laugh' },
+      { t: 'emote', playerId: 'p1', emoteId: 'middle_finger' },
+    ];
+    for (const frame of frames) {
+      first.receive(JSON.stringify(frame));
+    }
+
+    expect(harness.messages).toEqual(frames);
+  });
+
   it('ignores malformed JSON and unknown message shapes without throwing', () => {
     const harness = createHarness();
     harness.socket.connect();
@@ -271,6 +288,10 @@ describe('RoomSocket incoming messages', () => {
       '{"t":"unknown"}',
       '{"t":"useSeer"}',
       '{"t":"seerX"}',
+      '{"t":"emoteX"}',
+      '{"t":"emotes"}',
+      '{"t":"EMOTE"}',
+      '{"t":"emote","playerId":"p2","emoteId":"laugh"',
       '{"t":"state"}extra',
     ];
     for (const frame of badFrames) {

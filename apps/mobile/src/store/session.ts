@@ -2,6 +2,7 @@ import type {
   Action,
   ClientMessage,
   ClosedReason,
+  EmoteId,
   ErrorCode,
   PublicEvent,
   RoomView,
@@ -11,10 +12,11 @@ import type {
   ServerMessage,
   SocialItemId,
 } from '@uno/protocol';
-import { normalizeRoomCode } from '@uno/protocol';
+import { EMOTE_COOLDOWN_MS, normalizeRoomCode } from '@uno/protocol';
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
 
 import { getServerUrl, roomSocketUrl } from '@/config';
+import { EMOTE_VISIBLE_MS } from '@/game/emotes';
 import { closedReasonCopy, joinErrorCopy } from '@/game/errors';
 import { newRoomCode } from '@/game/roomCode';
 import {
@@ -46,6 +48,12 @@ export interface ChallengeReveal {
   drawn: 4 | 6;
 }
 
+export interface ActiveEmote {
+  id: number;
+  playerId: string;
+  emoteId: EmoteId;
+}
+
 export interface SessionState {
   code: string | null;
   status: SessionStatus;
@@ -61,6 +69,7 @@ export interface SessionState {
   terminal: ClosedReason | null;
   reveal: ChallengeReveal | null;
   seerReveal: SeerPlayerHand[] | null;
+  emotes: ActiveEmote[];
   createRoom(name: string, rules?: RulesConfig): void;
   joinRoom(code: string, name: string): void;
   rejoinRoom(code: string, token: string, name: string): void;
@@ -73,6 +82,7 @@ export interface SessionState {
   backToLobby(): void;
   removePlayer(playerId: string): void;
   sendAction(action: Action): void;
+  sendEmote(emoteId: EmoteId): boolean;
   useItem(itemId: SocialItemId, targetId: string, prompt: string): boolean;
   respondItem(pendingItemId: string, done: boolean): boolean;
   useSeer(): boolean;
@@ -123,6 +133,7 @@ function cleanState() {
     terminal: null as ClosedReason | null,
     reveal: null as ChallengeReveal | null,
     seerReveal: null as SeerPlayerHand[] | null,
+    emotes: [] as ActiveEmote[],
   };
 }
 
@@ -214,6 +225,9 @@ export function createSessionStore(
     let toastCounter = 0;
     let joinTimer: ReturnType<typeof setTimeout> | null = null;
     let pendingBoost = false;
+    let emoteCounter = 0;
+    let emoteReadyAt: number | null = null;
+    const emoteTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
     function nextToast(message: string): Toast {
       toastCounter += 1;
@@ -227,8 +241,17 @@ export function createSessionStore(
       }
     }
 
+    function clearEmoteState(): void {
+      for (const timer of emoteTimers.values()) {
+        clearTimeout(timer);
+      }
+      emoteTimers.clear();
+      emoteReadyAt = null;
+    }
+
     function clearSocket(): void {
       clearJoinTimer();
+      clearEmoteState();
       if (socket === null) {
         return;
       }
@@ -258,6 +281,7 @@ export function createSessionStore(
           events: [],
           reveal: null,
           seerReveal: null,
+          emotes: [],
         });
       }, JOIN_TIMEOUT_MS);
     }
@@ -351,6 +375,7 @@ export function createSessionStore(
         events: [],
         reveal: null,
         seerReveal: null,
+        emotes: [],
       });
     }
 
@@ -436,6 +461,7 @@ export function createSessionStore(
           events: [],
           reveal: null,
           seerReveal: null,
+          emotes: [],
           joining: false,
           status: 'closed',
           synced: false,
@@ -490,6 +516,18 @@ export function createSessionStore(
 
       sendAction: (action) => {
         sendCommand({ t: 'action', action });
+      },
+
+      sendEmote: (emoteId) => {
+        const now = deps.now();
+        if (emoteReadyAt !== null && now < emoteReadyAt) {
+          return false;
+        }
+        if (!sendCommand({ t: 'emote', emoteId })) {
+          return false;
+        }
+        emoteReadyAt = now + EMOTE_COOLDOWN_MS;
+        return true;
       },
 
       useItem: (itemId, targetId, prompt) =>
@@ -550,6 +588,7 @@ export function createSessionStore(
       handleServerMessage: (message) => {
         if (message.t === 'joined') {
           clearJoinTimer();
+          clearEmoteState();
           const activeToken = message.token ?? sessionToken ?? joinToken;
           sessionToken = activeToken;
           joinToken = activeToken;
@@ -582,6 +621,7 @@ export function createSessionStore(
             notice: null,
             reveal: null,
             seerReveal: null,
+            emotes: [],
             events: [],
             eventKey: state.eventKey + 1,
           }));
@@ -718,6 +758,7 @@ export function createSessionStore(
                   events: [],
                   reveal: null,
                   seerReveal: null,
+                  emotes: [],
                   joining: false,
                   status: 'closed',
                   synced: false,
@@ -737,6 +778,7 @@ export function createSessionStore(
                   events: [],
                   reveal: null,
                   seerReveal: null,
+                  emotes: [],
                   joining: false,
                   status: 'closed',
                   synced: false,
@@ -752,6 +794,7 @@ export function createSessionStore(
                 events: [],
                 reveal: null,
                 seerReveal: null,
+                emotes: [],
                 joining: false,
                 status: 'closed',
                 synced: false,
@@ -779,6 +822,41 @@ export function createSessionStore(
           return;
         }
 
+        if (message.t === 'emote') {
+          const previous = get().emotes.find(
+            (emote) => emote.playerId === message.playerId,
+          );
+          if (previous !== undefined) {
+            const previousTimer = emoteTimers.get(previous.id);
+            if (previousTimer !== undefined) {
+              clearTimeout(previousTimer);
+              emoteTimers.delete(previous.id);
+            }
+          }
+          emoteCounter += 1;
+          const active: ActiveEmote = {
+            id: emoteCounter,
+            playerId: message.playerId,
+            emoteId: message.emoteId,
+          };
+          const timer = setTimeout(() => {
+            emoteTimers.delete(active.id);
+            set((state) => ({
+              emotes: state.emotes.filter((emote) => emote.id !== active.id),
+            }));
+          }, EMOTE_VISIBLE_MS);
+          emoteTimers.set(active.id, timer);
+          set((state) => ({
+            emotes: [
+              ...state.emotes.filter(
+                (emote) => emote.playerId !== message.playerId,
+              ),
+              active,
+            ],
+          }));
+          return;
+        }
+
         if (message.t === 'closed') {
           clearSocket();
           clearJoinContext();
@@ -790,6 +868,7 @@ export function createSessionStore(
             events: [],
             reveal: null,
             seerReveal: null,
+            emotes: [],
             joining: false,
             status: 'closed',
             synced: false,

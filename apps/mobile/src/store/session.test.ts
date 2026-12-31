@@ -10,8 +10,10 @@ import type {
   SeerPlayerHand,
   ServerMessage,
 } from '@uno/protocol';
+import { EMOTE_COOLDOWN_MS } from '@uno/protocol';
 
 import { getServerUrl, roomSocketUrl } from '@/config';
+import { EMOTE_VISIBLE_MS } from '@/game/emotes';
 import { closedReasonCopy, joinErrorCopy } from '@/game/errors';
 import {
   type ConnectionStatus,
@@ -1868,6 +1870,266 @@ describe('session store', () => {
     });
   });
 
+  describe('emotes', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    it('shows an incoming emote and removes it after 2,500 ms', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+
+      socket.emitMessage({
+        t: 'emote',
+        playerId: 'p2',
+        emoteId: 'laugh',
+      });
+
+      let state = h.store.getState();
+      expect(state.emotes).toHaveLength(1);
+      expect(state.emotes[0]).toMatchObject({
+        playerId: 'p2',
+        emoteId: 'laugh',
+      });
+      expect(typeof state.emotes[0]?.id).toBe('number');
+
+      jest.advanceTimersByTime(EMOTE_VISIBLE_MS - 1);
+      expect(h.store.getState().emotes).toHaveLength(1);
+
+      jest.advanceTimersByTime(1);
+      state = h.store.getState();
+      expect(state.emotes).toEqual([]);
+    });
+
+    it('replaces a player emote and resets its timer with a new local id', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+
+      socket.emitMessage({ t: 'emote', playerId: 'p2', emoteId: 'laugh' });
+      const firstId = h.store.getState().emotes[0]?.id;
+      jest.advanceTimersByTime(1_000);
+
+      socket.emitMessage({ t: 'emote', playerId: 'p2', emoteId: 'cry' });
+      let emotes = h.store.getState().emotes;
+      expect(emotes).toHaveLength(1);
+      expect(emotes[0]?.emoteId).toBe('cry');
+      expect(emotes[0]?.id).not.toBe(firstId);
+
+      // The original 2,500 ms deadline passes; the replaced emote stays.
+      jest.advanceTimersByTime(EMOTE_VISIBLE_MS - 1_000);
+      expect(h.store.getState().emotes).toHaveLength(1);
+      expect(h.store.getState().emotes[0]?.emoteId).toBe('cry');
+
+      jest.advanceTimersByTime(999);
+      expect(h.store.getState().emotes).toHaveLength(1);
+
+      jest.advanceTimersByTime(1);
+      expect(h.store.getState().emotes).toEqual([]);
+    });
+
+    it('keeps emotes from different players active independently', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+
+      socket.emitMessage({ t: 'emote', playerId: 'p2', emoteId: 'laugh' });
+      jest.advanceTimersByTime(1_000);
+      socket.emitMessage({ t: 'emote', playerId: 'p3', emoteId: 'clap' });
+
+      let emotes = h.store.getState().emotes;
+      expect(emotes.map((emote) => emote.playerId)).toEqual(['p2', 'p3']);
+      expect(emotes.map((emote) => emote.emoteId)).toEqual(['laugh', 'clap']);
+      expect(emotes[0]?.id).not.toBe(emotes[1]?.id);
+
+      jest.advanceTimersByTime(EMOTE_VISIBLE_MS - 1_000);
+      emotes = h.store.getState().emotes;
+      expect(emotes).toHaveLength(1);
+      expect(emotes[0]?.playerId).toBe('p3');
+
+      jest.advanceTimersByTime(1_000);
+      expect(h.store.getState().emotes).toEqual([]);
+    });
+
+    it('sends {t:emote, emoteId} when open and synced', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+
+      expect(h.store.getState().sendEmote('laugh')).toBe(true);
+
+      expect(socket.sent).toEqual([{ t: 'emote', emoteId: 'laugh' }]);
+    });
+
+    it('returns false without sending when closed or not synced', () => {
+      const h = createHarness();
+      expect(h.store.getState().sendEmote('laugh')).toBe(false);
+      expect(h.sockets).toHaveLength(0);
+
+      h.store.getState().joinRoom('K7M2QX', 'Aya');
+      const socket = h.lastSocket();
+      expect(h.store.getState().sendEmote('laugh')).toBe(false);
+
+      socket.open();
+      expect(h.store.getState().sendEmote('laugh')).toBe(false);
+      expect(socket.sent).toEqual([]);
+
+      socket.emitMessage({
+        t: 'joined',
+        token: 'tok1',
+        seq: 1,
+        view: makeView(),
+      });
+      expect(h.store.getState().sendEmote('laugh')).toBe(true);
+
+      h.setNow(5_000);
+      socket.emitStatus('reconnecting');
+      expect(h.store.getState().sendEmote('cry')).toBe(false);
+
+      h.store.getState().leaveRoom();
+      expect(h.store.getState().sendEmote('clap')).toBe(false);
+      expect(socket.sent).toEqual([{ t: 'emote', emoteId: 'laugh' }]);
+    });
+
+    it('enforces a 2,000 ms local cooldown using deps.now()', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      h.setNow(10_000);
+
+      expect(h.store.getState().sendEmote('laugh')).toBe(true);
+      expect(h.store.getState().sendEmote('cry')).toBe(false);
+      expect(socket.sent).toEqual([{ t: 'emote', emoteId: 'laugh' }]);
+
+      h.setNow(10_000 + EMOTE_COOLDOWN_MS - 1);
+      expect(h.store.getState().sendEmote('cry')).toBe(false);
+      expect(socket.sent).toHaveLength(1);
+
+      h.setNow(10_000 + EMOTE_COOLDOWN_MS);
+      expect(h.store.getState().sendEmote('clap')).toBe(true);
+      expect(socket.sent).toEqual([
+        { t: 'emote', emoteId: 'laugh' },
+        { t: 'emote', emoteId: 'clap' },
+      ]);
+    });
+
+    it('does not start cooldown when the transport send fails', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      h.setNow(10_000);
+      socket.allowSend = false;
+
+      expect(h.store.getState().sendEmote('laugh')).toBe(false);
+
+      socket.allowSend = true;
+      expect(h.store.getState().sendEmote('laugh')).toBe(true);
+      expect(socket.sent).toEqual([
+        { t: 'emote', emoteId: 'laugh' },
+        { t: 'emote', emoteId: 'laugh' },
+      ]);
+    });
+
+    const teardownCases: Array<
+      [string, (h: Harness, socket: FakeSocket) => void]
+    > = [
+      ['reset', (h) => h.store.getState().reset()],
+      ['leaveRoom', (h) => h.store.getState().leaveRoom()],
+      [
+        'closed',
+        (_h, socket) =>
+          socket.emitMessage({ t: 'closed', reason: 'host_closed' }),
+      ],
+      [
+        'joined',
+        (_h, socket) =>
+          socket.emitMessage({
+            t: 'joined',
+            token: 'tok1',
+            seq: 2,
+            view: makeView(),
+          }),
+      ],
+      [
+        'joining another room',
+        (h) => h.store.getState().joinRoom('BBBBBB', 'Aya'),
+      ],
+      [
+        'rejoining another room',
+        (h) => h.store.getState().rejoinRoom('BBBBBB', 'tok1', 'Aya'),
+      ],
+      ['creating another room', (h) => h.store.getState().createRoom('Aya')],
+    ];
+
+    it.each(teardownCases)(
+      'clears emotes and timers on %s',
+      (_label, teardown) => {
+        const h = createHarness();
+        const socket = openRoom(h);
+        socket.emitMessage({ t: 'emote', playerId: 'p2', emoteId: 'laugh' });
+        expect(h.store.getState().emotes).toHaveLength(1);
+
+        teardown(h, socket);
+
+        expect(h.store.getState().emotes).toEqual([]);
+        jest.advanceTimersByTime(EMOTE_VISIBLE_MS + 1);
+        expect(h.store.getState().emotes).toEqual([]);
+      },
+    );
+
+    it('clears emotes and timers on a reconnect handshake error', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      socket.emitMessage({ t: 'emote', playerId: 'p2', emoteId: 'laugh' });
+      socket.emitStatus('reconnecting');
+
+      socket.emitMessage({
+        t: 'error',
+        code: 'bad_token',
+        message: 'Invalid token',
+      });
+
+      expect(h.store.getState().emotes).toEqual([]);
+      jest.advanceTimersByTime(EMOTE_VISIBLE_MS + 1);
+      expect(h.store.getState().emotes).toEqual([]);
+    });
+
+    it('does not let stale timers remove emotes after a reset', () => {
+      const h = createHarness();
+      let socket = openRoom(h);
+      socket.emitMessage({ t: 'emote', playerId: 'p2', emoteId: 'laugh' });
+      jest.advanceTimersByTime(1_000);
+
+      h.store.getState().reset();
+      socket = openRoom(h);
+      socket.emitMessage({ t: 'emote', playerId: 'p2', emoteId: 'cry' });
+
+      // The old timer would have expired here; the new one has 1,000 ms left.
+      jest.advanceTimersByTime(EMOTE_VISIBLE_MS - 1_000);
+      expect(h.store.getState().emotes).toHaveLength(1);
+      expect(h.store.getState().emotes[0]?.emoteId).toBe('cry');
+
+      jest.advanceTimersByTime(999);
+      expect(h.store.getState().emotes).toHaveLength(1);
+      jest.advanceTimersByTime(1);
+      expect(h.store.getState().emotes).toEqual([]);
+    });
+
+    it('resets local cooldown on room changes and reset', () => {
+      const h = createHarness();
+      h.setNow(10_000);
+      let socket = openRoom(h);
+      expect(h.store.getState().sendEmote('laugh')).toBe(true);
+
+      h.setNow(10_500);
+      expect(h.store.getState().sendEmote('cry')).toBe(false);
+
+      h.store.getState().leaveRoom();
+      socket = openRoom(h);
+      expect(h.store.getState().sendEmote('clap')).toBe(true);
+
+      h.store.getState().reset();
+      socket = openRoom(h);
+      expect(h.store.getState().sendEmote('cool')).toBe(true);
+      expect(socket.sent.at(-1)).toEqual({ t: 'emote', emoteId: 'cool' });
+    });
+  });
+
   describe('reset', () => {
     it('returns to the initial state and disposes the socket', () => {
       const h = createHarness();
@@ -1897,6 +2159,7 @@ describe('session store', () => {
       expect(state.notice).toBeNull();
       expect(state.terminal).toBeNull();
       expect(state.reveal).toBeNull();
+      expect(state.emotes).toEqual([]);
     });
   });
 
