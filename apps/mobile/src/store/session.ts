@@ -3,12 +3,12 @@ import type {
   ClientMessage,
   ClosedReason,
   ErrorCode,
-  ItemId,
   PublicEvent,
   RoomView,
   RulesConfig,
   RulesConfigPatch,
   ServerMessage,
+  SocialItemId,
 } from '@uno/protocol';
 import { normalizeRoomCode } from '@uno/protocol';
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
@@ -71,7 +71,7 @@ export interface SessionState {
   backToLobby(): void;
   removePlayer(playerId: string): void;
   sendAction(action: Action): void;
-  useItem(itemId: ItemId, targetId: string, prompt: string): boolean;
+  useItem(itemId: SocialItemId, targetId: string, prompt: string): boolean;
   respondItem(pendingItemId: string, done: boolean): boolean;
   forfeit(): boolean;
   reportWallet(points: number): boolean;

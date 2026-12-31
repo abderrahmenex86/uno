@@ -1,4 +1,9 @@
-import type { ItemId, RoomView } from '@uno/protocol';
+import {
+  PERMANENT_BOOST_ID,
+  type ItemId,
+  type RoomView,
+  type ShopItemId,
+} from '@uno/protocol';
 import { create } from 'zustand';
 
 import { shopItem } from '@/game/shop';
@@ -15,7 +20,7 @@ export interface WalletState extends WalletData {
   hydrated: boolean;
   hydrate(): Promise<void>;
   creditRound(key: string, points: number): void;
-  buyItem(itemId: ItemId): boolean;
+  buyItem(itemId: ShopItemId): boolean;
   consumeItem(itemId: ItemId): boolean;
   applyPenalty(id: string, amount: number): boolean;
   reset(): void;
@@ -26,6 +31,7 @@ function persistCurrent(get: () => WalletState): void {
   void saveWallet({
     points: state.points,
     inventory: { ...state.inventory },
+    permanentSpecialBoost: state.permanentSpecialBoost,
     creditedRounds: [...state.creditedRounds],
     appliedPenaltyIds: [...state.appliedPenaltyIds],
   });
@@ -59,6 +65,17 @@ export const useWalletStore = create<WalletState>()((set, get) => ({
   buyItem: (itemId) => {
     const state = get();
     const price = shopItem(itemId).price;
+    if (itemId === PERMANENT_BOOST_ID) {
+      if (state.permanentSpecialBoost || state.points < price) {
+        return false;
+      }
+      set({
+        points: state.points - price,
+        permanentSpecialBoost: true,
+      });
+      persistCurrent(get);
+      return true;
+    }
     if (state.points < price) {
       return false;
     }

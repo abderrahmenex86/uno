@@ -11,7 +11,7 @@ function makeProps(overrides: Partial<ShopSheetProps> = {}): ShopSheetProps {
     visible: true,
     canUse: true,
     points: 1000,
-    inventory: { truth: 0, dare: 0 },
+    inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 0 },
     onBuy: jest.fn(),
     onUse: jest.fn(),
     onClose: jest.fn(),
@@ -22,7 +22,7 @@ function makeProps(overrides: Partial<ShopSheetProps> = {}): ShopSheetProps {
 function inventory(
   values: Partial<Record<ItemId, number>> = {},
 ): Record<ItemId, number> {
-  return { truth: 0, dare: 0, ...values };
+  return { truth: 0, dare: 0, seer: 0, shield: 0, boost: 0, ...values };
 }
 
 describe('ShopSheet', () => {

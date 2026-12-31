@@ -7,7 +7,11 @@ import {
   View,
 } from 'react-native';
 import Animated, { SlideInDown } from 'react-native-reanimated';
-import type { ItemId } from '@uno/protocol';
+import {
+  PERMANENT_BOOST_ID,
+  type ItemId,
+  type ShopItemId,
+} from '@uno/protocol';
 
 import { InkButton } from '@/components/InkButton';
 import { PaperPanel } from '@/components/PaperPanel';
@@ -22,7 +26,7 @@ export interface ShopSheetProps {
   canUse: boolean;
   points: number;
   inventory: Record<ItemId, number>;
-  onBuy(itemId: ItemId): void;
+  onBuy(itemId: ShopItemId): void;
   onUse(itemId: ItemId): void;
   onClose(): void;
 }
@@ -80,7 +84,10 @@ export function ShopSheet({
 
               <View style={styles.itemList}>
                 {SHOP_ITEMS.map((item) => {
-                  const owned = inventory[item.id] ?? 0;
+                  const owned =
+                    item.id === PERMANENT_BOOST_ID
+                      ? 0
+                      : (inventory[item.id] ?? 0);
                   const affordable = points >= item.price;
                   return (
                     <View
@@ -109,7 +116,11 @@ export function ShopSheet({
                           <InkButton
                             accessibilityLabel={`Use ${item.name}`}
                             label="Use"
-                            onPress={() => onUse(item.id)}
+                            onPress={() => {
+                              if (item.id !== PERMANENT_BOOST_ID) {
+                                onUse(item.id);
+                              }
+                            }}
                             style={styles.itemButton}
                             variant="secondary"
                           />

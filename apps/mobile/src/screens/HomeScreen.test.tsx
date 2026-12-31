@@ -57,7 +57,7 @@ function makeProps(overrides: Partial<HomeViewProps> = {}): HomeViewProps {
     onStartTraining: jest.fn(),
     onDismissNotice: jest.fn(),
     points: 120,
-    inventory: { truth: 0, dare: 0 },
+    inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 0 },
     onBuyItem: jest.fn(),
     ...overrides,
   };
@@ -367,7 +367,7 @@ describe('HomeView', () => {
   it('shows wallet points and opens the shop sheet', async () => {
     await renderHome({
       points: 250,
-      inventory: { truth: 2, dare: 0 },
+      inventory: { truth: 2, dare: 0, seer: 0, shield: 0, boost: 0 },
     });
 
     expect(screen.getByTestId('wallet-points')).toHaveTextContent('250 pts');
@@ -384,7 +384,7 @@ describe('HomeView', () => {
   it('calls onBuyItem when buying from the home shop', async () => {
     const { props } = await renderHome({
       points: 250,
-      inventory: { truth: 0, dare: 0 },
+      inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 0 },
     });
 
     await fireEvent.press(screen.getByRole('button', { name: 'Shop' }));

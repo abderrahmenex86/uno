@@ -4,6 +4,7 @@ import {
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
   type ItemId,
+  type ShopItemId,
 } from '@uno/protocol';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
@@ -44,7 +45,7 @@ export interface HomeViewProps {
   onDismissNotice(): void;
   points: number;
   inventory: Record<ItemId, number>;
-  onBuyItem(itemId: ItemId): void;
+  onBuyItem(itemId: ShopItemId): void;
 }
 
 const NAME_ERROR = 'Enter a name (1–16 characters)';
@@ -336,7 +337,7 @@ export function HomeScreen() {
     useSession.getState().clearNotice();
   };
 
-  const handleBuyItem = (itemId: ItemId) => {
+  const handleBuyItem = (itemId: ShopItemId) => {
     useWalletStore.getState().buyItem(itemId);
   };
 

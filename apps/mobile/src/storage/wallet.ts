@@ -6,14 +6,24 @@ export const WALLET_STORAGE_KEY = 'uno.wallet';
 export interface WalletData {
   points: number;
   inventory: Record<ItemId, number>;
+  permanentSpecialBoost: boolean;
   creditedRounds: string[];
   appliedPenaltyIds: string[];
+}
+
+function emptyInventory(): Record<ItemId, number> {
+  const inventory = {} as Record<ItemId, number>;
+  for (const id of ITEM_IDS) {
+    inventory[id] = 0;
+  }
+  return inventory;
 }
 
 export function emptyWallet(): WalletData {
   return {
     points: 0,
-    inventory: { truth: 0, dare: 0 },
+    inventory: emptyInventory(),
+    permanentSpecialBoost: false,
     creditedRounds: [],
     appliedPenaltyIds: [],
   };
@@ -57,6 +67,7 @@ function parseWallet(raw: string): WalletData {
   return {
     points: clampCount(candidate.points),
     inventory,
+    permanentSpecialBoost: candidate.permanentSpecialBoost === true,
     creditedRounds: stringArray(candidate.creditedRounds),
     appliedPenaltyIds: stringArray(candidate.appliedPenaltyIds),
   };

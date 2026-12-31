@@ -113,7 +113,7 @@ function homeProps(overrides: Partial<HomeViewProps> = {}): HomeViewProps {
     onStartTraining: jest.fn(),
     onDismissNotice: jest.fn(),
     points: 120,
-    inventory: { truth: 0, dare: 0 },
+    inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 0 },
     onBuyItem: jest.fn(),
     ...overrides,
   };
@@ -161,7 +161,7 @@ function lobbyProps(overrides: Partial<LobbyViewProps> = {}): LobbyViewProps {
     onStartGame: jest.fn(),
     onLeave: jest.fn(),
     points: 120,
-    inventory: { truth: 0, dare: 0 },
+    inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 0 },
     onBuyItem: jest.fn(),
     onUseItem: jest.fn(),
     onRespondItem: jest.fn(),
@@ -442,7 +442,7 @@ describe('dark mode rendering', () => {
         visible
         canUse
         points={500}
-        inventory={{ truth: 1, dare: 0 }}
+        inventory={{ truth: 1, dare: 0, seer: 0, shield: 0, boost: 0 }}
         onBuy={noop}
         onUse={noop}
         onClose={noop}

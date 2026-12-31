@@ -96,7 +96,7 @@ describe('createTrainingStore', () => {
   it('starts an offline playing match without touching wallet or recent room', async () => {
     useWalletStore.setState({
       points: 120,
-      inventory: { truth: 1, dare: 0 },
+      inventory: { truth: 1, dare: 0, seer: 0, shield: 0, boost: 0 },
     });
     useProfile.setState({ name: 'Aya', recent: RECENT_ROOM, hydrated: true });
     const walletBefore = walletSnapshot();

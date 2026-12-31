@@ -136,7 +136,8 @@ describe('useWalletStore', () => {
   it('starts empty and not hydrated', () => {
     expect(useWalletStore.getState()).toMatchObject({
       points: 0,
-      inventory: { truth: 0, dare: 0 },
+      inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 0 },
+      permanentSpecialBoost: false,
       creditedRounds: [],
       appliedPenaltyIds: [],
       hydrated: false,
@@ -148,7 +149,8 @@ describe('useWalletStore', () => {
       await saveWallet(
         storedWallet({
           points: 500,
-          inventory: { truth: 1, dare: 2 },
+          inventory: { truth: 1, dare: 2, seer: 3, shield: 4, boost: 5 },
+          permanentSpecialBoost: true,
           creditedRounds: ['K7M2QX:1'],
           appliedPenaltyIds: ['pen-1'],
         }),
@@ -158,7 +160,8 @@ describe('useWalletStore', () => {
 
       expect(useWalletStore.getState()).toMatchObject({
         points: 500,
-        inventory: { truth: 1, dare: 2 },
+        inventory: { truth: 1, dare: 2, seer: 3, shield: 4, boost: 5 },
+        permanentSpecialBoost: true,
         creditedRounds: ['K7M2QX:1'],
         appliedPenaltyIds: ['pen-1'],
         hydrated: true,
@@ -277,6 +280,64 @@ describe('useWalletStore', () => {
         inventory: { truth: 1, dare: 0 },
       });
     });
+
+    it('buys seer for 150, shield for 200, and boost for 250', () => {
+      useWalletStore.getState().creditRound('K7M2QX:1', 600);
+
+      expect(useWalletStore.getState().buyItem('seer')).toBe(true);
+      expect(useWalletStore.getState().points).toBe(450);
+
+      expect(useWalletStore.getState().buyItem('shield')).toBe(true);
+      expect(useWalletStore.getState().points).toBe(250);
+
+      expect(useWalletStore.getState().buyItem('boost')).toBe(true);
+      expect(useWalletStore.getState()).toMatchObject({
+        points: 0,
+        inventory: { truth: 0, dare: 0, seer: 1, shield: 1, boost: 1 },
+        permanentSpecialBoost: false,
+      });
+    });
+
+    it.each([
+      ['seer', 149],
+      ['shield', 199],
+      ['boost', 249],
+      ['permanent_boost', 1499],
+    ] as const)('rejects %s when points are below %d', (itemId, insufficient) => {
+      useWalletStore.getState().creditRound('K7M2QX:1', insufficient);
+
+      expect(useWalletStore.getState().buyItem(itemId)).toBe(false);
+      expect(useWalletStore.getState()).toMatchObject({
+        points: insufficient,
+        inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 0 },
+        permanentSpecialBoost: false,
+      });
+    });
+
+    it('sets the permanent boost flag for 1500 and refuses a second purchase', async () => {
+      useWalletStore.getState().creditRound('K7M2QX:1', 5000);
+
+      expect(useWalletStore.getState().buyItem('permanent_boost')).toBe(true);
+      expect(useWalletStore.getState()).toMatchObject({
+        points: 3500,
+        inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 0 },
+        permanentSpecialBoost: true,
+      });
+
+      expect(useWalletStore.getState().buyItem('permanent_boost')).toBe(false);
+      expect(useWalletStore.getState()).toMatchObject({
+        points: 3500,
+        permanentSpecialBoost: true,
+      });
+
+      await Promise.resolve();
+      expect(
+        JSON.parse((await AsyncStorage.getItem(WALLET_STORAGE_KEY)) ?? ''),
+      ).toMatchObject({
+        points: 3500,
+        permanentSpecialBoost: true,
+      });
+    });
   });
 
   describe('consumeItem', () => {
@@ -294,6 +355,35 @@ describe('useWalletStore', () => {
         JSON.parse((await AsyncStorage.getItem(WALLET_STORAGE_KEY)) ?? ''),
       ).toMatchObject({
         inventory: { truth: 0, dare: 0 },
+      });
+    });
+
+    it('decrements only owned seer, shield, and boost items', async () => {
+      useWalletStore.getState().creditRound('K7M2QX:1', 1000);
+      useWalletStore.getState().buyItem('seer');
+      useWalletStore.getState().buyItem('shield');
+      useWalletStore.getState().buyItem('boost');
+
+      expect(useWalletStore.getState().consumeItem('seer')).toBe(true);
+      expect(useWalletStore.getState()).toMatchObject({
+        inventory: { truth: 0, dare: 0, seer: 0, shield: 1, boost: 1 },
+      });
+      expect(useWalletStore.getState().consumeItem('seer')).toBe(false);
+      expect(useWalletStore.getState().consumeItem('shield')).toBe(true);
+      expect(useWalletStore.getState()).toMatchObject({
+        inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 1 },
+      });
+      expect(useWalletStore.getState().consumeItem('boost')).toBe(true);
+      expect(useWalletStore.getState()).toMatchObject({
+        inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 0 },
+      });
+      expect(useWalletStore.getState().consumeItem('boost')).toBe(false);
+
+      await Promise.resolve();
+      expect(
+        JSON.parse((await AsyncStorage.getItem(WALLET_STORAGE_KEY)) ?? ''),
+      ).toMatchObject({
+        inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 0 },
       });
     });
   });

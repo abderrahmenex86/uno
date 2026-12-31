@@ -17,6 +17,8 @@ import {
   type RoomPlayerInfo,
   type RoomView,
   type RulesConfigPatch,
+  type ShopItemId,
+  type SocialItemId,
 } from '@uno/protocol';
 import { useStore } from 'zustand';
 
@@ -55,8 +57,8 @@ export interface LobbyViewProps {
   disconnectedText?: string | null;
   points: number;
   inventory: Record<ItemId, number>;
-  onBuyItem(itemId: ItemId): void;
-  onUseItem(itemId: ItemId, targetId: string, prompt: string): void;
+  onBuyItem(itemId: ShopItemId): void;
+  onUseItem(itemId: SocialItemId, targetId: string, prompt: string): void;
   onRespondItem(pendingItemId: string, done: boolean): void;
 }
 
@@ -461,7 +463,11 @@ export function LobbyView({
         item={useItem}
         onClose={() => setUseItem(null)}
         onSend={(targetId, prompt) => {
-          if (useItem && !disconnected) {
+          if (
+            useItem &&
+            !disconnected &&
+            (useItem.id === 'truth' || useItem.id === 'dare')
+          ) {
             onUseItem(useItem.id, targetId, prompt);
           }
           setUseItem(null);
@@ -521,12 +527,12 @@ export function LobbyScreen({
     }).catch(() => {});
   };
 
-  const handleBuyItem = (itemId: ItemId) => {
+  const handleBuyItem = (itemId: ShopItemId) => {
     useWalletStore.getState().buyItem(itemId);
   };
 
   const handleUseItem = (
-    itemId: ItemId,
+    itemId: SocialItemId,
     targetId: string,
     prompt: string,
   ) => {

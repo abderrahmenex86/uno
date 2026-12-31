@@ -143,7 +143,7 @@ function makeProps(
     onStartGame: jest.fn(),
     onLeave: jest.fn(),
     points: 120,
-    inventory: { truth: 0, dare: 0 },
+    inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 0 },
     onBuyItem: jest.fn(),
     onUseItem: jest.fn(),
     onRespondItem: jest.fn(),
@@ -512,7 +512,7 @@ describe('LobbyView', () => {
   it('shows wallet points and runs the buy and use flow from the lobby shop', async () => {
     const { props } = await renderLobby(lobbyView(), {
       points: 800,
-      inventory: { truth: 1, dare: 0 },
+      inventory: { truth: 1, dare: 0, seer: 0, shield: 0, boost: 0 },
     });
 
     expect(screen.getByTestId('wallet-points')).toHaveTextContent('800 pts');
@@ -642,7 +642,7 @@ describe('LobbyView', () => {
       lobbyView({ pendingItems: [PENDING_ITEMS[0]!] }),
       {
         points: 500,
-        inventory: { truth: 1, dare: 0 },
+        inventory: { truth: 1, dare: 0, seer: 0, shield: 0, boost: 0 },
         disconnectedText: 'Reconnecting…',
       },
     );
@@ -668,7 +668,7 @@ describe('LobbyView', () => {
     const view = lobbyView();
     const { props, rerender } = await renderLobby(view, {
       points: 500,
-      inventory: { truth: 1, dare: 0 },
+      inventory: { truth: 1, dare: 0, seer: 0, shield: 0, boost: 0 },
     });
 
     await fireEvent.press(screen.getByRole('button', { name: 'Shop' }));
@@ -846,7 +846,7 @@ describe('LobbyScreen (connected)', () => {
   it('buys items from the lobby shop and deducts points from the wallet', async () => {
     useWalletStore.setState({
       points: 300,
-      inventory: { truth: 0, dare: 0 },
+      inventory: { truth: 0, dare: 0, seer: 0, shield: 0, boost: 0 },
     });
     const { socket } = await renderConnectedLobby(lobbyView());
 
@@ -858,7 +858,7 @@ describe('LobbyScreen (connected)', () => {
     expect(socket.sent).toEqual([]);
     expect(useWalletStore.getState()).toMatchObject({
       points: 100,
-      inventory: { truth: 1, dare: 0 },
+      inventory: { truth: 1, dare: 0, seer: 0, shield: 0, boost: 0 },
     });
     expect(screen.getByText('Owned: 1')).toBeOnTheScreen();
   });
@@ -866,7 +866,7 @@ describe('LobbyScreen (connected)', () => {
   it('sends useItem from the use sheet and consumes the item on success', async () => {
     useWalletStore.setState({
       points: 0,
-      inventory: { truth: 1, dare: 0 },
+      inventory: { truth: 1, dare: 0, seer: 0, shield: 0, boost: 0 },
     });
     const { socket } = await renderConnectedLobby(lobbyView());
 
@@ -892,6 +892,9 @@ describe('LobbyScreen (connected)', () => {
     expect(useWalletStore.getState().inventory).toEqual({
       truth: 0,
       dare: 0,
+      seer: 0,
+      shield: 0,
+      boost: 0,
     });
     expect(screen.queryByText('Use Truth')).toBeNull();
   });
@@ -899,7 +902,7 @@ describe('LobbyScreen (connected)', () => {
   it('keeps the item when the useItem frame cannot be sent', async () => {
     useWalletStore.setState({
       points: 0,
-      inventory: { truth: 1, dare: 0 },
+      inventory: { truth: 1, dare: 0, seer: 0, shield: 0, boost: 0 },
     });
     const { socket } = await renderConnectedLobby(lobbyView());
     socket.sendSucceeds = false;
@@ -916,6 +919,9 @@ describe('LobbyScreen (connected)', () => {
     expect(useWalletStore.getState().inventory).toEqual({
       truth: 1,
       dare: 0,
+      seer: 0,
+      shield: 0,
+      boost: 0,
     });
   });
 
