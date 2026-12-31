@@ -447,14 +447,20 @@ export class RoomDO extends DurableObject<Env> {
             ws,
             room,
             now,
-            false,
+            stateChanged,
             'illegal_action',
             'Wait a moment before sending another emote',
           );
           return;
         }
-        this.emoteReadyAt.set(seat.id, now + EMOTE_COOLDOWN_MS);
+        if (stateChanged) {
+          room.seq += 1;
+        }
         await this.persist(room, now);
+        this.emoteReadyAt.set(seat.id, now + EMOTE_COOLDOWN_MS);
+        if (stateChanged) {
+          this.broadcastState(room, now, []);
+        }
         for (const other of this.ctx.getWebSockets()) {
           const otherAttachment = this.readAttachment(other);
           if (
@@ -635,7 +641,6 @@ export class RoomDO extends DurableObject<Env> {
           return;
         }
         const forfeiterId = seat.id;
-        this.emoteReadyAt.delete(forfeiterId);
         const result = forfeitPlayer(room.engine, forfeiterId, FORFEIT_BONUS_POINTS);
         if (room.seats.length === 2) {
           room.engine = result.state;
@@ -654,6 +659,7 @@ export class RoomDO extends DurableObject<Env> {
           (candidate) => candidate.id !== forfeiterId,
         );
         room.seats = remainingSeats;
+        this.emoteReadyAt.delete(forfeiterId);
         room.pendingItems = room.pendingItems.filter(
           (item) => item.buyerId !== forfeiterId && item.targetId !== forfeiterId,
         );

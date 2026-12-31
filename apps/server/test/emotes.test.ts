@@ -256,10 +256,90 @@ describe('Room emotes', () => {
     expect([a, b].map(emoteCount)).toEqual(emoteCountsAfterFirst);
     expect(b.messages.some((message) => message.t === 'error')).toBe(false);
 
+    b.send({ t: 'emote', emoteId: 'cool' });
+    await awaitEmoteEverywhere([a, b], b.playerId, 'cool');
+
     await new Promise((resolve) => setTimeout(resolve, EMOTE_COOLDOWN_MS + 50));
 
     a.send({ t: 'emote', emoteId: 'gg' });
     await awaitEmoteEverywhere([a, b], a.playerId, 'gg');
+  });
+
+  it('broadcasts prelude state changes with a seq bump before an accepted emote', async () => {
+    const code = 'E2PREA';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+    await settleLobby(code, [a, b]);
+    const before = await requireRoom(code);
+
+    await patchRoom(code, (room) => {
+      const seat = room.seats.find((candidate) => candidate.id === b.playerId);
+      if (!seat) throw new Error('missing Bilal seat');
+      seat.online = false;
+      seat.offlineSince = Date.now();
+    });
+
+    b.send({ t: 'emote', emoteId: 'laugh' });
+
+    const stateA = await waitForClientSeq(a, before.seq + 1);
+    const stateB = await waitForClientSeq(b, before.seq + 1);
+    for (const state of [stateA, stateB]) {
+      expect(state.t).toBe('state');
+      if (state.t !== 'state') throw new Error('expected state');
+      expect(state.seq).toBe(before.seq + 1);
+      expect(
+        state.view.players.find((player) => player.id === b.playerId)?.online,
+      ).toBe(true);
+    }
+    await awaitEmoteEverywhere([a, b], b.playerId, 'laugh');
+    await settle();
+    const after = await requireRoom(code);
+    expect(after.seq).toBe(before.seq + 1);
+    const seatB = after.seats.find((seat) => seat.id === b.playerId);
+    expect(seatB?.online).toBe(true);
+    expect(seatB?.offlineSince).toBeNull();
+  });
+
+  it('broadcasts prelude state changes with a seq bump before a cooldown rejection', async () => {
+    const code = 'E2PRER';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+    await settleLobby(code, [a, b]);
+
+    b.send({ t: 'emote', emoteId: 'laugh' });
+    await awaitEmoteEverywhere([a, b], b.playerId, 'laugh');
+    await settle();
+    const before = await requireRoom(code);
+    const beforeEmoteCounts = [a, b].map(emoteCount);
+
+    await patchRoom(code, (room) => {
+      const seat = room.seats.find((candidate) => candidate.id === b.playerId);
+      if (!seat) throw new Error('missing Bilal seat');
+      seat.online = false;
+      seat.offlineSince = Date.now();
+    });
+
+    b.send({ t: 'emote', emoteId: 'clap' });
+    const error = await nextError(b);
+    expect(error).toEqual({
+      t: 'error',
+      code: 'illegal_action',
+      message: 'Wait a moment before sending another emote',
+    });
+
+    const stateA = await waitForClientSeq(a, before.seq + 1);
+    expect(stateA.t).toBe('state');
+    if (stateA.t !== 'state') throw new Error('expected state');
+    expect(stateA.seq).toBe(before.seq + 1);
+    expect(
+      stateA.view.players.find((player) => player.id === b.playerId)?.online,
+    ).toBe(true);
+
+    await settle();
+    const after = await requireRoom(code);
+    expect(after.seq).toBe(before.seq + 1);
+    expect(after.seats.find((seat) => seat.id === b.playerId)?.online).toBe(true);
+    expect([a, b].map(emoteCount)).toEqual(beforeEmoteCounts);
   });
 
   it('rejects unknown emote ids at protocol parse before the handler and does not consume cooldown', async () => {
