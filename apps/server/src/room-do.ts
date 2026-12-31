@@ -717,15 +717,20 @@ export class RoomDO extends DurableObject<Env> {
           }
         }
         const hasExtras = Object.keys(extraCardsByPlayer).length > 0;
+        const specialBoost = room.seats.some(
+          (candidate) => candidate.specialBoost || candidate.permanentSpecialBoost,
+        );
         room.engine = createMatch({
           players: matchPlayers(room),
           config: room.settings,
           seed: freshSeed(),
           ...(hasExtras ? { extraCardsByPlayer } : {}),
+          ...(specialBoost ? { specialBoost: true } : {}),
         });
         room.matchId = crypto.randomUUID();
         for (const candidate of room.seats) {
           candidate.nextRoundExtraCards = 0;
+          candidate.specialBoost = false;
         }
         room.pendingItems = [];
         room.phase = 'playing';
@@ -827,12 +832,19 @@ export class RoomDO extends DurableObject<Env> {
           );
           return;
         }
+        const specialBoost = room.seats.some(
+          (candidate) => candidate.permanentSpecialBoost,
+        );
         room.engine = createMatch({
           players: matchPlayers(room),
           config: room.settings,
           seed: freshSeed(),
+          ...(specialBoost ? { specialBoost: true } : {}),
         });
         room.matchId = crypto.randomUUID();
+        for (const candidate of room.seats) {
+          candidate.specialBoost = false;
+        }
         room.phase = 'playing';
         refreshOfflineAbort(room, now);
         room.seq += 1;
@@ -857,6 +869,9 @@ export class RoomDO extends DurableObject<Env> {
         room.phase = 'lobby';
         room.matchId = null;
         room.offlineAbortAt = null;
+        for (const candidate of room.seats) {
+          candidate.specialBoost = false;
+        }
         room.seq += 1;
         await this.persist(room, now);
         this.broadcastState(room, now, []);
@@ -973,12 +988,52 @@ export class RoomDO extends DurableObject<Env> {
         return;
       }
 
+      case 'activateBoost': {
+        if (room.phase !== 'lobby') {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            stateChanged,
+            'wrong_phase',
+            'Boost can only be activated in the lobby',
+          );
+          return;
+        }
+        if (
+          room.seats.some(
+            (candidate) => candidate.specialBoost || candidate.permanentSpecialBoost,
+          )
+        ) {
+          await this.rejectBoundCommand(
+            ws,
+            room,
+            now,
+            stateChanged,
+            'illegal_action',
+            'A special boost is already active',
+          );
+          return;
+        }
+        seat.specialBoost = true;
+        room.seq += 1;
+        await this.persist(room, now);
+        this.broadcastState(room, now, []);
+        return;
+      }
+
       case 'wallet': {
         const pointsChanged = seat.walletPoints !== msg.points;
         if (pointsChanged) {
           seat.walletPoints = msg.points;
         }
-        if (pointsChanged || stateChanged) {
+        const permanentBoostChanged =
+          msg.permanentSpecialBoost !== undefined &&
+          seat.permanentSpecialBoost !== msg.permanentSpecialBoost;
+        if (permanentBoostChanged) {
+          seat.permanentSpecialBoost = msg.permanentSpecialBoost === true;
+        }
+        if (pointsChanged || permanentBoostChanged || stateChanged) {
           room.seq += 1;
           await this.persist(room, now);
           this.broadcastState(room, now, []);
@@ -1016,6 +1071,7 @@ export class RoomDO extends DurableObject<Env> {
         tokenHash,
         now,
       });
+      seat.permanentSpecialBoost = msg.permanentSpecialBoost === true;
       const connId = crypto.randomUUID();
       seat.activeConnId = connId;
       seat.online = true;
@@ -1056,6 +1112,12 @@ export class RoomDO extends DurableObject<Env> {
           this.closeWith(other, 'replaced', CLOSE_CODES.replaced);
         }
       }
+      const permanentBoostChanged =
+        msg.permanentSpecialBoost !== undefined &&
+        seat.permanentSpecialBoost !== msg.permanentSpecialBoost;
+      if (permanentBoostChanged) {
+        seat.permanentSpecialBoost = msg.permanentSpecialBoost === true;
+      }
       const connId = crypto.randomUUID();
       seat.activeConnId = connId;
       seat.online = true;
@@ -1063,7 +1125,7 @@ export class RoomDO extends DurableObject<Env> {
       seat.lastSeenAt = now;
       touchRoom(room, now);
       const waitChanged = refreshOfflineAbort(room, now);
-      const stateChanged = !wasOnline || waitChanged;
+      const stateChanged = !wasOnline || waitChanged || permanentBoostChanged;
       if (stateChanged) {
         room.seq += 1;
       }
@@ -1111,6 +1173,8 @@ export class RoomDO extends DurableObject<Env> {
       lastSeenAt: now,
       nextRoundExtraCards: 0,
       walletPoints: 0,
+      specialBoost: false,
+      permanentSpecialBoost: msg.permanentSpecialBoost === true,
     };
     room.seats.push(seat);
     room.seq += 1;

@@ -3,11 +3,12 @@ import { evictDurableObject, runInDurableObject } from 'cloudflare:test';
 import { autoPlayActions } from '@uno/engine';
 import type {
   ErrorMessage,
-  ItemId,
+  JoinedMessage,
   PendingItemInfo,
   RoomPlayerInfo,
   RoomView,
   ServerMessage,
+  SocialItemId,
   StateMessage,
   WalletAwardInfo,
   WalletPenaltyInfo,
@@ -19,7 +20,9 @@ import {
   type RoomSnapshot,
 } from '../src/room-state';
 import {
+  applyJoined,
   clientsByPlayerId,
+  connect,
   driveToNonPlaying,
   getRoom,
   invitePlayers,
@@ -102,6 +105,8 @@ function structuralSnapshot(room: RoomSnapshot): {
   settings: RoomSnapshot['settings'];
   seatIds: string[];
   nextRoundExtraCards: number[];
+  specialBoost: boolean[];
+  permanentSpecialBoost: boolean[];
   pendingItems: PendingItemInfo[];
   walletPenalties: WalletPenaltyInfo[];
   walletAwards: WalletAwardInfo[];
@@ -115,6 +120,8 @@ function structuralSnapshot(room: RoomSnapshot): {
     settings: room.settings,
     seatIds: room.seats.map((seat) => seat.id),
     nextRoundExtraCards: room.seats.map((seat) => seat.nextRoundExtraCards),
+    specialBoost: room.seats.map((seat) => seat.specialBoost),
+    permanentSpecialBoost: room.seats.map((seat) => seat.permanentSpecialBoost),
     pendingItems: room.pendingItems,
     walletPenalties: room.walletPenalties,
     walletAwards: room.walletAwards,
@@ -122,10 +129,65 @@ function structuralSnapshot(room: RoomSnapshot): {
   };
 }
 
+async function settle(ms = 50): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function createRoomWithBoost(
+  code: string,
+  name: string,
+  permanentSpecialBoost?: boolean,
+): Promise<{ client: TestClient; joined: JoinedMessage }> {
+  const client = await connect(code);
+  client.send({
+    t: 'join',
+    create: true,
+    name,
+    ...(permanentSpecialBoost === undefined ? {} : { permanentSpecialBoost }),
+  });
+  const message = await client.next((m) => m.t === 'joined' || m.t === 'error');
+  if (message.t === 'error') {
+    throw new Error(`createRoomWithBoost failed: ${message.code} ${message.message}`);
+  }
+  if (message.t !== 'joined') throw new Error('createRoomWithBoost: expected joined');
+  applyJoined(client, message);
+  return { client, joined: message };
+}
+
+async function joinRoomWithBoost(
+  code: string,
+  name: string,
+  permanentSpecialBoost?: boolean,
+): Promise<{ client: TestClient; joined: JoinedMessage }> {
+  const client = await connect(code);
+  client.send({
+    t: 'join',
+    name,
+    ...(permanentSpecialBoost === undefined ? {} : { permanentSpecialBoost }),
+  });
+  const message = await client.next((m) => m.t === 'joined' || m.t === 'error');
+  if (message.t === 'error') {
+    throw new Error(`joinRoomWithBoost failed: ${message.code} ${message.message}`);
+  }
+  if (message.t !== 'joined') throw new Error('joinRoomWithBoost: expected joined');
+  applyJoined(client, message);
+  return { client, joined: message };
+}
+
+function specialCardCount(room: RoomSnapshot): number {
+  if (!room.engine) throw new Error('missing engine');
+  const cards = [
+    ...room.engine.players.flatMap((player) => player.hand),
+    ...room.engine.drawPile,
+    ...room.engine.discardPile,
+  ];
+  return cards.filter((card) => card.kind !== 'number').length;
+}
+
 async function useItem(
   code: string,
   buyer: TestClient,
-  itemId: ItemId,
+  itemId: SocialItemId,
   targetId: string,
   prompt: string,
 ): Promise<RoomSnapshot> {
@@ -731,6 +793,490 @@ describe('Lobby items', () => {
   });
 });
 
+describe('Special boost flags and activation', () => {
+  it('applies permanentSpecialBoost on create and join and defaults legacy joins to false', async () => {
+    const code = 'A34567';
+    const { client: host, joined: hostJoined } = await createRoomWithBoost(
+      code,
+      'Aya',
+      true,
+    );
+    expect(playerOf(hostJoined.view, host.playerId)).toMatchObject({
+      specialBoost: false,
+      permanentSpecialBoost: true,
+    });
+    expect('specialBoost' in playerOf(hostJoined.view, host.playerId)).toBe(true);
+    expect('permanentSpecialBoost' in playerOf(hostJoined.view, host.playerId)).toBe(
+      true,
+    );
+    const afterCreate = await requireRoom(code);
+    expect(seatOf(afterCreate, host.playerId)).toMatchObject({
+      specialBoost: false,
+      permanentSpecialBoost: true,
+    });
+
+    const { client: legacy, joined: legacyJoined } = await joinRoomWithBoost(
+      code,
+      'Bilal',
+    );
+    expect(playerOf(legacyJoined.view, legacy.playerId)).toMatchObject({
+      specialBoost: false,
+      permanentSpecialBoost: false,
+    });
+    expect(playerOf(legacyJoined.view, host.playerId)).toMatchObject({
+      specialBoost: false,
+      permanentSpecialBoost: true,
+    });
+
+    const { client: boosted, joined: boostedJoined } = await joinRoomWithBoost(
+      code,
+      'Chloé',
+      true,
+    );
+    expect(playerOf(boostedJoined.view, boosted.playerId)).toMatchObject({
+      specialBoost: false,
+      permanentSpecialBoost: true,
+    });
+    expect(playerOf(boostedJoined.view, legacy.playerId).permanentSpecialBoost).toBe(
+      false,
+    );
+
+    const snapshot = await requireRoom(code);
+    expect(seatOf(snapshot, legacy.playerId)).toMatchObject({
+      specialBoost: false,
+      permanentSpecialBoost: false,
+    });
+    expect(seatOf(snapshot, boosted.playerId)).toMatchObject({
+      specialBoost: false,
+      permanentSpecialBoost: true,
+    });
+  });
+
+  it('updates the permanent flag when a seat rejoins with the flag and broadcasts the change', async () => {
+    const code = 'B34567';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+    if (!a.token) throw new Error('missing token');
+    const before = await requireRoom(code);
+
+    const a2 = await connect(code);
+    a2.send({ t: 'join', token: a.token, permanentSpecialBoost: true });
+    const joined = await a2.next((m) => m.t === 'joined' || m.t === 'error');
+    if (joined.t !== 'joined') throw new Error('expected joined');
+    applyJoined(a2, joined);
+
+    expect(joined.seq).toBe(before.seq + 1);
+    expect(playerOf(joined.view, a.playerId)).toMatchObject({
+      specialBoost: false,
+      permanentSpecialBoost: true,
+    });
+    const stateB = await waitForClientSeq(b, before.seq + 1);
+    if (stateB.t !== 'state') throw new Error('expected state');
+    expect(playerOf(stateB.view, a.playerId).permanentSpecialBoost).toBe(true);
+    const after = await waitForSnapshot(code, (room) => room.seq === before.seq + 1);
+    expect(seatOf(after, a.playerId).permanentSpecialBoost).toBe(true);
+    expect(seatOf(after, a.playerId).specialBoost).toBe(false);
+    expect((await a.next((m) => m.t === 'closed'))).toMatchObject({
+      t: 'closed',
+      reason: 'replaced',
+    });
+
+    const beforeOff = await requireRoom(code);
+    const a3 = await connect(code);
+    a3.send({ t: 'join', token: a.token, permanentSpecialBoost: false });
+    const joinedOff = await a3.next((m) => m.t === 'joined' || m.t === 'error');
+    if (joinedOff.t !== 'joined') throw new Error('expected joined');
+    expect(joinedOff.seq).toBe(beforeOff.seq + 1);
+    expect(playerOf(joinedOff.view, a.playerId).permanentSpecialBoost).toBe(false);
+    const afterOff = await waitForSnapshot(
+      code,
+      (room) => room.seq === beforeOff.seq + 1,
+    );
+    expect(seatOf(afterOff, a.playerId).permanentSpecialBoost).toBe(false);
+  });
+
+  it('updates permanentSpecialBoost from wallet reports only when the flag changes', async () => {
+    const code = 'C34567';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+    const initial = await requireRoom(code);
+
+    a.send({ t: 'wallet', points: 0, permanentSpecialBoost: true });
+    const afterOn = await waitForSnapshot(
+      code,
+      (room) => room.seq === initial.seq + 1,
+    );
+    expect(seatOf(afterOn, a.playerId)).toMatchObject({
+      walletPoints: 0,
+      permanentSpecialBoost: true,
+      specialBoost: false,
+    });
+    const states = await statesFor([a, b], afterOn.seq);
+    for (const state of states) {
+      expect(state.seq).toBe(afterOn.seq);
+      expect(state.events).toEqual([]);
+      expect(playerOf(state.view, a.playerId)).toMatchObject({
+        permanentSpecialBoost: true,
+        specialBoost: false,
+      });
+    }
+
+    const bStateCount = b.messages.filter((message) => message.t === 'state').length;
+    a.send({ t: 'wallet', points: 0, permanentSpecialBoost: true });
+    await settle();
+    expect((await requireRoom(code)).seq).toBe(afterOn.seq);
+    expect(b.messages.filter((message) => message.t === 'state')).toHaveLength(
+      bStateCount,
+    );
+
+    a.send({ t: 'wallet', points: 150 });
+    const afterPoints = await waitForSnapshot(
+      code,
+      (room) => room.seq === afterOn.seq + 1,
+    );
+    expect(seatOf(afterPoints, a.playerId)).toMatchObject({
+      walletPoints: 150,
+      permanentSpecialBoost: true,
+    });
+
+    a.send({ t: 'wallet', points: 150, permanentSpecialBoost: false });
+    const afterOff = await waitForSnapshot(
+      code,
+      (room) => room.seq === afterPoints.seq + 1,
+    );
+    expect(seatOf(afterOff, a.playerId)).toMatchObject({
+      walletPoints: 150,
+      permanentSpecialBoost: false,
+    });
+    const stateOff = await waitForClientSeq(b, afterOff.seq);
+    if (stateOff.t !== 'state') throw new Error('expected state');
+    expect(playerOf(stateOff.view, a.playerId).permanentSpecialBoost).toBe(false);
+  });
+
+  it('lets a guest or the host activate a one-game boost in the lobby', async () => {
+    const guestCode = 'D34567';
+    const [hostA, guestA] = await invitePlayers(guestCode, ['Aya', 'Bilal']);
+    if (!hostA || !guestA) throw new Error('missing clients');
+    const beforeGuest = await requireRoom(guestCode);
+    guestA.send({ t: 'activateBoost' });
+    const afterGuest = await waitForSnapshot(
+      guestCode,
+      (room) => room.seq === beforeGuest.seq + 1,
+    );
+    expect(seatOf(afterGuest, guestA.playerId).specialBoost).toBe(true);
+    expect(seatOf(afterGuest, hostA.playerId).specialBoost).toBe(false);
+    const guestStates = await statesFor([hostA, guestA], afterGuest.seq);
+    for (const state of guestStates) {
+      expect(state.seq).toBe(afterGuest.seq);
+      expect(state.events).toEqual([]);
+      expect(playerOf(state.view, guestA.playerId)).toMatchObject({
+        specialBoost: true,
+        permanentSpecialBoost: false,
+      });
+      expect(playerOf(state.view, hostA.playerId).specialBoost).toBe(false);
+    }
+
+    const hostCode = 'E34567';
+    const [hostB, guestB] = await invitePlayers(hostCode, ['Chloé', 'Dina']);
+    if (!hostB || !guestB) throw new Error('missing clients');
+    const beforeHost = await requireRoom(hostCode);
+    hostB.send({ t: 'activateBoost' });
+    const afterHost = await waitForSnapshot(
+      hostCode,
+      (room) => room.seq === beforeHost.seq + 1,
+    );
+    expect(seatOf(afterHost, hostB.playerId).specialBoost).toBe(true);
+    expect(seatOf(afterHost, guestB.playerId).specialBoost).toBe(false);
+    const hostStates = await statesFor([hostB, guestB], afterHost.seq);
+    for (const state of hostStates) {
+      expect(playerOf(state.view, hostB.playerId).specialBoost).toBe(true);
+      expect(playerOf(state.view, guestB.playerId).specialBoost).toBe(false);
+    }
+  });
+
+  it('rejects activateBoost outside the lobby or when any seat is already boosted', async () => {
+    const oneGameCode = 'F34567';
+    const [a, b] = await invitePlayers(oneGameCode, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+    const beforeActivate = await requireRoom(oneGameCode);
+    b.send({ t: 'activateBoost' });
+    const boosted = await waitForSnapshot(
+      oneGameCode,
+      (room) => room.seq === beforeActivate.seq + 1,
+    );
+    await statesFor([a, b], boosted.seq);
+    const bStateCount = b.messages.filter((message) => message.t === 'state').length;
+    a.send({ t: 'activateBoost' });
+    const oneGameError = await nextError(a);
+    expect(oneGameError.code).toBe('illegal_action');
+    expect(oneGameError.message).toBe('A special boost is already active');
+    const afterRejected = await requireRoom(oneGameCode);
+    expect(afterRejected.seq).toBe(boosted.seq);
+    expect(seatOf(afterRejected, a.playerId).specialBoost).toBe(false);
+    expect(seatOf(afterRejected, b.playerId).specialBoost).toBe(true);
+    await settle();
+    expect(b.messages.filter((message) => message.t === 'state')).toHaveLength(
+      bStateCount,
+    );
+
+    const permanentCode = 'G34567';
+    const { client: permanentHost } = await createRoomWithBoost(
+      permanentCode,
+      'Aya',
+      true,
+    );
+    const { client: permanentGuest } = await joinRoomWithBoost(permanentCode, 'Bilal');
+    const beforePermanent = await requireRoom(permanentCode);
+    permanentGuest.send({ t: 'activateBoost' });
+    const permanentError = await nextError(permanentGuest);
+    expect(permanentError.code).toBe('illegal_action');
+    expect(permanentError.message).toBe('A special boost is already active');
+    const afterPermanent = await requireRoom(permanentCode);
+    expect(afterPermanent.seq).toBe(beforePermanent.seq);
+    expect(seatOf(afterPermanent, permanentGuest.playerId).specialBoost).toBe(false);
+    expect(seatOf(afterPermanent, permanentHost.playerId).permanentSpecialBoost).toBe(
+      true,
+    );
+
+    const playingCode = 'H34567';
+    const [host, guest] = await invitePlayers(playingCode, ['Aya', 'Bilal']);
+    if (!host || !guest) throw new Error('missing clients');
+    const started = await startGame(playingCode, host);
+    await statesFor([host, guest], started.seq);
+    const beforePlaying = await requireRoom(playingCode);
+    guest.send({ t: 'activateBoost' });
+    const playingError = await nextError(guest);
+    expect(playingError.code).toBe('wrong_phase');
+    expect(playingError.message).toBe('Boost can only be activated in the lobby');
+    const afterPlaying = await requireRoom(playingCode);
+    expect(afterPlaying.seq).toBe(beforePlaying.seq);
+    expect(afterPlaying.phase).toBe('playing');
+    expect(seatOf(afterPlaying, guest.playerId).specialBoost).toBe(false);
+  });
+
+  it('starts an unboosted match with 32 special cards and no engine boost flag', async () => {
+    const code = 'J34567';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+    const started = await startGame(code, a);
+    const engine = started.engine;
+    if (!engine) throw new Error('missing engine');
+    expect(engine.specialBoost).toBeUndefined();
+    expect(specialCardCount(started)).toBe(32);
+    expect108Conserved(started);
+    expect(
+      started.seats.every(
+        (seat) => seat.specialBoost === false && seat.permanentSpecialBoost === false,
+      ),
+    ).toBe(true);
+    const states = await statesFor([a, b], started.seq);
+    for (const state of states) {
+      expect(
+        state.view.players.every(
+          (player) =>
+            player.specialBoost === false && player.permanentSpecialBoost === false,
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it('starts a one-game boosted match with 48 special cards and clears the one-game flag', async () => {
+    const code = 'K34567';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+    const beforeActivate = await requireRoom(code);
+    b.send({ t: 'activateBoost' });
+    await waitForSnapshot(code, (room) => room.seq === beforeActivate.seq + 1);
+
+    const started = await startGame(code, a);
+    const engine = started.engine;
+    if (!engine) throw new Error('missing engine');
+    expect(engine.specialBoost).toBe(true);
+    expect(specialCardCount(started)).toBe(48);
+    expect108Conserved(started);
+    expect(seatOf(started, a.playerId).specialBoost).toBe(false);
+    expect(seatOf(started, b.playerId).specialBoost).toBe(false);
+    expect(seatOf(started, a.playerId).permanentSpecialBoost).toBe(false);
+    expect(seatOf(started, b.playerId).permanentSpecialBoost).toBe(false);
+    const states = await statesFor([a, b], started.seq);
+    for (const state of states) {
+      expect(
+        state.view.players.every(
+          (player) =>
+            player.specialBoost === false && player.permanentSpecialBoost === false,
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it('starts a permanent boosted match with 48 special cards and retains the permanent flag', async () => {
+    const code = 'M34567';
+    const { client: host } = await createRoomWithBoost(code, 'Aya', true);
+    const { client: guest } = await joinRoomWithBoost(code, 'Bilal');
+    const started = await startGame(code, host);
+    const engine = started.engine;
+    if (!engine) throw new Error('missing engine');
+    expect(engine.specialBoost).toBe(true);
+    expect(specialCardCount(started)).toBe(48);
+    expect108Conserved(started);
+    expect(seatOf(started, host.playerId)).toMatchObject({
+      specialBoost: false,
+      permanentSpecialBoost: true,
+    });
+    expect(seatOf(started, guest.playerId)).toMatchObject({
+      specialBoost: false,
+      permanentSpecialBoost: false,
+    });
+    const states = await statesFor([host, guest], started.seq);
+    for (const state of states) {
+      expect(playerOf(state.view, host.playerId)).toMatchObject({
+        specialBoost: false,
+        permanentSpecialBoost: true,
+      });
+      expect(playerOf(state.view, guest.playerId).permanentSpecialBoost).toBe(false);
+    }
+  });
+
+  it('does not carry a one-game boost into a rematch', async () => {
+    const code = 'N34567';
+    const [a, b] = await invitePlayers(code, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+    const beforeActivate = await requireRoom(code);
+    b.send({ t: 'activateBoost' });
+    await waitForSnapshot(code, (room) => room.seq === beforeActivate.seq + 1);
+    const started = await startGame(code, a);
+    expect(specialCardCount(started)).toBe(48);
+
+    const ended = await driveToNonPlaying(code, clientsByPlayerId([a, b]));
+    expect(ended.phase).toBe('matchOver');
+    const beforeRematch = await requireRoom(code);
+    b.send({ t: 'rematch' });
+    const rematch = await waitForSnapshot(
+      code,
+      (room) => room.seq === beforeRematch.seq + 1 && room.phase === 'playing',
+    );
+    expect(rematch.engine?.specialBoost).toBeUndefined();
+    expect(specialCardCount(rematch)).toBe(32);
+    expect108Conserved(rematch);
+    expect(
+      rematch.seats.every(
+        (seat) => seat.specialBoost === false && seat.permanentSpecialBoost === false,
+      ),
+    ).toBe(true);
+    const states = await statesFor([a, b], rematch.seq);
+    for (const state of states) {
+      expect(
+        state.view.players.every(
+          (player) =>
+            player.specialBoost === false && player.permanentSpecialBoost === false,
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it('applies a permanent boost to a rematch even without a one-game activation', async () => {
+    const code = 'P34567';
+    const { client: host } = await createRoomWithBoost(code, 'Aya', true);
+    const { client: guest } = await joinRoomWithBoost(code, 'Bilal');
+    const started = await startGame(code, host);
+    expect(specialCardCount(started)).toBe(48);
+
+    const ended = await driveToNonPlaying(
+      code,
+      clientsByPlayerId([host, guest]),
+    );
+    expect(ended.phase).toBe('matchOver');
+    const beforeRematch = await requireRoom(code);
+    guest.send({ t: 'rematch' });
+    const rematch = await waitForSnapshot(
+      code,
+      (room) => room.seq === beforeRematch.seq + 1 && room.phase === 'playing',
+    );
+    expect(rematch.engine?.specialBoost).toBe(true);
+    expect(specialCardCount(rematch)).toBe(48);
+    expect108Conserved(rematch);
+    expect(seatOf(rematch, host.playerId)).toMatchObject({
+      specialBoost: false,
+      permanentSpecialBoost: true,
+    });
+    expect(seatOf(rematch, guest.playerId)).toMatchObject({
+      specialBoost: false,
+      permanentSpecialBoost: false,
+    });
+    const states = await statesFor([host, guest], rematch.seq);
+    for (const state of states) {
+      expect(playerOf(state.view, host.playerId)).toMatchObject({
+        specialBoost: false,
+        permanentSpecialBoost: true,
+      });
+    }
+  });
+
+  it('keeps the permanent flag in the lobby after the match and clears one-game boost', async () => {
+    const permanentCode = 'Q34567';
+    const { client: host } = await createRoomWithBoost(permanentCode, 'Aya', true);
+    const { client: guest } = await joinRoomWithBoost(permanentCode, 'Bilal');
+    const started = await startGame(permanentCode, host);
+    expect(specialCardCount(started)).toBe(48);
+    const ended = await driveToNonPlaying(
+      permanentCode,
+      clientsByPlayerId([host, guest]),
+    );
+    expect(ended.phase).toBe('matchOver');
+
+    const beforeBack = await requireRoom(permanentCode);
+    host.send({ t: 'backToLobby' });
+    const lobby = await waitForSnapshot(
+      permanentCode,
+      (room) => room.seq === beforeBack.seq + 1 && room.phase === 'lobby',
+    );
+    expect(seatOf(lobby, host.playerId)).toMatchObject({
+      specialBoost: false,
+      permanentSpecialBoost: true,
+    });
+    expect(seatOf(lobby, guest.playerId)).toMatchObject({
+      specialBoost: false,
+      permanentSpecialBoost: false,
+    });
+    const states = await statesFor([host, guest], lobby.seq);
+    for (const state of states) {
+      expect(state.view.phase).toBe('lobby');
+      expect(playerOf(state.view, host.playerId)).toMatchObject({
+        specialBoost: false,
+        permanentSpecialBoost: true,
+      });
+    }
+
+    const oneGameCode = 'R34567';
+    const [a, b] = await invitePlayers(oneGameCode, ['Aya', 'Bilal']);
+    if (!a || !b) throw new Error('missing clients');
+    const beforeActivate = await requireRoom(oneGameCode);
+    b.send({ t: 'activateBoost' });
+    await waitForSnapshot(
+      oneGameCode,
+      (room) => room.seq === beforeActivate.seq + 1,
+    );
+    const oneGameStarted = await startGame(oneGameCode, a);
+    expect(specialCardCount(oneGameStarted)).toBe(48);
+    const oneGameEnded = await driveToNonPlaying(
+      oneGameCode,
+      clientsByPlayerId([a, b]),
+    );
+    expect(oneGameEnded.phase).toBe('matchOver');
+    const beforeOneGameBack = await requireRoom(oneGameCode);
+    a.send({ t: 'backToLobby' });
+    const oneGameLobby = await waitForSnapshot(
+      oneGameCode,
+      (room) => room.seq === beforeOneGameBack.seq + 1 && room.phase === 'lobby',
+    );
+    expect(
+      oneGameLobby.seats.every(
+        (seat) => seat.specialBoost === false && seat.permanentSpecialBoost === false,
+      ),
+    ).toBe(true);
+  });
+});
+
 describe('Match ids', () => {
   it('assigns a fresh UUID matchId on startGame, keeps it through actions and eviction, and rotates it on rematch', async () => {
     const code = 'T23456';
@@ -874,12 +1420,16 @@ describe('Legacy snapshot normalization', () => {
     expect(room.walletAwards).toEqual([]);
     expect(room.matchId).toBeNull();
     expect(seat.nextRoundExtraCards).toBe(0);
+    expect(seat.specialBoost).toBe(false);
+    expect(seat.permanentSpecialBoost).toBe(false);
 
     Reflect.deleteProperty(room, 'pendingItems');
     Reflect.deleteProperty(room, 'walletPenalties');
     Reflect.deleteProperty(room, 'walletAwards');
     Reflect.deleteProperty(room, 'matchId');
     Reflect.deleteProperty(seat, 'nextRoundExtraCards');
+    Reflect.deleteProperty(seat, 'specialBoost');
+    Reflect.deleteProperty(seat, 'permanentSpecialBoost');
 
     const normalized = normalizeRoomSnapshot(room);
     expect(normalized).toBe(room);
@@ -890,6 +1440,8 @@ describe('Legacy snapshot normalization', () => {
     const normalizedSeat = normalized.seats[0];
     if (!normalizedSeat) throw new Error('missing seat');
     expect(normalizedSeat.nextRoundExtraCards).toBe(0);
+    expect(normalizedSeat.specialBoost).toBe(false);
+    expect(normalizedSeat.permanentSpecialBoost).toBe(false);
 
     normalized.pendingItems.push({
       id: 'p1',
@@ -901,12 +1453,16 @@ describe('Legacy snapshot normalization', () => {
     normalized.walletPenalties.push({ id: 'w1', playerId: 'seat-b', points: -100 });
     normalized.walletAwards.push({ id: 'a1', playerId: 'seat-a', points: 249 });
     normalizedSeat.nextRoundExtraCards = 7;
+    normalizedSeat.specialBoost = true;
+    normalizedSeat.permanentSpecialBoost = true;
 
     const again = normalizeRoomSnapshot(normalized);
     expect(again.pendingItems).toHaveLength(1);
     expect(again.walletPenalties).toHaveLength(1);
     expect(again.walletAwards).toEqual([{ id: 'a1', playerId: 'seat-a', points: 249 }]);
     expect(again.seats[0]?.nextRoundExtraCards).toBe(7);
+    expect(again.seats[0]?.specialBoost).toBe(true);
+    expect(again.seats[0]?.permanentSpecialBoost).toBe(true);
   });
 
   it('serves a legacy stored snapshot with defaulted fields on the next bound command', async () => {
@@ -926,6 +1482,8 @@ describe('Legacy snapshot normalization', () => {
       for (const candidate of seats) {
         if (candidate !== null && typeof candidate === 'object') {
           delete (candidate as Record<string, unknown>).nextRoundExtraCards;
+          delete (candidate as Record<string, unknown>).specialBoost;
+          delete (candidate as Record<string, unknown>).permanentSpecialBoost;
         }
       }
       await state.storage.put(ROOM_KEY, raw);
@@ -936,7 +1494,14 @@ describe('Legacy snapshot normalization', () => {
     expect('walletPenalties' in before).toBe(false);
     expect('walletAwards' in before).toBe(false);
     expect('matchId' in before).toBe(false);
-    expect(before.seats.every((seat) => !('nextRoundExtraCards' in seat))).toBe(true);
+    expect(
+      before.seats.every(
+        (seat) =>
+          !('nextRoundExtraCards' in seat) &&
+          !('specialBoost' in seat) &&
+          !('permanentSpecialBoost' in seat),
+      ),
+    ).toBe(true);
 
     a.send({
       t: 'useItem',
@@ -950,14 +1515,28 @@ describe('Legacy snapshot normalization', () => {
     expect(after.walletPenalties).toEqual([]);
     expect(after.walletAwards).toEqual([]);
     expect(after.matchId).toBeNull();
-    expect(after.seats.every((seat) => seat.nextRoundExtraCards === 0)).toBe(true);
+    expect(
+      after.seats.every(
+        (seat) =>
+          seat.nextRoundExtraCards === 0 &&
+          seat.specialBoost === false &&
+          seat.permanentSpecialBoost === false,
+      ),
+    ).toBe(true);
 
     const stored = await requireRoom(code);
     expect(stored.pendingItems).toEqual([pending]);
     expect(stored.walletPenalties).toEqual([]);
     expect(stored.walletAwards).toEqual([]);
     expect(stored.matchId).toBeNull();
-    expect(stored.seats.every((seat) => seat.nextRoundExtraCards === 0)).toBe(true);
+    expect(
+      stored.seats.every(
+        (seat) =>
+          seat.nextRoundExtraCards === 0 &&
+          seat.specialBoost === false &&
+          seat.permanentSpecialBoost === false,
+      ),
+    ).toBe(true);
 
     const states = await statesFor([a, b], after.seq);
     for (const state of states) {
@@ -965,9 +1544,14 @@ describe('Legacy snapshot normalization', () => {
       expect(state.view.walletPenalties).toEqual([]);
       expect(state.view.walletAwards).toEqual([]);
       expect('matchId' in state.view).toBe(false);
-      expect(state.view.players.every((player) => player.nextRoundExtraCards === 0)).toBe(
-        true,
-      );
+      expect(
+        state.view.players.every(
+          (player) =>
+            player.nextRoundExtraCards === 0 &&
+            player.specialBoost === false &&
+            player.permanentSpecialBoost === false,
+        ),
+      ).toBe(true);
     }
   });
 });

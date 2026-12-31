@@ -19,6 +19,8 @@ export interface SeatState {
   lastSeenAt: number;
   nextRoundExtraCards: number;
   walletPoints: number;
+  specialBoost: boolean;
+  permanentSpecialBoost: boolean;
 }
 
 export interface PendingItemState {
@@ -80,6 +82,8 @@ export function normalizeRoomSnapshot(room: RoomSnapshot): RoomSnapshot {
     seat.walletPoints = Number.isFinite(seat.walletPoints)
       ? Math.max(0, Math.floor(seat.walletPoints))
       : 0;
+    seat.specialBoost ??= false;
+    seat.permanentSpecialBoost ??= false;
   }
   return room;
 }
@@ -103,6 +107,8 @@ export function createLobbyRoom(input: {
     lastSeenAt: input.now,
     nextRoundExtraCards: 0,
     walletPoints: 0,
+    specialBoost: false,
+    permanentSpecialBoost: false,
   };
   const room: RoomSnapshot = {
     code: input.code,

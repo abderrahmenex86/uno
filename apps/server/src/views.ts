@@ -23,6 +23,8 @@ export function buildRoomView(room: RoomSnapshot, viewerId: string, now: number)
         score: enginePlayer?.score ?? 0,
         nextRoundExtraCards: seat.nextRoundExtraCards ?? 0,
         walletPoints: seat.walletPoints ?? 0,
+        specialBoost: seat.specialBoost === true,
+        permanentSpecialBoost: seat.permanentSpecialBoost === true,
       };
     }),
     you: {
