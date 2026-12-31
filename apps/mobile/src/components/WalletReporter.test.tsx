@@ -168,7 +168,9 @@ describe('WalletReporter', () => {
       });
     });
 
-    expect(socket.sent).toEqual([{ t: 'wallet', points: 120 }]);
+    expect(socket.sent).toEqual([
+      { t: 'wallet', points: 120, permanentSpecialBoost: false },
+    ]);
   });
 
   it('reports again whenever wallet points change while synced', async () => {
@@ -189,14 +191,47 @@ describe('WalletReporter', () => {
         view: makeView(),
       });
     });
-    expect(socket.sent).toEqual([{ t: 'wallet', points: 120 }]);
+    expect(socket.sent).toEqual([
+      { t: 'wallet', points: 120, permanentSpecialBoost: false },
+    ]);
 
     await act(async () => {
       useWalletStore.setState({ points: 250 });
     });
     expect(socket.sent).toEqual([
-      { t: 'wallet', points: 120 },
-      { t: 'wallet', points: 250 },
+      { t: 'wallet', points: 120, permanentSpecialBoost: false },
+      { t: 'wallet', points: 250, permanentSpecialBoost: false },
+    ]);
+  });
+
+  it('reports permanentSpecialBoost and re-reports when it changes', async () => {
+    const { session, sockets } = makeSession();
+    useWalletStore.setState({ points: 120, permanentSpecialBoost: false });
+
+    await render(<WalletReporter session={session} />);
+    await act(async () => {
+      session.getState().joinRoom('K7M2QX', 'Aya');
+    });
+    const socket = lastSocket(sockets);
+    await act(async () => {
+      socket.open();
+      socket.emitMessage({
+        t: 'joined',
+        token: 'tok1',
+        seq: 1,
+        view: makeView(),
+      });
+    });
+    expect(socket.sent).toEqual([
+      { t: 'wallet', points: 120, permanentSpecialBoost: false },
+    ]);
+
+    await act(async () => {
+      useWalletStore.setState({ permanentSpecialBoost: true });
+    });
+    expect(socket.sent).toEqual([
+      { t: 'wallet', points: 120, permanentSpecialBoost: false },
+      { t: 'wallet', points: 120, permanentSpecialBoost: true },
     ]);
   });
 
@@ -236,7 +271,9 @@ describe('WalletReporter', () => {
         view: makeView(),
       });
     });
-    expect(socket.sent).toEqual([{ t: 'wallet', points: 140 }]);
+    expect(socket.sent).toEqual([
+      { t: 'wallet', points: 140, permanentSpecialBoost: false },
+    ]);
 
     await act(async () => {
       socket.emitStatus('reconnecting');
@@ -244,7 +281,9 @@ describe('WalletReporter', () => {
     await act(async () => {
       useWalletStore.setState({ points: 150 });
     });
-    expect(socket.sent).toEqual([{ t: 'wallet', points: 140 }]);
+    expect(socket.sent).toEqual([
+      { t: 'wallet', points: 140, permanentSpecialBoost: false },
+    ]);
 
     await act(async () => {
       socket.open();
@@ -256,8 +295,8 @@ describe('WalletReporter', () => {
       });
     });
     expect(socket.sent).toEqual([
-      { t: 'wallet', points: 140 },
-      { t: 'wallet', points: 150 },
+      { t: 'wallet', points: 140, permanentSpecialBoost: false },
+      { t: 'wallet', points: 150, permanentSpecialBoost: false },
     ]);
 
     await act(async () => {
@@ -267,8 +306,8 @@ describe('WalletReporter', () => {
       useWalletStore.setState({ points: 200 });
     });
     expect(socket.sent).toEqual([
-      { t: 'wallet', points: 140 },
-      { t: 'wallet', points: 150 },
+      { t: 'wallet', points: 140, permanentSpecialBoost: false },
+      { t: 'wallet', points: 150, permanentSpecialBoost: false },
       { t: 'leaveRoom' },
     ]);
   });
@@ -294,7 +333,9 @@ describe('WalletReporter', () => {
       });
     });
 
-    expect(socket.sent).toEqual([{ t: 'wallet', points: 120 }]);
+    expect(socket.sent).toEqual([
+      { t: 'wallet', points: 120, permanentSpecialBoost: false },
+    ]);
   });
 
   it('never reports during Training', async () => {

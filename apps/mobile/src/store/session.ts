@@ -7,6 +7,7 @@ import type {
   RoomView,
   RulesConfig,
   RulesConfigPatch,
+  SeerPlayerHand,
   ServerMessage,
   SocialItemId,
 } from '@uno/protocol';
@@ -29,7 +30,7 @@ import {
 } from '@/storage/profile';
 import { useProfile } from '@/store/profile';
 import { useRulesStore } from '@/store/rules';
-import { syncWalletFromView } from '@/store/wallet';
+import { syncWalletFromView, useWalletStore } from '@/store/wallet';
 
 export type SessionStatus = 'idle' | ConnectionStatus;
 
@@ -59,6 +60,7 @@ export interface SessionState {
   notice: string | null;
   terminal: ClosedReason | null;
   reveal: ChallengeReveal | null;
+  seerReveal: SeerPlayerHand[] | null;
   createRoom(name: string, rules?: RulesConfig): void;
   joinRoom(code: string, name: string): void;
   rejoinRoom(code: string, token: string, name: string): void;
@@ -73,12 +75,15 @@ export interface SessionState {
   sendAction(action: Action): void;
   useItem(itemId: SocialItemId, targetId: string, prompt: string): boolean;
   respondItem(pendingItemId: string, done: boolean): boolean;
+  useSeer(): boolean;
+  activateBoost(): boolean;
   forfeit(): boolean;
-  reportWallet(points: number): boolean;
+  reportWallet(points: number, permanentSpecialBoost: boolean): boolean;
   setForeground(foreground: boolean): void;
   toast(message: string): void;
   dismissToast(id: number): void;
   dismissReveal(): void;
+  dismissSeerReveal(): void;
   clearNotice(): void;
   reset(): void;
   handleServerMessage(message: ServerMessage): void;
@@ -117,6 +122,7 @@ function cleanState() {
     notice: null as string | null,
     terminal: null as ClosedReason | null,
     reveal: null as ChallengeReveal | null,
+    seerReveal: null as SeerPlayerHand[] | null,
   };
 }
 
@@ -200,6 +206,7 @@ export function createSessionStore(
     let createAttempts = 0;
     let toastCounter = 0;
     let joinTimer: ReturnType<typeof setTimeout> | null = null;
+    let pendingBoost = false;
 
     function nextToast(message: string): Toast {
       toastCounter += 1;
@@ -243,6 +250,7 @@ export function createSessionStore(
           notice: 'Could not reach the server',
           events: [],
           reveal: null,
+          seerReveal: null,
         });
       }, JOIN_TIMEOUT_MS);
     }
@@ -255,19 +263,36 @@ export function createSessionStore(
       sessionToken = null;
       pendingCreateRules = null;
       createAttempts = 0;
+      pendingBoost = false;
     }
 
     function currentJoinMessage(): ClientMessage {
+      const permanentSpecialBoost =
+        useWalletStore.getState().permanentSpecialBoost;
       if (sessionToken !== null) {
-        return { t: 'join', token: sessionToken };
+        return { t: 'join', token: sessionToken, permanentSpecialBoost };
       }
       if (mode === 'create') {
-        return { t: 'join', create: true, name: joinName };
+        return {
+          t: 'join',
+          create: true,
+          name: joinName,
+          permanentSpecialBoost,
+        };
       }
       if (mode === 'token' && joinToken !== null) {
-        return { t: 'join', token: joinToken };
+        return { t: 'join', token: joinToken, permanentSpecialBoost };
       }
-      return { t: 'join', name: joinName };
+      return { t: 'join', name: joinName, permanentSpecialBoost };
+    }
+
+    function currentWalletFrame(): ClientMessage {
+      const wallet = useWalletStore.getState();
+      return {
+        t: 'wallet',
+        points: wallet.points,
+        permanentSpecialBoost: wallet.permanentSpecialBoost,
+      };
     }
 
     function openSocket(code: string): void {
@@ -306,6 +331,7 @@ export function createSessionStore(
     function failJoin(code: ErrorCode): void {
       clearSocket();
       pendingCreateRules = null;
+      pendingBoost = false;
       set({
         joining: false,
         status: 'closed',
@@ -317,6 +343,7 @@ export function createSessionStore(
         notice: joinErrorCopy(code),
         events: [],
         reveal: null,
+        seerReveal: null,
       });
     }
 
@@ -401,6 +428,7 @@ export function createSessionStore(
           seq: 0,
           events: [],
           reveal: null,
+          seerReveal: null,
           joining: false,
           status: 'closed',
           synced: false,
@@ -432,10 +460,16 @@ export function createSessionStore(
       },
 
       startGame: () => {
+        if (!sendCommand(currentWalletFrame())) {
+          return;
+        }
         sendCommand({ t: 'startGame' });
       },
 
       rematch: () => {
+        if (!sendCommand(currentWalletFrame())) {
+          return;
+        }
         sendCommand({ t: 'rematch' });
       },
 
@@ -457,9 +491,20 @@ export function createSessionStore(
       respondItem: (pendingItemId, done) =>
         sendCommand({ t: 'respondItem', pendingItemId, done }),
 
+      useSeer: () => sendCommand({ t: 'useSeer' }),
+
+      activateBoost: () => {
+        const sent = sendCommand({ t: 'activateBoost' });
+        if (sent) {
+          pendingBoost = true;
+        }
+        return sent;
+      },
+
       forfeit: () => sendCommand({ t: 'forfeit' }),
 
-      reportWallet: (points) => sendCommand({ t: 'wallet', points }),
+      reportWallet: (points, permanentSpecialBoost) =>
+        sendCommand({ t: 'wallet', points, permanentSpecialBoost }),
 
       setForeground: (foreground) => {
         socket?.setForeground(foreground);
@@ -481,6 +526,10 @@ export function createSessionStore(
         set({ reveal: null });
       },
 
+      dismissSeerReveal: () => {
+        set({ seerReveal: null });
+      },
+
       clearNotice: () => {
         set({ notice: null });
       },
@@ -500,6 +549,7 @@ export function createSessionStore(
           createAttempts = 0;
           const createRules = mode === 'create' ? pendingCreateRules : null;
           pendingCreateRules = null;
+          pendingBoost = false;
           if (activeToken !== null) {
             const savedAt = deps.now();
             void Promise.resolve(
@@ -521,6 +571,7 @@ export function createSessionStore(
             terminal: null,
             notice: null,
             reveal: null,
+            seerReveal: null,
             events: [],
             eventKey: state.eventKey + 1,
           }));
@@ -572,9 +623,29 @@ export function createSessionStore(
               );
             }
           }
+          if (
+            message.events.some(
+              (event) =>
+                event.type === 'shieldUsed' &&
+                event.playerId === message.view.you.id,
+            )
+          ) {
+            useWalletStore.getState().consumeItem('shield');
+          }
+          if (
+            pendingBoost &&
+            message.view.players.some(
+              (player) =>
+                player.id === message.view.you.id &&
+                player.specialBoost === true,
+            )
+          ) {
+            pendingBoost = false;
+            useWalletStore.getState().consumeItem('boost');
+          }
           const revealPatch =
             message.view.phase !== 'playing'
-              ? { reveal: null }
+              ? { reveal: null, seerReveal: null }
               : revealFromEvents !== undefined
                 ? { reveal: revealFromEvents }
                 : {};
@@ -598,6 +669,7 @@ export function createSessionStore(
         }
 
         if (message.t === 'error') {
+          pendingBoost = false;
           const state = get();
           if (!state.synced) {
             if (state.view === null && state.joining) {
@@ -642,6 +714,7 @@ export function createSessionStore(
                   seq: 0,
                   events: [],
                   reveal: null,
+                  seerReveal: null,
                   joining: false,
                   status: 'closed',
                   synced: false,
@@ -660,6 +733,7 @@ export function createSessionStore(
                   seq: 0,
                   events: [],
                   reveal: null,
+                  seerReveal: null,
                   joining: false,
                   status: 'closed',
                   synced: false,
@@ -674,6 +748,7 @@ export function createSessionStore(
                 seq: 0,
                 events: [],
                 reveal: null,
+                seerReveal: null,
                 joining: false,
                 status: 'closed',
                 synced: false,
@@ -691,6 +766,16 @@ export function createSessionStore(
           return;
         }
 
+        if (message.t === 'seer') {
+          const players: SeerPlayerHand[] = message.players.map((player) => ({
+            ...player,
+            cards: player.cards.map((card) => ({ ...card })),
+          }));
+          useWalletStore.getState().consumeItem('seer');
+          set({ seerReveal: players });
+          return;
+        }
+
         if (message.t === 'closed') {
           clearSocket();
           clearJoinContext();
@@ -701,6 +786,7 @@ export function createSessionStore(
             seq: 0,
             events: [],
             reveal: null,
+            seerReveal: null,
             joining: false,
             status: 'closed',
             synced: false,

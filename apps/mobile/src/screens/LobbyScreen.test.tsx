@@ -701,7 +701,10 @@ describe('LobbyScreen (connected)', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: 'Start game' }));
 
-    expect(socket.sent).toEqual([{ t: 'startGame' }]);
+    expect(socket.sent).toEqual([
+      { t: 'wallet', points: 0, permanentSpecialBoost: false },
+      { t: 'startGame' },
+    ]);
   });
 
   it('sends updateSettings when the host toggles a rule', async () => {

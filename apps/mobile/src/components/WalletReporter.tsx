@@ -13,17 +13,20 @@ export function WalletReporter({
   const status = session((state) => state.status);
   const synced = session((state) => state.synced);
   const points = useWalletStore((state) => state.points);
+  const permanentSpecialBoost = useWalletStore(
+    (state) => state.permanentSpecialBoost,
+  );
 
   useEffect(() => {
     if (status !== 'open' || !synced) {
       return;
     }
     try {
-      session.getState().reportWallet(points);
+      session.getState().reportWallet(points, permanentSpecialBoost);
     } catch {
       // Reporting is best effort and must never break rendering.
     }
-  }, [session, status, synced, points]);
+  }, [session, status, synced, points, permanentSpecialBoost]);
 
   return null;
 }

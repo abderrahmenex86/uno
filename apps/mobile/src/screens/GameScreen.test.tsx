@@ -1560,7 +1560,11 @@ describe('GameScreen', () => {
     await fireEvent.press(
       screen.getByRole('button', { name: 'Back to lobby' }),
     );
-    expect(socket.sent).toEqual([{ t: 'rematch' }, { t: 'backToLobby' }]);
+    expect(socket.sent).toEqual([
+      { t: 'wallet', points: 0, permanentSpecialBoost: false },
+      { t: 'rematch' },
+      { t: 'backToLobby' },
+    ]);
   });
 
   it('shows Back to lobby to non-host players at matchOver from the result sheet and menu', async () => {

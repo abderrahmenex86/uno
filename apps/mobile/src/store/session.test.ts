@@ -7,6 +7,7 @@ import type {
   PublicEvent,
   RoomView,
   RulesConfig,
+  SeerPlayerHand,
   ServerMessage,
 } from '@uno/protocol';
 
@@ -32,6 +33,7 @@ class FakeSocket implements RoomSocketLike {
   closed = 0;
   connectCalls = 0;
   foregroundCalls: boolean[] = [];
+  allowSend = true;
 
   constructor(options: RoomSocketOptions) {
     this.options = options;
@@ -43,7 +45,7 @@ class FakeSocket implements RoomSocketLike {
 
   send(message: ClientMessage): boolean {
     this.sent.push(message);
-    return true;
+    return this.allowSend;
   }
 
   close(): void {
@@ -255,6 +257,32 @@ function roundOverView(
   });
 }
 
+function lobbyViewWithBoost(playerId = 'p1'): RoomView {
+  const view = makeView();
+  return {
+    ...view,
+    players: view.players.map((player) =>
+      player.id === playerId ? { ...player, specialBoost: true } : player,
+    ),
+  };
+}
+
+const EMPTY_INVENTORY = {
+  truth: 0,
+  dare: 0,
+  seer: 0,
+  shield: 0,
+  boost: 0,
+};
+
+function setInventory(
+  overrides: Partial<Record<keyof typeof EMPTY_INVENTORY, number>>,
+): void {
+  useWalletStore.setState({
+    inventory: { ...EMPTY_INVENTORY, ...overrides },
+  });
+}
+
 function openRoom(
   harness: Harness,
   view: RoomView = makeView(),
@@ -287,6 +315,7 @@ describe('session store', () => {
         t: 'join',
         create: true,
         name: 'Aya',
+        permanentSpecialBoost: false,
       });
 
       const view = makeView({ code: 'AAAAAA' });
@@ -337,6 +366,7 @@ describe('session store', () => {
         t: 'join',
         create: true,
         name: 'Aya',
+        permanentSpecialBoost: false,
       });
 
       const view = makeView({ code: 'BBBBBB' });
@@ -396,7 +426,11 @@ describe('session store', () => {
       expect(socket.options.url).toBe(
         roomSocketUrl(getServerUrl(), 'K7M2QX'),
       );
-      expect(socket.joinMessage()).toEqual({ t: 'join', name: 'Yacine' });
+      expect(socket.joinMessage()).toEqual({
+        t: 'join',
+        name: 'Yacine',
+        permanentSpecialBoost: false,
+      });
     });
 
     it('rejects an invalid room code without creating a socket', () => {
@@ -470,7 +504,11 @@ describe('session store', () => {
       expect(first.options.url).toBe(
         roomSocketUrl(getServerUrl(), 'K7M2QX'),
       );
-      expect(first.joinMessage()).toEqual({ t: 'join', token: 'tokOld' });
+      expect(first.joinMessage()).toEqual({
+        t: 'join',
+        token: 'tokOld',
+        permanentSpecialBoost: false,
+      });
 
       first.open();
       first.emitMessage({
@@ -492,7 +530,11 @@ describe('session store', () => {
       expect(second.options.url).toBe(
         roomSocketUrl(getServerUrl(), 'K7M2QX'),
       );
-      expect(second.joinMessage()).toEqual({ t: 'join', name: 'Aya' });
+      expect(second.joinMessage()).toEqual({
+        t: 'join',
+        name: 'Aya',
+        permanentSpecialBoost: false,
+      });
 
       const view = makeView({ code: 'K7M2QX' });
       second.emitMessage({ t: 'joined', token: 'tokNew', seq: 1, view });
@@ -523,7 +565,11 @@ describe('session store', () => {
         name: 'Aya',
         savedAt: h.now(),
       });
-      expect(socket.joinMessage()).toEqual({ t: 'join', token: 'tokOld' });
+      expect(socket.joinMessage()).toEqual({
+        t: 'join',
+        token: 'tokOld',
+        permanentSpecialBoost: false,
+      });
     });
 
     it('rejects an invalid rejoin code without creating a socket', () => {
@@ -809,13 +855,13 @@ describe('session store', () => {
       const socket = openRoom(h);
 
       expect(h.store.getState().forfeit()).toBe(true);
-      expect(h.store.getState().reportWallet(120)).toBe(true);
-      expect(h.store.getState().reportWallet(0)).toBe(true);
+      expect(h.store.getState().reportWallet(120, true)).toBe(true);
+      expect(h.store.getState().reportWallet(0, false)).toBe(true);
 
       expect(socket.sent).toEqual([
         { t: 'forfeit' },
-        { t: 'wallet', points: 120 },
-        { t: 'wallet', points: 0 },
+        { t: 'wallet', points: 120, permanentSpecialBoost: true },
+        { t: 'wallet', points: 0, permanentSpecialBoost: false },
       ]);
     });
 
@@ -823,16 +869,16 @@ describe('session store', () => {
       const h = createHarness();
 
       expect(h.store.getState().forfeit()).toBe(false);
-      expect(h.store.getState().reportWallet(50)).toBe(false);
+      expect(h.store.getState().reportWallet(50, false)).toBe(false);
 
       h.store.getState().joinRoom('K7M2QX', 'Aya');
       const socket = h.lastSocket();
       expect(h.store.getState().forfeit()).toBe(false);
-      expect(h.store.getState().reportWallet(50)).toBe(false);
+      expect(h.store.getState().reportWallet(50, false)).toBe(false);
 
       socket.open();
       expect(h.store.getState().forfeit()).toBe(false);
-      expect(h.store.getState().reportWallet(50)).toBe(false);
+      expect(h.store.getState().reportWallet(50, false)).toBe(false);
       expect(socket.sent).toEqual([]);
 
       socket.emitMessage({
@@ -842,19 +888,19 @@ describe('session store', () => {
         view: makeView(),
       });
       expect(h.store.getState().forfeit()).toBe(true);
-      expect(h.store.getState().reportWallet(50)).toBe(true);
+      expect(h.store.getState().reportWallet(50, false)).toBe(true);
 
       socket.emitStatus('reconnecting');
       expect(h.store.getState().forfeit()).toBe(false);
-      expect(h.store.getState().reportWallet(60)).toBe(false);
+      expect(h.store.getState().reportWallet(60, false)).toBe(false);
       expect(socket.sent).toEqual([
         { t: 'forfeit' },
-        { t: 'wallet', points: 50 },
+        { t: 'wallet', points: 50, permanentSpecialBoost: false },
       ]);
 
       h.store.getState().leaveRoom();
       expect(h.store.getState().forfeit()).toBe(false);
-      expect(h.store.getState().reportWallet(70)).toBe(false);
+      expect(h.store.getState().reportWallet(70, false)).toBe(false);
     });
   });
 
@@ -1071,7 +1117,10 @@ describe('session store', () => {
 
       h.store.getState().rematch();
 
-      expect(socket.sent).toEqual([{ t: 'rematch' }]);
+      expect(socket.sent).toEqual([
+        { t: 'wallet', points: 0, permanentSpecialBoost: false },
+        { t: 'rematch' },
+      ]);
       expect(useRulesStore.getState().lastRules).toEqual(customRules);
     });
 
@@ -1176,7 +1225,9 @@ describe('session store', () => {
       expect(socket.sent).toEqual([
         { t: 'sync' },
         { t: 'updateSettings', patch: { stackDraw2: true } },
+        { t: 'wallet', points: 0, permanentSpecialBoost: false },
         { t: 'startGame' },
+        { t: 'wallet', points: 0, permanentSpecialBoost: false },
         { t: 'rematch' },
         { t: 'backToLobby' },
         { t: 'removePlayer', playerId: 'p2' },
@@ -1858,6 +1909,321 @@ describe('session store', () => {
       h.store.getState().clearNotice();
 
       expect(h.store.getState().notice).toBeNull();
+    });
+  });
+
+  describe('shop item session protocol', () => {
+    beforeEach(() => {
+      useWalletStore.getState().reset();
+    });
+
+    afterEach(() => {
+      useWalletStore.getState().reset();
+    });
+
+    it('includes wallet permanentSpecialBoost in create, join and rejoin messages', () => {
+      const h = createHarness({ codes: ['AAAAAA'] });
+      useWalletStore.setState({ permanentSpecialBoost: true });
+
+      h.store.getState().createRoom('Aya');
+      expect(h.lastSocket().joinMessage()).toEqual({
+        t: 'join',
+        create: true,
+        name: 'Aya',
+        permanentSpecialBoost: true,
+      });
+
+      h.store.getState().joinRoom('K7M2QX', 'Yacine');
+      expect(h.lastSocket().joinMessage()).toEqual({
+        t: 'join',
+        name: 'Yacine',
+        permanentSpecialBoost: true,
+      });
+
+      h.store.getState().rejoinRoom('K7M2QX', 'tokOld', 'Aya');
+      expect(h.lastSocket().joinMessage()).toEqual({
+        t: 'join',
+        token: 'tokOld',
+        permanentSpecialBoost: true,
+      });
+    });
+
+    it('sends a fresh wallet snapshot immediately before startGame and rematch', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      useWalletStore.setState({
+        points: 275,
+        permanentSpecialBoost: true,
+      });
+
+      h.store.getState().startGame();
+      useWalletStore.setState({
+        points: 300,
+        permanentSpecialBoost: false,
+      });
+      h.store.getState().rematch();
+
+      expect(socket.sent).toEqual([
+        { t: 'wallet', points: 275, permanentSpecialBoost: true },
+        { t: 'startGame' },
+        { t: 'wallet', points: 300, permanentSpecialBoost: false },
+        { t: 'rematch' },
+      ]);
+    });
+
+    it('sends useSeer and activateBoost only when the socket is open and synced', () => {
+      const h = createHarness();
+
+      expect(h.store.getState().useSeer()).toBe(false);
+      expect(h.store.getState().activateBoost()).toBe(false);
+
+      h.store.getState().joinRoom('K7M2QX', 'Aya');
+      const socket = h.lastSocket();
+      socket.open();
+      expect(h.store.getState().useSeer()).toBe(false);
+      expect(h.store.getState().activateBoost()).toBe(false);
+      expect(socket.sent).toEqual([]);
+
+      socket.emitMessage({
+        t: 'joined',
+        token: 'tok1',
+        seq: 1,
+        view: makeView(),
+      });
+      expect(h.store.getState().useSeer()).toBe(true);
+      expect(h.store.getState().activateBoost()).toBe(true);
+      expect(socket.sent).toEqual([
+        { t: 'useSeer' },
+        { t: 'activateBoost' },
+      ]);
+
+      h.store.getState().leaveRoom();
+      expect(h.store.getState().useSeer()).toBe(false);
+      expect(h.store.getState().activateBoost()).toBe(false);
+    });
+
+    it('stores a cloned private seer reveal and consumes one seer on arrival', () => {
+      const h = createHarness();
+      const socket = openRoom(h, basicPlayingView());
+      setInventory({ seer: 2 });
+      const players: SeerPlayerHand[] = [
+        {
+          playerId: 'p2',
+          name: 'Yacine',
+          cards: [{ id: 'c2', kind: 'number', color: 'blue', value: 3 }],
+        },
+      ];
+
+      socket.emitMessage({ t: 'seer', players });
+
+      const state = h.store.getState();
+      expect(state.seerReveal).toEqual(players);
+      expect(state.seerReveal).not.toBe(players);
+      expect(state.seerReveal?.[0]).not.toBe(players[0]);
+      expect(state.seerReveal?.[0]?.cards).not.toBe(players[0]?.cards);
+      expect(state.seerReveal?.[0]?.cards[0]).not.toBe(players[0]?.cards[0]);
+      expect(useWalletStore.getState().inventory.seer).toBe(1);
+
+      players[0]!.name = 'Changed';
+      players[0]!.cards[0]!.value = 9;
+      expect(h.store.getState().seerReveal?.[0]?.name).toBe('Yacine');
+      expect(h.store.getState().seerReveal?.[0]?.cards[0]?.value).toBe(3);
+    });
+
+    const seerClearCases: Array<
+      [string, (h: Harness, socket: FakeSocket) => void]
+    > = [
+      ['dismiss', (h) => h.store.getState().dismissSeerReveal()],
+      ['leave', (h) => h.store.getState().leaveRoom()],
+      ['reset', (h) => h.store.getState().reset()],
+      [
+        'closed',
+        (_h, socket) =>
+          socket.emitMessage({ t: 'closed', reason: 'host_closed' }),
+      ],
+      [
+        'joined',
+        (_h, socket) =>
+          socket.emitMessage({
+            t: 'joined',
+            token: 'tok1',
+            seq: 2,
+            view: basicPlayingView(),
+          }),
+      ],
+      [
+        'phase exit',
+        (_h, socket) =>
+          socket.emitMessage({
+            t: 'state',
+            seq: 2,
+            view: basicPlayingView({ phase: 'roundOver' }),
+            events: [],
+          }),
+      ],
+    ];
+
+    it.each(seerClearCases)('clears seerReveal on %s', (_label, clear) => {
+      const h = createHarness();
+      const socket = openRoom(h, basicPlayingView());
+      setInventory({ seer: 1 });
+      socket.emitMessage({
+        t: 'seer',
+        players: [
+          {
+            playerId: 'p2',
+            name: 'Yacine',
+            cards: [{ id: 'c2', kind: 'number', color: 'blue', value: 3 }],
+          },
+        ],
+      });
+      expect(h.store.getState().seerReveal).not.toBeNull();
+
+      clear(h, socket);
+
+      expect(h.store.getState().seerReveal).toBeNull();
+    });
+
+    it('consumes one shield when a state frame reports shieldUsed for you', () => {
+      const h = createHarness();
+      const socket = openRoom(h, basicPlayingView());
+      setInventory({ shield: 2 });
+
+      socket.emitMessage({
+        t: 'state',
+        seq: 2,
+        view: basicPlayingView(),
+        events: [
+          {
+            type: 'shieldUsed',
+            playerId: 'p1',
+            count: 2,
+            topKind: 'draw2',
+          },
+        ],
+      });
+      expect(useWalletStore.getState().inventory.shield).toBe(1);
+
+      socket.emitMessage({
+        t: 'state',
+        seq: 3,
+        view: basicPlayingView(),
+        events: [
+          {
+            type: 'shieldUsed',
+            playerId: 'p2',
+            count: 4,
+            topKind: 'wild4',
+          },
+        ],
+      });
+      expect(useWalletStore.getState().inventory.shield).toBe(1);
+
+      socket.emitMessage({
+        t: 'state',
+        seq: 4,
+        view: basicPlayingView(),
+        events: [],
+      });
+      expect(useWalletStore.getState().inventory.shield).toBe(1);
+    });
+
+    it('only tracks a pending boost when activateBoost send succeeds', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      setInventory({ boost: 1 });
+      socket.allowSend = false;
+
+      expect(h.store.getState().activateBoost()).toBe(false);
+
+      socket.allowSend = true;
+      socket.emitMessage({
+        t: 'state',
+        seq: 2,
+        view: lobbyViewWithBoost('p1'),
+        events: [],
+      });
+      expect(useWalletStore.getState().inventory.boost).toBe(1);
+    });
+
+    it('does not consume a boost without a pending activation', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      setInventory({ boost: 2 });
+
+      socket.emitMessage({
+        t: 'state',
+        seq: 2,
+        view: lobbyViewWithBoost('p1'),
+        events: [],
+      });
+
+      expect(useWalletStore.getState().inventory.boost).toBe(2);
+    });
+
+    it('clears pending boost on server errors without consuming', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      setInventory({ boost: 1 });
+      expect(h.store.getState().activateBoost()).toBe(true);
+      expect(useWalletStore.getState().inventory.boost).toBe(1);
+
+      socket.emitMessage({
+        t: 'error',
+        code: 'illegal_action',
+        message: 'A special boost is already active',
+      });
+      socket.emitMessage({
+        t: 'state',
+        seq: 2,
+        view: lobbyViewWithBoost('p1'),
+        events: [],
+      });
+
+      expect(useWalletStore.getState().inventory.boost).toBe(1);
+    });
+
+    it('clears pending boost on reset without consuming', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      setInventory({ boost: 1 });
+      expect(h.store.getState().activateBoost()).toBe(true);
+
+      h.store.getState().reset();
+      expect(socket.disposed).toBe(1);
+      const nextSocket = openRoom(h);
+      nextSocket.emitMessage({
+        t: 'state',
+        seq: 2,
+        view: lobbyViewWithBoost('p1'),
+        events: [],
+      });
+
+      expect(useWalletStore.getState().inventory.boost).toBe(1);
+    });
+
+    it('consumes one boost once a state frame shows your own specialBoost', () => {
+      const h = createHarness();
+      const socket = openRoom(h);
+      setInventory({ boost: 2 });
+      expect(h.store.getState().activateBoost()).toBe(true);
+      expect(useWalletStore.getState().inventory.boost).toBe(2);
+
+      socket.emitMessage({
+        t: 'state',
+        seq: 2,
+        view: lobbyViewWithBoost('p1'),
+        events: [],
+      });
+      expect(useWalletStore.getState().inventory.boost).toBe(1);
+
+      socket.emitMessage({
+        t: 'state',
+        seq: 3,
+        view: lobbyViewWithBoost('p1'),
+        events: [],
+      });
+      expect(useWalletStore.getState().inventory.boost).toBe(1);
     });
   });
 });
